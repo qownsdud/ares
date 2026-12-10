@@ -38,3 +38,8 @@ Collected_*/
 .DS_Store
 *.swp
 *~
+
+# Web UI (ui_web)
+node_modules/
+dist/
+*.local
