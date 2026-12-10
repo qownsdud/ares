@@ -1,0 +1,40 @@
+# ROS 2 / colcon build artifacts
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# ROS 2 bag & simulation logs
+*.bag
+*.db3
+*.mcap
+*.csv
+
+# Large ML weights & media (use Git LFS or external storage)
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.mp4
+*.webm
+*.mkv
+Collected_*/
+
+# Large USD assets (uncomment if USD files are managed externally)
+# *.usd
+# *.usdc
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*~
