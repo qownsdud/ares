@@ -1,0 +1,16 @@
+# 경로 추종 파라미터 (처음 값, 튜닝 대상)
+# 사용: ros2 run ares_control path_follower --ros-args -r __ns:=/robot1 --params-file <이 파일>
+/**:
+  ros__parameters:
+    lookahead: 0.8            # 앞쪽 목표점 거리 [m]. 크면 부드럽고 작으면 경로에 딱 붙음
+    max_vx: 0.8               # 최대 전진 속도 [m/s] (정책 학습 범위 1.0 안쪽)
+    min_vx: 0.15              # 감속 하한 [m/s]
+    max_wz: 1.0               # 최대 회전 속도 [rad/s]
+    rotate_in_place_deg: 60.0 # 방향 차이가 이보다 크면 제자리 회전
+    k_rotate: 1.5             # 제자리 회전 게인
+    goal_tolerance: 0.3       # 도착 판정 [m] (성공 기준)
+    slowdown_dist: 1.0        # 감속 시작 거리 [m]
+    control_rate: 20.0        # cmd_vel 발행 주기 [Hz]
+    odom_timeout: 0.5         # odom 끊기면 정지 [s]
+    stuck_timeout: 10.0       # 진전 없으면 FAILED [s]
+    trail_spacing: 0.2        # 지나온 길 기록 간격 [m]
