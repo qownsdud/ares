@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { MapCanvas } from './components/MapCanvas'
-import { EventLog, MissionCard, RobotCard, TopBar, VictimTable } from './components/Panels'
+import { EventLog, MissionPanel, RobotsPanel, TopBar, VictimsPanel } from './components/Panels'
 import { resolveWsUrl, WS_STORAGE_KEY } from './config/wsUrl'
 import { RosClient } from './ros/rosClient'
 import { AresStore, useStore } from './ros/store'
@@ -29,14 +29,12 @@ export default function App() {
       <main className="main">
         <MapCanvas store={store} />
         <aside className="side">
-          <MissionCard store={store} connected={store.conn.status === 'connected'}
-            onCall={(k) => client.callTrigger(k)} />
-          <RobotCard store={store} id={1} />
-          <RobotCard store={store} id={2} />
-          <VictimTable store={store} />
+          <MissionPanel store={store} onCall={(k) => client.callTrigger(k)} />
+          <RobotsPanel store={store} />
+          <VictimsPanel store={store} />
         </aside>
+        <EventLog store={store} />
       </main>
-      <EventLog store={store} />
     </div>
   )
 }

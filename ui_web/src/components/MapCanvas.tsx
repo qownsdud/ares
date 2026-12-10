@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { canvasToWorld, DEFAULT_MAP_INFO, fitView, zoomAt, type Point, type View } from '../map/mapGeometry'
 import { renderMap } from '../map/mapRenderer'
 import type { AresStore } from '../ros/store'
-import { COLORS } from '../theme'
 
 /** 지도 캔버스. 그리기는 requestAnimationFrame 에서 store 를 직접 읽는다. */
 export function MapCanvas({ store }: { store: AresStore }) {
@@ -11,15 +10,15 @@ export function MapCanvas({ store }: { store: AresStore }) {
   const view = useRef<View>({ scale: 1, offsetX: 0, offsetY: 0 })
   const autoFit = useRef(true)
   const size = useRef({ w: 0, h: 0 })
-  const cursor = useRef<Point | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
   const lastMapSeq = useRef(0)
+  const [cursor, setCursor] = useState<Point | null>(null)
 
   const info = () => store.map?.info ?? DEFAULT_MAP_INFO
 
   const fit = useCallback(() => {
     autoFit.current = true
-    view.current = fitView(store.map?.info ?? DEFAULT_MAP_INFO, size.current.w, size.current.h, 44)
+    view.current = fitView(store.map?.info ?? DEFAULT_MAP_INFO, size.current.w, size.current.h, 52)
   }, [store])
 
   const zoom = (factor: number, cx = size.current.w / 2, cy = size.current.h / 2) => {
@@ -56,17 +55,13 @@ export function MapCanvas({ store }: { store: AresStore }) {
       if (canvas && ctx && size.current.w > 0) {
         const seq = store.map?.seq ?? 0
         if (seq !== lastMapSeq.current) {
-          // 첫 지도 또는 크기가 바뀐 지도는 전체 보기로 맞춘다
-          if (lastMapSeq.current === 0) autoFit.current = true
+          if (lastMapSeq.current === 0) autoFit.current = true // 첫 지도는 전체 보기
           lastMapSeq.current = seq
           if (autoFit.current) fit()
         }
         const dpr = canvas.width / size.current.w
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        renderMap(ctx, {
-          store, view: view.current, width: size.current.w, height: size.current.h,
-          cursor: cursor.current, timeMs: t,
-        })
+        renderMap(ctx, { store, view: view.current, width: size.current.w, height: size.current.h, timeMs: t })
       }
       raf = requestAnimationFrame(loop)
     }
@@ -93,21 +88,7 @@ export function MapCanvas({ store }: { store: AresStore }) {
   }
 
   return (
-    <section className="card map-card">
-      <div className="map-toolbar">
-        <span className="card-title">작전 지도</span>
-        <span className="legend">
-          <i style={{ color: COLORS.robot1 }}>▲</i> 1호기
-          <i style={{ color: COLORS.robot2 }}>▲</i> 2호기
-          <i style={{ color: COLORS.victim }}>●</i> 요구조자
-          <i style={{ color: COLORS.robot1 }}>━</i> 지나온 길
-          <i style={{ color: COLORS.muted }}>┅</i> 계획 경로
-        </span>
-        <span className="spacer" />
-        <button className="tool" title="축소" onClick={() => zoom(1 / 1.25)}>－</button>
-        <button className="tool" title="확대" onClick={() => zoom(1.25)}>＋</button>
-        <button className="tool" title="지도 전체가 보이도록 맞춤 (더블클릭도 동일)" onClick={fit}>전체 보기</button>
-      </div>
+    <section className="panel map-panel">
       <div className="map-wrap" ref={wrapRef}>
         <canvas
           ref={canvasRef}
@@ -127,18 +108,37 @@ export function MapCanvas({ store }: { store: AresStore }) {
               }
               drag.current = p
             }
-            cursor.current = canvasToWorld(p.x, p.y, info(), view.current)
+            setCursor(canvasToWorld(p.x, p.y, info(), view.current))
           }}
           onPointerUp={() => {
             drag.current = null
           }}
-          onPointerLeave={() => {
-            cursor.current = null
-          }}
+          onPointerLeave={() => setCursor(null)}
           onDoubleClick={fit}
         />
+
+        {!store.map && <div className="map-empty">지도 수신 대기 중 · 1 m 격자</div>}
+
+        <div className="map-legend">
+          <span><i className="sw sw-r1" />1호기</span>
+          <span><i className="sw sw-r2" />2호기</span>
+          <span><i className="sw sw-victim" />요구조자</span>
+          <span><i className="sw sw-trail" />지나온 길</span>
+          <span><i className="sw sw-plan" />계획 경로</span>
+        </div>
+
+        {cursor && (
+          <div className="map-cursor">
+            x {cursor.x.toFixed(2)}&nbsp;&nbsp;y {cursor.y.toFixed(2)}
+          </div>
+        )}
+
+        <div className="map-controls" role="group" aria-label="지도 보기">
+          <button title="확대" onClick={() => zoom(1.25)}>+</button>
+          <button title="축소" onClick={() => zoom(1 / 1.25)}>−</button>
+          <button className="fit" title="전체 보기 (더블클릭도 동일)" onClick={fit}>전체 보기</button>
+        </div>
       </div>
-      <div className="hint">휠 확대/축소 · 드래그 이동 · 더블클릭 전체 보기</div>
     </section>
   )
 }
