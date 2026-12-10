@@ -48,6 +48,7 @@ ros2 service call /mission/stop  std_srvs/srv/Trigger
 | `/mission/state` | std_msgs/String | ui_mock (나중에 mission_fsm) | 상태가 바뀌면 즉시, 그 외 2 Hz |
 | `/mission/start` | std_srvs/Trigger | ui_mock 서버 | 출동 |
 | `/mission/stop` | std_srvs/Trigger | ui_mock 서버 | 정지 |
+| `/robot1/goal_pose` | geometry_msgs/PoseStamped | 웹 UI → ui_mock 구독 | 지도에서 지정한 1호기 목표 (`frame_id: map`) |
 
 `/map`을 5초마다 다시 발행하는 이유가 있습니다.
 rosbridge가 ui_mock보다 먼저 `/map`을 구독하면 VOLATILE로 연결되어, 한 번만 발행한 지도를 놓칠 수 있기 때문입니다.
@@ -93,6 +94,16 @@ rosbridge가 ui_mock보다 먼저 `/map`을 구독하면 VOLATILE로 연결되�
 
 정지 서비스를 부르면 로봇이 그 자리에서 멈추고 상태가 `IDLE`이 됩니다.
 다시 출동하면 멈춘 곳부터 이어서 진행하고, `DONE` 뒤에 출동하면 처음부터 다시 시작합니다.
+
+### 수동 목표 (`/robot1/goal_pose`)
+
+웹 UI의 "목표 지정"으로 받은 목표로 1호기를 움직입니다. **UI 확인용 가짜 동작입니다.**
+
+- 1호기가 목표까지 **직선**으로 가서 (0.5 m/s), 목표 방향으로 제자리 회전합니다.
+- 경로 계획을 하지 않으므로 **벽을 통과합니다.** 실제 경로 계획과 추종은 경로 계획 노드와 `ares_control`이 맡습니다.
+- 시나리오 진행 중에 목표를 받으면 시나리오를 중단하고 목표로 갑니다 (상태 `IDLE`).
+- 정지 서비스를 부르면 그 자리에서 멈춥니다. 이후 출동하면 시나리오를 처음부터 시작합니다 (로봇은 시작점으로 돌아간 상태에서 출발).
+- `frame_id`가 `map`이 아니면 무시하고 경고 로그를 남깁니다.
 
 ## 테스트
 

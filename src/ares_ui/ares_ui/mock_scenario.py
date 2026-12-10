@@ -9,6 +9,12 @@ ROS 에 의존하지 않는다. ui_mock 노드는 일정 주기로 step(dt) 를 
 3. 2호기가 1호기 trail 을 따라 요구조자 옆까지 이동 (DISPATCH_R2),
    도착 후 2초 정지 = 물자 내려놓기 (DELIVERING). 그동안 1호기는 지점 3 탐색.
 4. 두 로봇이 시작점으로 복귀 (RETURNING) → DONE
+
+수동 목표 (set_goal: 웹의 "목표 지정" → /robot1/goal_pose)
+- UI 확인용 가짜 동작: 1호기가 목표까지 **직선**으로 가서 목표 방향으로 돈다.
+  경로 계획은 하지 않으므로 벽을 무시한다 (실제 경로 계획은 별도 노드 담당).
+- 시나리오 진행 중이면 시나리오를 중단한다 (임무 상태 IDLE).
+- 정지(stop) 하면 그 자리에서 멈춘다. 이후 출동하면 시나리오를 처음부터 한다.
 """
 
 from collections import deque
@@ -49,6 +55,7 @@ R2_RETURN_DELAY = 6.0                 # 2호기 복귀 출발 지연 (1호기와
 VICTIM_STANDOFF = 0.8                 # 2호기가 멈추는 요구조자와의 거리 [m]
 TRAIL_SPACING = 0.2                   # trail 기록 간격 [m]
 LOOP_CUT_DIST = 0.5                   # trail 의 되돌아온 구간을 잘라낼 거리 [m]
+TURN_RATE = 1.5                       # 수동 목표 도착 후 제자리 회전 속도 [rad/s]
 
 
 def _dist(a, b):
@@ -155,6 +162,7 @@ class MockScenario:
         self.state_timer = 0.0
         self.r2_outbound = []
         self.elapsed = 0.0
+        self.manual_goal = None         # (x, y, yaw): 수동 목표로 이동 중
 
     def start(self):
         """(성공 여부, 메시지)."""
@@ -173,6 +181,11 @@ class MockScenario:
 
     def stop(self):
         """그 자리에서 멈춘다. 다시 start 하면 이어서 진행한다."""
+        if self.manual_goal is not None:
+            self.manual_goal = None
+            self.r1.set_route([])
+            self.r1.v = 0.0
+            return True, '수동 이동을 멈췄습니다'
         if not self.running:
             return True, '이미 정지 상태입니다'
         self.running = False
@@ -182,10 +195,31 @@ class MockScenario:
         self.r2.v = 0.0
         return True, '정지했습니다 (출동 시 이어서 진행)'
 
+    def set_goal(self, x, y, yaw):
+        """1호기 수동 목표 (직선 이동, 벽 무시). (성공 여부, 메시지)."""
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(yaw)):
+            return False, '목표 값이 올바르지 않습니다'
+        note = ''
+        if self.running or self.paused_state is not None:
+            note = ' (진행 중이던 시나리오 중단)'
+            self.running = False
+            self.paused_state = None
+            self.state = ms.IDLE
+            self.r1_task = 'idle'
+            self.r2.set_route([])
+            self.r2_task = 'idle'
+        self.r2.v = 0.0
+        self.r1.set_route([(float(x), float(y))])
+        self.manual_goal = (float(x), float(y), float(yaw))
+        return True, f'목표 ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}°)로 직선 이동{note}'
+
     def step(self, dt):
         if not self.running:
-            self.r1.v = 0.0
             self.r2.v = 0.0
+            if self.manual_goal is not None:
+                self._step_manual(dt)
+            else:
+                self.r1.v = 0.0
             return
         self.elapsed += dt
         self._step_r1(dt)
@@ -206,6 +240,21 @@ class MockScenario:
             self.r1_task = 'moving'
         else:
             self.r1_task = 'search_done'
+
+    def _step_manual(self, dt):
+        self.r1.step(dt, self.speed)
+        self._record_trail()
+        if self.r1.moving:
+            return
+        self.r1.v = 0.0
+        goal_yaw = self.manual_goal[2]
+        diff = math.atan2(math.sin(goal_yaw - self.r1.yaw), math.cos(goal_yaw - self.r1.yaw))
+        turn = TURN_RATE * dt
+        if abs(diff) <= turn:
+            self.r1.yaw = goal_yaw
+            self.manual_goal = None
+        else:
+            self.r1.yaw += math.copysign(turn, diff)
 
     def _record_trail(self):
         if _dist(self.trail[-1], self.r1.position) >= TRAIL_SPACING:

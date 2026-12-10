@@ -4,6 +4,7 @@
   rosbridge 가 ui_mock 보다 먼저 /map 을 VOLATILE 로 구독하면 한 번 발행한
   지도를 놓칠 수 있어 map_republish_sec(기본 5초)마다 다시 발행한다.
 * /mission/start, /mission/stop 서비스 서버
+* /robot1/goal_pose 구독: 1호기를 목표까지 직선 이동 (UI 확인용, 경로 계획 없음)
 * 고정 시나리오 (ares_ui/mock_scenario.py 상단 상수: 탐색 지점 3곳 등)
   - /robot1/odom, /robot2/odom: publish_rate(기본 20 Hz)
   - /robot1/plan, /robot2/plan, /robot1/trail, /victims, /mission/state: 2 Hz
@@ -20,7 +21,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from ares_ui.hospital_map import build_hospital_map
-from ares_ui.map_geometry import quaternion_from_yaw
+from ares_ui.map_geometry import quaternion_from_yaw, yaw_from_quaternion
 from ares_ui.mock_scenario import DEFAULT_SPEED, MockScenario
 
 TOPIC_DEFAULTS = {
@@ -34,6 +35,7 @@ TOPIC_DEFAULTS = {
     'mission_state_topic': '/mission/state',
     'start_service': '/mission/start',
     'stop_service': '/mission/stop',
+    'robot1_goal_topic': '/robot1/goal_pose',
 }
 SLOW_RATE_HZ = 2.0
 
@@ -83,6 +85,7 @@ class UiMockNode(Node):
         self.state_pub = self.create_publisher(String, names['mission_state_topic'], 10)
         self.create_service(Trigger, names['start_service'], self._on_start)
         self.create_service(Trigger, names['stop_service'], self._on_stop)
+        self.create_subscription(PoseStamped, names['robot1_goal_topic'], self._on_goal, 10)
 
         self.map_msg = self._build_map_msg()
         self._publish_map()
@@ -105,6 +108,18 @@ class UiMockNode(Node):
         self.get_logger().info(f'stop 요청 → {response.message}')
         self._publish_slow()
         return response
+
+    def _on_goal(self, msg):
+        frame = msg.header.frame_id
+        if frame and frame != self.frame_id:
+            self.get_logger().warn(
+                f"목표 무시: frame_id '{frame}' (기대값 '{self.frame_id}')")
+            return
+        p, q = msg.pose.position, msg.pose.orientation
+        ok, text = self.scenario.set_goal(
+            p.x, p.y, yaw_from_quaternion(q.x, q.y, q.z, q.w))
+        (self.get_logger().info if ok else self.get_logger().warn)(f'1호기 {text}')
+        self._publish_slow()
 
     # ----- 발행 -----------------------------------------------------------
     def _build_map_msg(self):

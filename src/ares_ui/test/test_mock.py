@@ -2,6 +2,8 @@
 
 import math
 
+import pytest
+
 from ares_ui import mission_states as ms
 from ares_ui.hospital_map import build_hospital_map, OCCUPIED
 from ares_ui.mock_scenario import (
@@ -133,3 +135,45 @@ def test_remove_loops_cuts_dead_end_detour():
 
 def test_via_points_match_search_points():
     assert len(VIA_POINTS) == len(SEARCH_POINTS) == 3
+
+
+def _run(scn, seconds, dt=0.05):
+    for _ in range(int(seconds / dt)):
+        scn.step(dt)
+
+
+def test_manual_goal_moves_straight_and_turns():
+    scn = MockScenario(speed=1.0)
+    ok, msg = scn.set_goal(-14.0, 0.0, math.pi / 2)
+    assert ok and '직선' in msg
+    assert scn.r1.plan() == [(-18.0, 0.0), (-14.0, 0.0)]   # 화면에 점선으로 보일 경로
+    _run(scn, 2.0)
+    assert scn.r1.x == pytest.approx(-16.0, abs=1e-6) and scn.r1.v == pytest.approx(1.0)
+    _run(scn, 4.0)   # 도착 (2초) + 90° 회전 (약 1초)
+    assert (scn.r1.x, scn.r1.y) == pytest.approx((-14.0, 0.0))
+    assert scn.r1.yaw == pytest.approx(math.pi / 2)
+    assert scn.manual_goal is None and scn.r1.v == 0.0
+    assert scn.state == ms.IDLE
+    assert scn.r2.position == START_R2      # 2호기는 그대로
+
+
+def test_manual_goal_aborts_running_scenario_and_stop_cancels():
+    scn = MockScenario(speed=1.0)
+    scn.start()
+    _run(scn, 3.0)
+    ok, msg = scn.set_goal(-12.0, -1.0, 0.0)
+    assert ok and '중단' in msg
+    assert not scn.running and scn.state == ms.IDLE
+    _run(scn, 1.0)
+    pos = scn.r1.position
+    assert scn.stop() == (True, '수동 이동을 멈췄습니다')
+    _run(scn, 1.0)
+    assert scn.r1.position == pos and scn.r1.v == 0.0
+    ok, _ = scn.start()                      # 출동하면 시나리오를 처음부터
+    assert ok and scn.state == ms.DISPATCH_R1 and scn.r1.position == START_R1
+
+
+def test_manual_goal_rejects_invalid_values():
+    scn = MockScenario()
+    assert scn.set_goal(float('nan'), 0.0, 0.0)[0] is False
+    assert scn.manual_goal is None
