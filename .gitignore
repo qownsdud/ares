@@ -38,3 +38,6 @@ Collected_*/
 .DS_Store
 *.swp
 *~
+
+# ares_planning 시뮬레이션 결과 그림
+sim_plan_follow.png
