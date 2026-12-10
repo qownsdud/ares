@@ -111,6 +111,32 @@ export function yawFromQuaternion(q: { x: number; y: number; z: number; w: numbe
   return Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 }
 
+/** 목표 자세: map 좌표 [m] 와 방향 yaw [rad] (+x 기준, 반시계 +). */
+export interface GoalPose {
+  x: number
+  y: number
+  yaw: number
+}
+
+/**
+ * 지도 위 누른 점(start)과 뗀 점(end) [캔버스 px] → 목표 자세.
+ * 위치는 누른 점, 방향은 누른 점 → 뗀 점. 둘 다 canvasToWorld(worldToCanvas 의 역변환)로
+ * map 좌표로 바꾼 뒤 계산하므로 y 반전·origin yaw·확대/이동이 모두 반영된다.
+ * 드래그가 minDragPx 보다 짧으면(그냥 클릭) 방향은 defaultYaw.
+ */
+export function goalFromDrag(start: Point, end: Point, map: MapInfo, view: View,
+  minDragPx = 8, defaultYaw = 0): GoalPose {
+  const p = canvasToWorld(start.x, start.y, map, view)
+  if (Math.hypot(end.x - start.x, end.y - start.y) < minDragPx) return { x: p.x, y: p.y, yaw: defaultYaw }
+  const q = canvasToWorld(end.x, end.y, map, view)
+  return { x: p.x, y: p.y, yaw: Math.atan2(q.y - p.y, q.x - p.x) }
+}
+
+/** yaw [rad] → z 축 회전 쿼터니언. */
+export function quaternionFromYaw(yaw: number): { x: number; y: number; z: number; w: number } {
+  return { x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) }
+}
+
 export type Rgb = readonly [number, number, number]
 
 export interface MapPalette {

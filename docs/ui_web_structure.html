@@ -474,6 +474,15 @@
       <tr><td><code>/mission/state</code></td><td>std_msgs/msg/String</td><td>—</td><td><code>missionState</code>. 바뀌면 "A → B" 로그를 남깁니다.</td></tr>
     </tbody>
   </table>
+  <h3>발행하는 토픽</h3>
+  <table>
+    <thead><tr><th>토픽</th><th>타입</th><th>내용</th></tr></thead>
+    <tbody>
+      <tr><td><code>/robot1/goal_pose</code></td><td>geometry_msgs/msg/PoseStamped</td><td>지도에서 지정한 1호기 목표. <code>frame_id: "map"</code>. <code>RosClient.publishGoal()</code>이 연결될 때 advertise하고, 끊겨 있으면 발행하지 않고 경고 로그만 남깁니다. 메시지는 <code>ros/goalPose.ts</code>의 <code>makePoseStamped()</code>로 만듭니다.</td></tr>
+    </tbody>
+  </table>
+  <p><b>목표 지정 조작:</b> 지도의 "목표 지정" 버튼을 켜면 다음 클릭 한 번이 목표가 됩니다. 누른 점이 위치, 누른 채 끈 방향이 θ입니다 (8 px 미만이면 0°).
+  두 점 모두 <code>canvasToWorld</code>(<code>worldToCanvas</code>의 역변환)로 map 좌표로 바꾼 뒤 방향을 계산합니다 (<code>goalFromDrag</code>). 지정 후 모드는 자동으로 꺼지고, <kbd>Esc</kbd>로 취소합니다. 모드가 꺼져 있으면 드래그는 지도 이동입니다.</p>
   <div class="callout warn">
     <b>좌표 가정</b>
     odom, plan, trail, victims의 위치는 모두 <b>map 좌표</b>라고 가정합니다. <code>header.frame_id</code>는 확인하지 않습니다.

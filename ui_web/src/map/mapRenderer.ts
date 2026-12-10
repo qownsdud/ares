@@ -1,7 +1,7 @@
 import type { AresStore, RobotId, RobotState } from '../ros/store'
 import type { Victim } from '../ros/victimTracker'
 import { COLORS, ROBOT_COLORS } from '../theme'
-import { DEFAULT_MAP_INFO, worldBounds, worldToCanvas, type MapInfo, type Point, type View } from './mapGeometry'
+import { DEFAULT_MAP_INFO, worldBounds, worldToCanvas, type GoalPose, type MapInfo, type Point, type View } from './mapGeometry'
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif"
 
@@ -11,6 +11,8 @@ export interface RenderInput {
   width: number
   height: number
   timeMs: number
+  /** 목표 지정 중 (누른 채 끄는 동안) 미리보기 */
+  draftGoal?: GoalPose | null
 }
 
 /** 지도 캔버스 한 장면을 그린다. 좌표 변환은 모두 worldToCanvas 를 거친다. */
@@ -40,6 +42,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
   }
   const pulse = (input.timeMs % 2000) / 2000
   for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v, pulse)
+  if (store.goal) drawGoal(ctx, store.goal, info, view, false)
+  if (input.draftGoal) drawGoal(ctx, input.draftGoal, info, view, true)
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]
     if (r.hasPose) drawRobot(ctx, id, r, info, view)
@@ -105,6 +109,49 @@ function drawPlan(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
   ctx.fill()
   ctx.lineWidth = 1.75
   ctx.stroke()
+  ctx.globalAlpha = 1
+}
+
+/** 목표 마커: 동심원 + 방향 화살표. 방향은 로봇과 같이 1 m 앞 점을 변환해 구한다. */
+function drawGoal(ctx: CanvasRenderingContext2D, g: GoalPose, info: MapInfo, view: View, draft: boolean) {
+  const c = worldToCanvas(g.x, g.y, info, view)
+  const tip = worldToCanvas(g.x + Math.cos(g.yaw), g.y + Math.sin(g.yaw), info, view)
+  const n = Math.hypot(tip.x - c.x, tip.y - c.y) || 1
+  const dx = (tip.x - c.x) / n
+  const dy = (tip.y - c.y) / n
+  const color = COLORS.robot1
+  ctx.globalAlpha = draft ? 0.7 : 1
+  ctx.setLineDash(draft ? [3, 3] : [])
+
+  ctx.beginPath()
+  ctx.arc(c.x, c.y, 11, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(76,154,255,0.14)'
+  ctx.fill()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.75
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  // 방향 화살표: 중심에서 28 px
+  const L = 28
+  const ex = c.x + dx * L
+  const ey = c.y + dy * L
+  ctx.beginPath()
+  ctx.moveTo(c.x, c.y)
+  ctx.lineTo(ex - dx * 6, ey - dy * 6)
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(ex, ey)
+  ctx.lineTo(ex - dx * 8 - dy * 5, ey - dy * 8 + dx * 5)
+  ctx.lineTo(ex - dx * 8 + dy * 5, ey - dy * 8 - dx * 5)
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+
+  ctx.beginPath()
+  ctx.arc(c.x, c.y, 3, 0, Math.PI * 2)
+  ctx.fill()
   ctx.globalAlpha = 1
 }
 

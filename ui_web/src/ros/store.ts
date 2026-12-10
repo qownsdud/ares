@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ODOM_TIMEOUT_MS, VICTIM_MATCH_DIST_M } from '../config/rosNames'
-import type { MapInfo, Point } from '../map/mapGeometry'
+import type { GoalPose, MapInfo, Point } from '../map/mapGeometry'
 import { clockText, formatStamp } from './time'
 import { VictimTracker } from './victimTracker'
 
@@ -58,6 +58,8 @@ export class AresStore {
   simTimeSec: number | null = null
   log: LogEntry[] = []
   pending: Record<string, boolean> = {}
+  /** 마지막으로 발행한 1호기 목표 (지도 마커) */
+  goal: GoalPose | null = null
 
   private listeners = new Set<() => void>()
   private logSeq = 0

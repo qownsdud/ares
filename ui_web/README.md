@@ -60,6 +60,19 @@ npm run dev        # http://localhost:5173
 | `/victims` | geometry_msgs/PoseArray | | 요구조자 (map 좌표) |
 | `/mission/state` | std_msgs/String | | 임무 상태 |
 
+### 발행
+
+| 토픽 | 타입 | 내용 |
+|---|---|---|
+| `/robot1/goal_pose` | geometry_msgs/PoseStamped | 지도에서 지정한 1호기 목표. `frame_id: "map"`, stamp는 최근 odom 시각(없으면 0) |
+
+지도 오른쪽 아래 **목표 지정** 버튼을 켠 뒤 지도를 클릭하면 그 지점이 목표가 됩니다.
+누른 채 끌면 끈 방향이 목표 방향이고, 그냥 클릭하면 0°(+x)입니다.
+한 번 지정하면 버튼이 자동으로 꺼지고, `Esc`로 취소할 수 있습니다.
+버튼이 꺼져 있을 때 드래그는 지도 이동입니다.
+발행하면 지도에 목표 마커(방향 화살표)가 남고 로그에 `목표 지정 (x, y, θ)`가 찍힙니다.
+rosbridge가 끊겨 있으면 발행하지 않고 경고 로그만 남깁니다.
+
 ### 서비스 호출
 
 | 서비스 | 타입 | 버튼 |

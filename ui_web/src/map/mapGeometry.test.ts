@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canvasToWorld, fitView, occupancyToRgba, worldBounds, worldToCanvas, yawFromQuaternion,
-  zoomAt, type MapInfo, type MapPalette, type View,
+  canvasToWorld, fitView, goalFromDrag, occupancyToRgba, quaternionFromYaw, worldBounds, worldToCanvas,
+  yawFromQuaternion, zoomAt, type MapInfo, type MapPalette, type View,
 } from './mapGeometry'
 
 const ID: View = { scale: 1, offsetX: 0, offsetY: 0 }
@@ -139,5 +139,56 @@ describe('occupancyToRgba', () => {
 
   it('길이가 맞지 않으면 오류', () => {
     expect(() => occupancyToRgba([0, 0, 0], 2, 2, P)).toThrow(RangeError)
+  })
+})
+
+describe('goalFromDrag (목표 지정: 캔버스 → map 역변환)', () => {
+  const V: View = { scale: 1.7, offsetX: 33, offsetY: -12 } // 확대·이동된 화면
+  const deg = (r: number) => (r * 180) / Math.PI
+
+  it('클릭한 픽셀이 worldToCanvas 로 그 점에 그려지는 map 좌표가 된다', () => {
+    for (const [x, y] of [[0, 0], [11.5, -6.2], [-18, -0.8], [19.9, 9.9]]) {
+      const c = worldToCanvas(x, y, HOSPITAL, V)
+      const g = goalFromDrag(c, c, HOSPITAL, V)
+      close(g, x, y, 9)
+    }
+  })
+
+  it('짧게 클릭하면 방향은 기본값(0°), 기본값 지정 가능', () => {
+    const c = worldToCanvas(1, 2, HOSPITAL, V)
+    expect(goalFromDrag(c, { x: c.x + 3, y: c.y - 3 }, HOSPITAL, V).yaw).toBe(0)
+    expect(goalFromDrag(c, c, HOSPITAL, V, 8, 1.25).yaw).toBe(1.25)
+  })
+
+  it('화면 오른쪽 = 0°, 위 = 90°, 왼쪽 = 180°, 아래 = -90° (y 반전 반영)', () => {
+    const c = worldToCanvas(0, 0, HOSPITAL, V)
+    expect(deg(goalFromDrag(c, { x: c.x + 50, y: c.y }, HOSPITAL, V).yaw)).toBeCloseTo(0)
+    expect(deg(goalFromDrag(c, { x: c.x, y: c.y - 50 }, HOSPITAL, V).yaw)).toBeCloseTo(90)
+    expect(Math.abs(deg(goalFromDrag(c, { x: c.x - 50, y: c.y }, HOSPITAL, V).yaw))).toBeCloseTo(180)
+    expect(deg(goalFromDrag(c, { x: c.x, y: c.y + 50 }, HOSPITAL, V).yaw)).toBeCloseTo(-90)
+  })
+
+  it('끌어 놓은 방향이 map 좌표의 방향과 같다 (임의 각도, origin yaw 포함)', () => {
+    for (const originYaw of [0, 0.4, Math.PI / 2, -2.2]) {
+      const m = { ...HOSPITAL, originYaw }
+      for (const yaw of [-2.5, -1, 0.3, 1.2, 3]) {
+        const [x, y] = [2.5, -1.5]
+        const a = worldToCanvas(x, y, m, V)
+        const b = worldToCanvas(x + 3 * Math.cos(yaw), y + 3 * Math.sin(yaw), m, V)
+        const g = goalFromDrag(a, b, m, V)
+        close(g, x, y, 9)
+        expect(Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw))).toBeCloseTo(0, 9)
+      }
+    }
+  })
+
+  it('quaternionFromYaw ↔ yawFromQuaternion 왕복', () => {
+    for (const yaw of [-3, -1.57, 0, 0.5, 2, 3.1]) {
+      const q = quaternionFromYaw(yaw)
+      expect(q.x).toBe(0)
+      expect(q.y).toBe(0)
+      expect(Math.hypot(q.z, q.w)).toBeCloseTo(1, 12)
+      expect(yawFromQuaternion(q)).toBeCloseTo(yaw, 9)
+    }
   })
 })

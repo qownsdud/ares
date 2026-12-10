@@ -4,7 +4,8 @@ import {
   MAP_COMPRESSION, ODOM_THROTTLE_MS, RECONNECT_MAX_MS, RECONNECT_MIN_MS, SERVICE_TIMEOUT_MS,
   SERVICES, TOPICS, type ServiceKind,
 } from '../config/rosNames'
-import { occupancyToRgba, yawFromQuaternion, type MapInfo, type Point } from '../map/mapGeometry'
+import { formatGoal, makePoseStamped, type PoseStampedMsg } from './goalPose'
+import { occupancyToRgba, yawFromQuaternion, type GoalPose, type MapInfo, type Point } from '../map/mapGeometry'
 import { MAP_PALETTE } from '../theme'
 import type { AresStore, RobotId } from './store'
 import { formatStamp, stampToSec } from './time'
@@ -36,6 +37,7 @@ const toPoints = (poses: { pose: Pose }[]): Point[] =>
 export class RosClient {
   private ros: Ros | null = null
   private topics: Topic<unknown>[] = []
+  private goalTopic: Topic<PoseStampedMsg> | null = null
   private url = ''
   private attempt = 0
   private everConnected = false
@@ -122,6 +124,8 @@ export class RosClient {
     this.reconnectTimer = null
     for (const t of this.topics) t.unsubscribe()
     this.topics = []
+    this.goalTopic?.unadvertise()
+    this.goalTopic = null
     const ros = this.ros
     this.ros = null
     ros?.close()
@@ -137,6 +141,10 @@ export class RosClient {
 
   private subscribeAll(ros: Ros): void {
     const s = this.store
+    this.goalTopic = new Topic<PoseStampedMsg>({
+      ros, name: TOPICS.robot1Goal.name, messageType: TOPICS.robot1Goal.type,
+    })
+    this.goalTopic.advertise()
     this.sub<OccupancyGridMsg>(ros, TOPICS.map, (m) => this.onMap(m), { compression: MAP_COMPRESSION })
     const odom = (id: RobotId) => (m: OdometryMsg) => {
       const r = s.robots[id]
@@ -216,6 +224,21 @@ export class RosClient {
         + `origin (${info.originX}, ${info.originY})`)
     }
     this.store.notify()
+  }
+
+  // ---- 발행 -------------------------------------------------------------
+  /** 1호기 목표 지점 발행 (/robot1/goal_pose). 연결이 없으면 로그만 남기고 false. */
+  publishGoal(goal: GoalPose): boolean {
+    const s = this.store
+    const topic = this.goalTopic
+    if (!this.ros?.isConnected || !topic) {
+      s.addLog('warn', `목표 지정 실패: rosbridge 연결 안 됨 ${formatGoal(goal)}`)
+      return false
+    }
+    topic.publish(makePoseStamped(goal, s.simTimeSec))
+    s.goal = goal
+    s.addLog('state', `목표 지정 ${formatGoal(goal)} → ${TOPICS.robot1Goal.name}`)
+    return true
   }
 
   // ---- 서비스 -----------------------------------------------------------

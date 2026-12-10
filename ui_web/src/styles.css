@@ -127,6 +127,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .sw-r1, .sw-r2 { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--r1); }
 .sw-r2 { border-bottom-color: var(--r2); }
 .sw-victim { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
+.sw-goal { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--r1); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 5px var(--r1); }
 .sw-trail { width: 16px; height: 2px; background: var(--r1); border-radius: 1px; }
 .sw-plan { width: 16px; border-top: 2px dashed var(--text-2); }
 
@@ -135,7 +136,16 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
   min-width: 30px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
   background: transparent; cursor: pointer; font-size: 14px; color: var(--text);
 }
-.map-controls button.fit { font-size: 12px; }
+.map-controls button.fit, .map-controls button.goal { font-size: 12px; }
+.map-controls button.goal.on { background: var(--accent); color: #fff; }
+.map-controls .sep { width: 1px; margin: 4px 2px; background: var(--line); }
+.map-wrap.goal-mode canvas, .map-wrap.goal-mode canvas:active { cursor: crosshair; }
+.map-hint {
+  position: absolute; top: 12px; left: 12px; padding: 6px 12px; border-radius: 8px; font-size: 12px;
+  background: rgba(76, 154, 255, 0.16); color: var(--text); border: 1px solid rgba(76, 154, 255, 0.45);
+}
+.map-hint b { color: var(--accent); margin-right: 6px; }
+.map-hint kbd { font: inherit; padding: 0 5px; border-radius: 4px; background: var(--surface-3); }
 .map-controls button:hover { background: var(--surface-3); }
 .map-cursor { left: 12px; bottom: 34px; padding: 4px 10px; font-size: 11px; color: var(--text-2); }
 .map-empty { top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 12px; color: var(--text-2); }
@@ -211,7 +221,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 
 /* ---- 작은 화면 -------------------------------------------------------- */
 @media (max-width: 1280px) {
-  .brand-sub, .conn-url, .map-legend span:nth-child(n + 4) { display: none; }
+  .brand-sub, .conn-url, .map-legend span:nth-child(n + 5) { display: none; }
 }
 @media (max-width: 960px) {
   .app { height: auto; }

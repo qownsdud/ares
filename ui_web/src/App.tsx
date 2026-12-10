@@ -27,7 +27,7 @@ export default function App() {
     <div className="app">
       <TopBar store={store} onConnect={reconnect} />
       <main className="main">
-        <MapCanvas store={store} />
+        <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)} />
         <aside className="side">
           <MissionPanel store={store} onCall={(k) => client.callTrigger(k)} />
           <RobotsPanel store={store} />

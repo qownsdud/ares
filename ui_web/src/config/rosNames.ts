@@ -14,6 +14,8 @@ export const TOPICS = {
   robot1Trail: { name: '/robot1/trail', type: 'nav_msgs/msg/Path' },
   victims: { name: '/victims', type: 'geometry_msgs/msg/PoseArray' },
   missionState: { name: '/mission/state', type: 'std_msgs/msg/String' },
+  /** 웹에서 발행 (지도에서 목표 지정) */
+  robot1Goal: { name: '/robot1/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
 } as const
 
 export const SERVICES = {
@@ -36,3 +38,7 @@ export const RECONNECT_MIN_MS = 1000
 export const RECONNECT_MAX_MS = 5000
 /** 같은 요구조자로 볼 거리 [m]. PoseArray 에는 ID 가 없어서 거리로 매칭한다. */
 export const VICTIM_MATCH_DIST_M = 1.0
+/** 목표 지정 메시지의 frame_id. */
+export const GOAL_FRAME_ID = 'map'
+/** 이 거리 [px] 보다 짧게 끌면 그냥 클릭으로 보고 방향은 0°. */
+export const GOAL_MIN_DRAG_PX = 8
