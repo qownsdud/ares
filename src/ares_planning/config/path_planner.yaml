@@ -1,0 +1,11 @@
+# 경로 계획 파라미터
+# 사용: ros2 run ares_planning path_planner --ros-args -r __ns:=/robot1 --params-file <이 파일>
+/**:
+  ros__parameters:
+    inflation_radius: 0.35    # 벽에서 떨어질 거리 [m] (Go2 몸 반폭 + 여유)
+    downsample: 2             # 지도 k×k 칸을 계획 칸 1개로 (0.05 m 지도 → 0.1 m). 크면 빠르고 좁은 문에 약함
+    resample_step: 0.1        # plan 점 간격 [m] (ares_control 이 기대하는 값)
+    simplify: true            # 지그재그 직선화 (line-of-sight)
+    map_yaml: ""              # 비우면 /map 토픽 사용. 파일 이름만 주면 패키지 maps/ 에서 찾음 (예: test_hospital.yaml)
+    map_topic: /map           # 지도 토픽 (로봇들이 같이 쓰므로 절대 이름)
+    result_timeout: 300.0     # navigate 액션: ARRIVED/FAILED 를 기다리는 최대 시간 [s] (0 = 무제한)
