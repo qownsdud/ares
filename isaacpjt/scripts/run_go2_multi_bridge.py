@@ -80,9 +80,10 @@ def parse_args():
                          " 한 대 브리지는 5 를 쓴다. spin_once 한 번에 약 0.3 ms")
     ap.add_argument("--effort-limits", choices=("original", "train"), default="original",
                     help="original: 모든 관절 35 N·m (원래 스크립트 값, 기본). train: 학습 설정 hip·thigh 23.7, calf 45.43")
-    ap.add_argument("--actuator", choices=("pd", "dcmotor"), default="pd",
-                    help="pd: PhysX 관절 드라이브 (kp 25, kd 0.5, 기본). dcmotor: Isaac Lab DCMotor 처럼 물리 스텝마다 토크를"
-                         " 직접 계산해 넣는다 (드라이브 kp·kd 0, saturation · velocity limit 은 env.yaml 값)")
+    ap.add_argument("--actuator", choices=("pd", "dcmotor"), default="dcmotor",
+                    help="dcmotor (기본): Isaac Lab DCMotor 처럼 물리 스텝마다 토크를 직접 계산해 넣는다 (드라이브 kp·kd 0,"
+                         " saturation · velocity limit 은 env.yaml 값. 학습과 같은 모델, 직진 추종이 가장 좋음)."
+                         " pd: PhysX 관절 드라이브 (kp 25, kd 0.5, 원래 스크립트 방식)")
     ap.add_argument("--asset", choices=("urdf", "isaaclab"), default="urdf",
                     help="urdf: isaacpjt/assets/go2/go2_from_urdf.usd (기본). isaaclab: Isaac Sim 5.1 에셋 "
                          "Isaac/Robots/Unitree/Go2/go2.usd (Isaac Lab UNITREE_GO2_CFG 가 쓰는 것과 같은 로봇)")

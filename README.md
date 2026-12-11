@@ -348,12 +348,12 @@ TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_l
 
 ### 걸음 품질 비교 (모터 한계 · actuator · 에셋)
 
-브리지 옵션 (기본값 = 지금까지 동작):
+브리지 옵션 (`--actuator` 기본값은 이 비교 결과로 `dcmotor` 로 바꿨다. 원래 방식은 `--actuator pd`):
 
 | 옵션 | 값 | 뜻 |
 |---|---|---|
 | `--effort-limits` | `original` (기본) / `train` | 모터 힘 상한. original: 모든 관절 35 N·m (원래 스크립트). train: env.yaml 과 같이 hip · thigh 23.7, calf 45.43 |
-| `--actuator` | `pd` (기본) / `dcmotor` | pd: PhysX 관절 드라이브 (kp 25, kd 0.5). dcmotor: Isaac Lab `DCMotor` 처럼 물리 스텝 (200 Hz) 마다 토크를 계산해 `set_joint_efforts` (드라이브 kp · kd 는 0, saturation 23.7 / 45.43, velocity limit 30.1 / 15.7 rad/s). 식은 `~/IsaacLab` (커밋 0926c5c04) 의 `actuator_kernels.py dc_motor_clip` · `actuator_pd.py IdealPDActuator.compute` 에서 옮겼다 (`go2_multi_core.py`) |
+| `--actuator` | `dcmotor` (기본) / `pd` | pd: PhysX 관절 드라이브 (kp 25, kd 0.5). dcmotor: Isaac Lab `DCMotor` 처럼 물리 스텝 (200 Hz) 마다 토크를 계산해 `set_joint_efforts` (드라이브 kp · kd 는 0, saturation 23.7 / 45.43, velocity limit 30.1 / 15.7 rad/s). 식은 `~/IsaacLab` (커밋 0926c5c04) 의 `actuator_kernels.py dc_motor_clip` · `actuator_pd.py IdealPDActuator.compute` 에서 옮겼다 (`go2_multi_core.py`) |
 | `--asset` | `urdf` (기본) / `isaaclab` | isaaclab: Isaac Sim 5.1 에셋 `Isaac/Robots/Unitree/Go2/go2.usd` (관절 이름 · 순서가 정책 순서와 같다. 이름으로 매핑) |
 
 - 참고: URDF 에셋 USD 에도 이미 학습 값 (23.7 / 45.43 N·m, 30.1 / 15.7 rad/s) 이 들어 있는데, 원래 스크립트가 `set_max_efforts(35)` 로 덮어쓴다 (calf 는 학습보다 약하다).
@@ -363,9 +363,9 @@ TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_l
 
 | 조합 (구간) | 직진 vx 평균 (오차, RMS) | 20 s 전진 · 옆 · 방향 변화 | 처음 1~9 s 속도 | 회전 실제 wz (명령 0.5) | 넘어짐 | 몸 높이 |
 |---|---|---|---|---|---|---|
-| urdf · pd · original (A) **현재 기본** | 0.25 (-0.25, 0.33) | 4.8 m · -2.1 m · -91° (12 s 에 벽) | 0.47 | 0.50 | 0 | 0.28 |
+| urdf · pd · original (A) (예전 기본) | 0.25 (-0.25, 0.33) | 4.8 m · -2.1 m · -91° (12 s 에 벽) | 0.47 | 0.50 | 0 | 0.28 |
 | urdf · pd · train (A) | 0.25 (-0.25, 0.33) | 위와 같음 | 0.47 | 0.38 | 0 | 0.28 |
-| **urdf · dcmotor (A)** | **0.49 (-0.01, 0.05)** | **9.6 m · +1.2 m · +30°** | 0.48 | 0.38 | 0 | 0.28 |
+| **urdf · dcmotor (A) 지금 기본** | **0.49 (-0.01, 0.05)** | **9.6 m · +1.2 m · +30°** | 0.48 | 0.38 | 0 | 0.28 |
 | isaaclab · pd · original (A) | 0.41 (-0.10, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.46, 5.0 s 에 넘어짐 | 2 | 0.37 |
 | isaaclab · pd · train (A) | 0.41 (-0.09, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.54, 5.8 s 에 넘어짐 | 2 | 0.37 |
 | isaaclab · dcmotor (A) | 0.37 (-0.13, 0.20) | 4.7 m · +4.0 m · +137° | 0.37 | 0.29, 5.6 s 에 넘어짐 | 1 | 0.29 |
