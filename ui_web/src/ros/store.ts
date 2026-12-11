@@ -7,6 +7,7 @@ import { VictimTracker } from './victimTracker'
 export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 export type LogKind = 'state' | 'victim' | 'ok' | 'warn' | 'error' | 'info'
 export type RobotId = 1 | 2
+export const ROBOT_IDS: readonly RobotId[] = [1, 2]
 
 export interface RobotState {
   x: number
@@ -60,10 +61,10 @@ export class AresStore {
   simTimeSec: number | null = null
   log: LogEntry[] = []
   pending: Record<string, boolean> = {}
-  /** 마지막으로 발행한 1호기 목표 (지도 마커) */
-  goal: GoalPose | null = null
-  /** /robot1/plan_status 마지막 값 */
-  planStatus: string | null = null
+  /** 로봇별 현재 목표 (지도 마커). 웹 · CLI · RViz 누가 보냈든 /robotN/goal_pose 를 받아 둔다 */
+  goals: Record<RobotId, GoalPose | null> = { 1: null, 2: null }
+  /** /robotN/plan_status 마지막 값 */
+  planStatuses: Record<RobotId, string | null> = { 1: null, 2: null }
   /** 지도 위 경고 (벽·미지 칸 클릭 등). atMs = performance.now() */
   goalWarning: { text: string; atMs: number } | null = null
 
@@ -77,6 +78,24 @@ export class AresStore {
 
   notify(): void {
     for (const fn of this.listeners) fn()
+  }
+
+  /** 1호기 목표 (예전 이름, goals[1] 과 같다) */
+  get goal(): GoalPose | null {
+    return this.goals[1]
+  }
+
+  set goal(g: GoalPose | null) {
+    this.goals[1] = g
+  }
+
+  /** 1호기 경로 상태 (예전 이름, planStatuses[1] 과 같다) */
+  get planStatus(): string | null {
+    return this.planStatuses[1]
+  }
+
+  set planStatus(v: string | null) {
+    this.planStatuses[1] = v
   }
 
   get victims() {

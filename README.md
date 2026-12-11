@@ -291,7 +291,10 @@ ros2 launch ares_planning multi_robot_demo.launch.py use_fake_go2:=false stuck_t
 # 터미널 2: Isaac Go2 두 대 (창 + 불. 가볍게: --no-fire --headless)
 cd ~/ares-multi && isaacpjt/scripts/run_multi_bridge.sh
 
-# 터미널 3: 확인
+# 터미널 3: 웹 → http://localhost:5173  지도 오른쪽 아래 [1호기 | 2호기] 로 로봇을 고르고 (키 1 · 2) [목표 지정] (키 G) 후 클릭
+cd ~/ares-multi/ui_web && npm run dev
+
+# 터미널 4: 확인
 source /opt/ros/jazzy/setup.bash && source ~/ares-multi/install/setup.bash && export ROS_DOMAIN_ID=102
 python3 src/ares_planning/tools/multi_goal_check.py --goal robot1=-14.0,10.0 --goal robot2=-10.0,4.0   # 다른 목표 → 둘 다 ARRIVED
 python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1,robot2 --cmd robot1=0.3 --duration 15  # robot1 만 움직이는지
@@ -338,8 +341,10 @@ ros2 run tf2_tools view_frames                                                  
 | robot1 (-6.0, 10.0, π) | (-14.0, 10.0) | — | **ARRIVED 15.0 s, 0.274 m** |
 | robot2 (-4.8, 4.0, π) | (-10.0, 4.0) | — | **ARRIVED 7.2 s, 0.293 m** |
 
+웹 (headless Chrome 으로 확인): `2` → `G` → (-10, 4) 클릭 → `/robot2/goal_pose` (-9.99, 4.01) 발행, 오른쪽 위 배지 "2호기 경로 계획 중 → 이동 중 → 도착", 목표 마커는 로봇 색 (1호기 파랑, 2호기 주황).
+
 TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_link`, `map → robot2/odom → robot2/base_link` (odom → base_link 50.2 Hz).
-테스트: `isaacpjt/scripts/tests` 35 (새 `test_go2_multi_core.py` 27 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43 통과.
+테스트: `isaacpjt/scripts/tests` 35 (새 `test_go2_multi_core.py` 27 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43, `ui_web` 65 (vitest) 통과.
 
 ### 걸음 품질 비교 (모터 한계 · actuator · 에셋)
 

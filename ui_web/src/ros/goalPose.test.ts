@@ -29,3 +29,26 @@ describe('목표 PoseStamped', () => {
     expect(yawDeg(3 * Math.PI / 2)).toBeCloseTo(-90)
   })
 })
+
+describe('로봇별 목표 · 경로 상태 토픽 (2호기도 지도에서 목표 지정)', () => {
+  it('GOAL_TOPICS · PLAN_STATUS_TOPICS', async () => {
+    const { GOAL_TOPICS, PLAN_STATUS_TOPICS } = await import('../config/rosNames')
+    expect(GOAL_TOPICS[1].name).toBe('/robot1/goal_pose')
+    expect(GOAL_TOPICS[2]).toEqual({ name: '/robot2/goal_pose', type: 'geometry_msgs/msg/PoseStamped' })
+    expect(PLAN_STATUS_TOPICS[2]).toEqual({ name: '/robot2/plan_status', type: 'std_msgs/msg/String' })
+  })
+
+  it('store: goals · planStatuses 는 로봇별, goal · planStatus 는 1호기 (예전 이름)', async () => {
+    const { AresStore } = await import('./store')
+    const s = new AresStore()
+    s.goals[2] = { x: -10, y: 4, yaw: 0 }
+    expect(s.goal).toBeNull()
+    s.goal = { x: 1, y: 2, yaw: 0 }
+    expect(s.goals[1]).toEqual({ x: 1, y: 2, yaw: 0 })
+    expect(s.goals[2]).toEqual({ x: -10, y: 4, yaw: 0 })
+    s.planStatuses[2] = 'FOLLOWING'
+    expect(s.planStatus).toBeNull()
+    s.planStatus = 'ARRIVED'
+    expect(s.planStatuses).toEqual({ 1: 'ARRIVED', 2: 'FOLLOWING' })
+  })
+})

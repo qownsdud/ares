@@ -15,6 +15,8 @@ export interface RenderInput {
   timeMs: number
   /** 목표 지정 중 (누른 채 끄는 동안) 미리보기 */
   draftGoal?: GoalPose | null
+  /** 미리보기 목표를 받을 로봇 (색) */
+  draftRobot?: RobotId
 }
 
 /** 지도 캔버스 한 장면을 그린다. 좌표 변환은 모두 worldToCanvas 를 거친다. */
@@ -46,14 +48,15 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
   }
   const pulse = (input.timeMs % 2000) / 2000
   for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v, pulse)
-  if (store.goal) {
-    drawGoal(ctx, store.goal, info, view, false, store.planStatus === 'NO_PATH' ? COLORS.err : COLORS.robot1)
+  for (const id of [1, 2] as RobotId[]) {
+    const g = store.goals[id]
+    if (g) drawGoal(ctx, g, info, view, false, store.planStatuses[id] === 'NO_PATH' ? COLORS.err : ROBOT_COLORS[id])
   }
   if (input.draftGoal) {
     // 끄는 동안: 벽·미지·지도 밖이면 빨간색 (놓아도 발행하지 않음)
     const g = input.draftGoal
     const bad = !map || cellProblemAt(g.x, g.y, map.info, map.data) != null
-    drawGoal(ctx, g, info, view, true, bad ? COLORS.err : COLORS.robot1)
+    drawGoal(ctx, g, info, view, true, bad ? COLORS.err : ROBOT_COLORS[input.draftRobot ?? 1])
   }
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]

@@ -13,11 +13,17 @@ export const TOPICS = {
   robot2Plan: { name: '/robot2/plan', type: 'nav_msgs/msg/Path' },
   /** PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (config/planStatus.ts) */
   robot1PlanStatus: { name: '/robot1/plan_status', type: 'std_msgs/msg/String' },
+  robot2PlanStatus: { name: '/robot2/plan_status', type: 'std_msgs/msg/String' },
   victims: { name: '/victims', type: 'geometry_msgs/msg/PoseArray' },
   missionState: { name: '/mission/state', type: 'std_msgs/msg/String' },
   /** 웹에서 발행 (지도에서 목표 지정) */
   robot1Goal: { name: '/robot1/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
+  robot2Goal: { name: '/robot2/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
 } as const
+
+/** 로봇 번호 → 목표 · 경로 상태 토픽 (지도에서 1호기 · 2호기를 골라 목표 지정) */
+export const GOAL_TOPICS = { 1: TOPICS.robot1Goal, 2: TOPICS.robot2Goal } as const
+export const PLAN_STATUS_TOPICS = { 1: TOPICS.robot1PlanStatus, 2: TOPICS.robot2PlanStatus } as const
 
 export const SERVICES = {
   start: { name: '/mission/start', type: 'std_srvs/srv/Trigger', label: '출동' },
