@@ -1,10 +1,13 @@
 """Run URDF-imported Unitree Go2 with the 2026 pretrained rough-terrain RL policy
-inside the full-hospital NVIDIA Flow fire & collapse disaster scene.
+inside the Fire-Damaged Hospital Disaster scene (Stratified Ceiling Smoke + Burned Rough Terrain).
 
-- Robot: Unitree Go2 imported from go2_description.urdf -> go2_from_urdf.usd
-- RL Policy: cagataydev/strands-isaaclab-go2-rough-policy (2026-09-29, Isaac Lab
-  Isaac-Velocity-Rough-Unitree-Go2, 97.9% success rate, 235-dim obs w/ 187-ray height_scan)
-- Scene: Full 75m x 42m hospital_fire_disaster.usd (42 NVIDIA Flow fires, 73 rooms w/ obstacles)
+- Robot: Unitree Go2 imported from go2_description.urdf -> assets/go2/go2_from_urdf.usd
+- RL Policy: cagataydev/strands-isaaclab-go2-rough-policy (2026-09-29, 97.9% success rate)
+- Scene: scenes/hospital_fire_disaster.usd
+  * Stratified black ceiling smoke (dense near ceiling, clear air below Z=1.4m)
+  * 8 focused high-res NVIDIA Flow roaring fire plumes
+  * Fire-burned sagging ceiling panels & blackout interior (NO earthquake furniture barricades)
+  * Open, continuous 3~11cm charred rough terrain across corridors & rooms for Go2 traversal!
 
 Usage:
   ~/isaacsim/python.sh ~/ares/isaacpjt/scripts/run_go2_hospital_disaster.py
@@ -22,7 +25,6 @@ simulation_app = SimulationApp({"headless": False})
 import carb.settings
 import numpy as np
 import omni.physx
-import omni.timeline
 import omni.usd
 import torch
 from isaacsim.core.api import World
@@ -32,7 +34,7 @@ from isaacsim.core.utils.rotations import quat_to_rot_matrix
 from isaacsim.core.utils.stage import add_reference_to_stage
 from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.viewports import set_camera_view
-from pxr import UsdGeom, UsdLux, UsdPhysics
+from pxr import Gf, UsdGeom, UsdLux, UsdPhysics
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
@@ -40,7 +42,6 @@ GO2_URDF_USD = str(ISAACPJT_DIR / "assets" / "go2" / "go2_from_urdf.usd")
 POLICY_PATH = ISAACPJT_DIR / "policies" / "go2" / "rough_2026" / "policy.pt"
 SNAP_PATH = os.environ.get("GO2_HOSPITAL_SNAP", "")
 
-# Isaac Lab standard Go2 joint order (breadth-first)
 POLICY_JOINT_ORDER = [
     "FL_hip_joint",
     "FR_hip_joint",
@@ -72,21 +73,20 @@ DEFAULT_POS_BY_NAME = {
 }
 
 ACTION_SCALE = 0.25
-SPAWN_POS = np.array([2.4, 1.8, 0.44], dtype=np.float32)
-# Facing toward the burning lobby & central corridor (-X, +Y direction, ~148 deg)
-SPAWN_YAW = math.radians(148.0)
+SPAWN_POS = np.array([3.4, 1.25, 0.42], dtype=np.float32)
+SPAWN_YAW = math.radians(176.0)
 SPAWN_QUAT = np.array([math.cos(SPAWN_YAW * 0.5), 0.0, 0.0, math.sin(SPAWN_YAW * 0.5)], dtype=np.float32)
 
-# Patrol waypoints: Burning Lobby -> Reception Passage -> Central Corridor -> Exam Rooms & back
+# Patrol right down the open burning Lobby -> Main Hallway -> West Rooms & back!
 WAYPOINTS = [
-    np.array([1.2, 2.8], dtype=np.float32),
-    np.array([-2.8, 4.6], dtype=np.float32),
-    np.array([-8.5, 5.0], dtype=np.float32),
-    np.array([-15.0, 5.0], dtype=np.float32),
-    np.array([-22.0, 5.1], dtype=np.float32),
-    np.array([-15.0, 5.0], dtype=np.float32),
-    np.array([-5.0, 4.8], dtype=np.float32),
-    np.array([2.5, 2.2], dtype=np.float32),
+    np.array([1.0, 1.35], dtype=np.float32),
+    np.array([-3.2, 1.45], dtype=np.float32),
+    np.array([-8.0, 1.65], dtype=np.float32),
+    np.array([-14.0, 1.75], dtype=np.float32),
+    np.array([-19.5, 1.95], dtype=np.float32),
+    np.array([-14.0, 1.75], dtype=np.float32),
+    np.array([-4.5, 1.50], dtype=np.float32),
+    np.array([2.5, 1.30], dtype=np.float32),
 ]
 
 GX = np.linspace(-0.8, 0.8, 17, dtype=np.float32)
@@ -104,24 +104,23 @@ def apply_rtx_disaster_settings():
 
     settings.set("/rtx/fog/enabled", True)
     settings.set("/rtx/fog/fogZup/enabled", True)
-    settings.set_float_array("/rtx/fog/fogColor", [0.070, 0.045, 0.032])
-    settings.set("/rtx/fog/fogColorIntensity", 1.25)
-    settings.set("/rtx/fog/fogStartDist", 1.8)
-    settings.set("/rtx/fog/fogEndDist", 16.5)
-    settings.set("/rtx/fog/fogDistanceDensity", 0.78)
-    settings.set("/rtx/fog/fogStartHeight", 3.4)
-    settings.set("/rtx/fog/fogHeightDensity", 0.35)
-    settings.set("/rtx/fog/fogHeightFalloff", 0.40)
+    settings.set_float_array("/rtx/fog/fogColor", [0.04, 0.035, 0.035])
+    settings.set("/rtx/fog/fogColorIntensity", 0.80)
+    settings.set("/rtx/fog/fogStartDist", 12.0)
+    settings.set("/rtx/fog/fogEndDist", 45.0)
+    settings.set("/rtx/fog/fogDistanceDensity", 0.35)
+    settings.set("/rtx/fog/fogStartHeight", 0.0)
+    settings.set("/rtx/fog/fogHeightDensity", 0.0)
+    settings.set("/rtx/fog/fogHeightFalloff", 1.0)
 
 
 def raycast_height_scan(scene_query, pos: np.ndarray, yaw: float) -> np.ndarray:
-    """17x11 (187-ray) PhysX downward height scan starting below low overhead slabs (pos.z + 0.24m)."""
+    """17x11 (187-ray) PhysX downward height scan across charred rough terrain & debris."""
     cy, sy = math.cos(yaw), math.sin(yaw)
     scan = np.empty(11 * 17, dtype=np.float32)
     idx = 0
     ray_dir = (0.0, 0.0, -1.0)
-    # Start just above Go2's back so overhead collapsed beams (~0.75m+) don't occlude floor scan!
-    start_z = float(pos[2]) + 0.24
+    start_z = float(pos[2]) + 0.30
 
     for dy in GY:
         for dx in GX:
@@ -145,7 +144,7 @@ def raycast_height_scan(scene_query, pos: np.ndarray, yaw: float) -> np.ndarray:
     return scan
 
 
-def compute_obstacle_avoid_command(
+def compute_nav_command(
     scene_query,
     pos: np.ndarray,
     yaw: float,
@@ -154,7 +153,7 @@ def compute_obstacle_avoid_command(
     proj_gravity: np.ndarray,
     prev_vx: float,
 ) -> np.ndarray:
-    """Waypoint tracking + horizontal front RayCast obstacle avoidance + terrain-adaptive speed."""
+    """Waypoint tracking + wall/edge avoidance + rough-terrain adaptive speed."""
     to_goal = goal_xy - pos[:2]
     if float(np.linalg.norm(to_goal)) < 1e-3:
         return np.zeros(3, dtype=np.float32)
@@ -162,50 +161,47 @@ def compute_obstacle_avoid_command(
     target_yaw = math.atan2(float(to_goal[1]), float(to_goal[0]))
     yaw_err = math.atan2(math.sin(target_yaw - yaw), math.cos(target_yaw - yaw))
 
-    # Horizontal 5-ray fan ahead of Go2 to steer around overturned beds, carts, and low walls
-    ray_origin = (float(pos[0]), float(pos[1]), float(pos[2]) + 0.04)
-    angles = [-0.65, -0.30, 0.0, 0.30, 0.65]
+    # Horizontal 5-ray fan (including wide shoulder rays) to smoothly avoid walls & desk corners
+    ray_origin = (float(pos[0]), float(pos[1]), float(pos[2]) + 0.02)
+    angles = [-0.95, -0.38, 0.0, 0.38, 0.95]
     dists = []
     for a in angles:
         ang = yaw + a
         d_vec = (math.cos(ang), math.sin(ang), 0.0)
-        hit = scene_query.raycast_closest(ray_origin, d_vec, 2.2)
+        hit = scene_query.raycast_closest(ray_origin, d_vec, 2.0)
         if hit["hit"] and "/World/Go2" not in hit.get("collision", ""):
             dists.append(float(hit["distance"]))
         else:
-            dists.append(2.2)
+            dists.append(2.0)
 
     left_clear = 0.5 * (dists[3] + dists[4])
     right_clear = 0.5 * (dists[0] + dists[1])
     center_clear = dists[2]
 
     avoid_wz = 0.0
-    if center_clear < 1.25 or min(dists[1], dists[3]) < 0.95:
-        avoid_wz = 1.05 if left_clear >= right_clear else -1.05
+    if center_clear < 1.10 or min(dists[1], dists[3]) < 0.78 or min(dists[0], dists[4]) < 0.52:
+        avoid_wz = 0.90 if left_clear >= right_clear else -0.90
 
-    wz = float(np.clip(1.15 * yaw_err + avoid_wz, -0.95, 0.95))
+    wz = float(np.clip(1.15 * yaw_err + avoid_wz, -0.90, 0.90))
 
-    # Terrain difficulty from front half of height_scan
     front_grid = height_scan.reshape(11, 17)[:, 9:]
     front_std = float(np.std(front_grid))
     tilt = float(np.linalg.norm(proj_gravity[:2]))
     difficulty = float(np.clip(front_std * 5.0 + tilt * 1.1, 0.0, 1.0))
 
-    target_vx = (0.95 - 0.45 * difficulty) - 0.20 * abs(yaw_err)
-    if center_clear < 0.65:
-        target_vx = 0.25
-    target_vx = float(np.clip(target_vx, 0.25, 1.05))
+    target_vx = (1.05 - 0.45 * difficulty) - 0.20 * abs(yaw_err)
+    if center_clear < 0.60:
+        target_vx = 0.30
+    target_vx = float(np.clip(target_vx, 0.30, 1.10))
     vx = 0.85 * prev_vx + 0.15 * target_vx
     return np.array([vx, 0.0, wz], dtype=np.float32)
 
 
 def main():
-    # 1. Enable NVIDIA Flow & RTX disaster settings BEFORE loading stage
     enable_extension("omni.flowusd")
     simulation_app.update()
     apply_rtx_disaster_settings()
 
-    # 2. Load the full-hospital mega-fire disaster stage
     ctx = omni.usd.get_context()
     ctx.open_stage(HOSPITAL_USD)
     for _ in range(5):
@@ -214,33 +210,25 @@ def main():
 
     stage = ctx.get_stage()
 
-    # Dim original bright lights inside /World/Hospital & clear any debris overlapping Go2 spawn pad / camera view
+    # Blackout original bright hospital ceiling lights & fixtures
     if stage:
-        xf_cache = UsdGeom.XformCache()
-        to_remove = []
         for prim in stage.Traverse():
             pstr = str(prim.GetPath())
-            if pstr.startswith("/World/Hospital/"):
-                if prim.IsA(UsdLux.LightAPI) or "Light" in prim.GetTypeName():
-                    inten = prim.GetAttribute("inputs:intensity") or prim.GetAttribute("intensity")
-                    if inten and inten.IsValid():
-                        val = inten.Get()
-                        if isinstance(val, (int, float)) and val > 25.0:
-                            inten.Set(float(val) * 0.06)
-            elif pstr.startswith("/World/Disaster/OverturnedProps/") or pstr.startswith("/World/Disaster/Collapse/"):
-                if prim.GetParent().GetName() in ("OverturnedProps", "Collapse"):
-                    t = xf_cache.GetLocalToWorldTransform(prim).ExtractTranslation()
-                    d_spawn = math.hypot(float(t[0]) - float(SPAWN_POS[0]), float(t[1]) - float(SPAWN_POS[1]))
-                    d_cam = math.hypot(float(t[0]) - 4.8, float(t[1]) - 0.9)
-                    if d_spawn < 1.55 or d_cam < 1.35:
-                        to_remove.append(prim.GetPath())
-        for rp in to_remove:
-            stage.RemovePrim(rp)
+            if not pstr.startswith("/World/Hospital/"):
+                continue
+            pname = prim.GetName().lower()
+            if "geo_m_light" in pname or "light_test" in pname:
+                UsdGeom.Imageable(prim).MakeInvisible()
+            elif prim.IsA(UsdLux.LightAPI) or "Light" in prim.GetTypeName():
+                inten = prim.GetAttribute("inputs:intensity") or prim.GetAttribute("intensity")
+                if inten and inten.IsValid():
+                    val = inten.Get()
+                    if isinstance(val, (int, float)) and val > 15.0:
+                        inten.Set(float(val) * 0.04)
 
-    # 3. Create World on the loaded hospital stage (200Hz physics, 50Hz rendering -> decimation=4)
     world = World(stage_units_in_meters=1.0, physics_dt=1.0 / 200.0, rendering_dt=1.0 / 50.0)
 
-    # 4. Spawn URDF-imported Unitree Go2 and switch URDF angular drives to "force" mode!
+    # Spawn URDF-imported Unitree Go2 with "force" angular drives
     add_reference_to_stage(GO2_URDF_USD, "/World/Go2")
     if stage:
         for prim in stage.Traverse():
@@ -248,6 +236,7 @@ def main():
                 drv = UsdPhysics.DriveAPI.Get(prim, "angular")
                 if drv:
                     drv.CreateTypeAttr("force")
+
     robot = SingleArticulation(
         prim_path="/World/Go2",
         name="go2",
@@ -257,9 +246,7 @@ def main():
     world.scene.add(robot)
     world.reset()
 
-    # Map robot DOF names explicitly to Isaac Lab policy joint order!
     dof_names = list(robot.dof_names)
-    print("URDF Go2 DOF order:", dof_names, flush=True)
     sim_to_pol = np.array([dof_names.index(n) for n in POLICY_JOINT_ORDER], dtype=np.int64)
     pol_to_sim = np.array([POLICY_JOINT_ORDER.index(n) for n in dof_names], dtype=np.int64)
 
@@ -268,16 +255,13 @@ def main():
     kps = np.full(12, 25.0, dtype=np.float32)
     kds = np.full(12, 0.5, dtype=np.float32)
 
-    # 5. Load 2026 pretrained rough-terrain RL policy
     policy = torch.jit.load(str(POLICY_PATH), map_location="cpu")
     policy.eval()
-    print("Loaded 2026 Go2 rough-terrain RL policy:", POLICY_PATH, flush=True)
-
     scene_query = omni.physx.get_physx_scene_query_interface()
 
-    # Collect flickering fire & emergency lights
     fire_lights = []
     emergency_lights = []
+    smoke_layers = []
     if stage:
         lights_root = stage.GetPrimAtPath("/World/Disaster/Lights")
         if lights_root and lights_root.IsValid():
@@ -286,21 +270,29 @@ def main():
                 inten_attr = light.GetIntensityAttr()
                 if not inten_attr or not inten_attr.IsValid():
                     continue
-                base_val = float(inten_attr.Get() or 36000.0)
+                base_val = float(inten_attr.Get() or 24000.0)
                 if child.GetName().startswith("FireLight_"):
                     fire_lights.append((inten_attr, base_val, idx * 1.37))
                 elif child.GetName().startswith("EmergencyRed_"):
                     emergency_lights.append((inten_attr, base_val, idx * 0.9))
 
-    # Position initial camera in clear lobby vantage behind Go2 looking straight down the burning corridor!
+        canopy_root = stage.GetPrimAtPath("/World/Disaster/SmokeCanopy")
+        if canopy_root and canopy_root.IsValid():
+            for idx, child in enumerate(canopy_root.GetChildren()):
+                xf = UsdGeom.XformCommonAPI(child)
+                speed_x = 0.22 * (1.0 if idx % 2 == 0 else -0.8) * (1.0 + 0.1 * idx)
+                speed_y = 0.14 * (-1.0 if idx % 3 == 0 else 0.7)
+                smoke_layers.append((xf, speed_x, speed_y))
+
+    # Clear lower-air camera framing Go2, high-detail MDL rough terrain, crisp 4cm flames, AND ceiling smoke!
     set_camera_view(
-        eye=np.array([4.8, 0.9, 1.40]),
-        target=np.array([0.8, 2.7, 0.45]),
+        eye=np.array([4.8, 0.3, 1.52]),
+        target=np.array([-1.5, 2.1, 0.72]),
     )
 
     goal_idx = 0
     last_action_pol = np.zeros(12, dtype=np.float32)
-    base_command = np.array([0.65, 0.0, 0.0], dtype=np.float32)
+    base_command = np.array([0.75, 0.0, 0.0], dtype=np.float32)
     physics_step = 0
     decimation = 4
     first_step = True
@@ -319,7 +311,7 @@ def main():
         robot.set_joint_velocities(np.zeros(12, dtype=np.float32))
         goal_idx = 0
         last_action_pol = np.zeros(12, dtype=np.float32)
-        base_command = np.array([0.65, 0.0, 0.0], dtype=np.float32)
+        base_command = np.array([0.75, 0.0, 0.0], dtype=np.float32)
         physics_step = 0
 
     def on_physics_step(step_size: float):
@@ -339,7 +331,6 @@ def main():
             proj_gravity = (R_bw @ np.array([0.0, 0.0, -1.0], dtype=np.float32)).astype(np.float32)
             yaw = math.atan2(float(R_wb[1, 0]), float(R_wb[0, 0]))
 
-            # Auto-recover if tipped over severely on steep debris
             if float(proj_gravity[2]) > -0.25 or float(pos[2]) < 0.05:
                 reset_robot_state()
                 return
@@ -351,7 +342,7 @@ def main():
                 goal_idx = (goal_idx + 1) % len(WAYPOINTS)
                 goal_xy = WAYPOINTS[goal_idx]
 
-            base_command = compute_obstacle_avoid_command(
+            base_command = compute_nav_command(
                 scene_query, pos, yaw, goal_xy, height_scan, proj_gravity, float(base_command[0])
             )
 
@@ -402,7 +393,6 @@ def main():
                 first_step = True
                 reset_needed = False
 
-        # Live firelight flicker & emergency red beacon pulse
         if render_frame % 3 == 0:
             t = time.monotonic() - t0
             for attr, base, phase in fire_lights:
@@ -411,6 +401,10 @@ def main():
             for attr, base, phase in emergency_lights:
                 pulse = 0.20 + 0.80 * (0.5 + 0.5 * math.sin(4.0 * t + phase))
                 attr.Set(base * pulse)
+            for xf, sx, sy in smoke_layers:
+                dx = 1.6 * math.sin(0.18 * t * sx)
+                dy = 1.4 * math.cos(0.16 * t * sy)
+                xf.SetTranslate(Gf.Vec3d(dx, dy, 0.0))
 
         if render_frame % 100 == 0:
             p, _ = robot.get_world_pose()
@@ -427,7 +421,7 @@ def main():
                 vp = get_active_viewport()
                 if vp is not None:
                     capture_viewport_to_file(vp, SNAP_PATH)
-                    print(f"[SNAPSHOT] Captured Go2 hospital view to {SNAP_PATH}", flush=True)
+                    print(f"[SNAPSHOT] Captured Go2 fire-hospital view to {SNAP_PATH}", flush=True)
             except Exception as exc:
                 print(f"[SNAPSHOT] Failed: {exc}", flush=True)
             captured = True

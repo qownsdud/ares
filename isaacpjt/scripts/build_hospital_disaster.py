@@ -1,23 +1,16 @@
-"""Build a massive, hospital-wide fire & collapse disaster USD (no robot) covering EVERY room & corridor.
-
-Full 75m x 42m NVIDIA Hospital coverage (X: -48..+27, Y: -5..+37):
-- Main Lobby, Reception, Waiting Area & Pharmacy
-- Central Spine Main & North Corridors + all 16 South & North Exam/Ward Rooms
-- Entire West Wing Corridor + all 13 West & East Patient Rooms
-- Entire East Wing Corridor + all 15 Patient Rooms & Offices
-
-Features:
-- MASSIVE raging NVIDIA Flow (omni.flowusd) volumetric fires (42 fire zones) + 14 thick billowing
-  black ceiling smoke roll zones across the entire hospital.
-- Dense obstacles in EVERY SINGLE ROOM & CORRIDOR for future quadruped autonomous exploration:
-  - 60+ jagged fractured concrete/plaster collapsed ceiling slabs with protruding bent steel rebar
-  - 34 composite scorched steel I-beams (0.68~0.92m low clearance -> blocks standing humans,
-    passable for quadruped robot Go2 ~0.35m tall)
-  - 130+ instanced overturned real NVIDIA Hospital props (beds, gurneys, wheelchairs, carts, chairs,
-    pallets, boxes) inside EVERY room & corridor
-  - 520+ jagged charred concrete/plaster rubble obstacles (0.045~0.115m tall -> Go2 passable)
-  - Full-building uneven ash/rubble floor terrain meshes + glowing ember beds + 42 flickering fire
-    lights + 12 pulsing red emergency beacons.
+"""Build a realistic Fire-Damaged Hospital Disaster USD:
+- Preserves the REAL hospital tile floor (NO dirt/sand/gravel carpet!).
+- Localized charred wet-ash & shattered-plaster collapse mounds tapering cleanly onto the hospital floor.
+- Realistic indoor fire-collapse debris covering the floor (3~10cm height -> treacherous/impassable for
+  humans in heavy smoke, yet traversable rough terrain for Unitree Go2):
+  * Fallen drop-ceiling acoustic tiles + bent blackened metal T-bar lattice grids
+  * Collapsed sheet-metal HVAC ventilation duct segments & tangled ceiling conduit/sprinkler pipes
+  * Shattered burned gypsum/drywall chunks & scorched wall plaster heaps (ash/charcoal concrete MDL)
+  * Splintered charred wooden door/trim planks & burned debris hearths under active fires
+  * Scattered burned cardboard boxes & wall-edge fire-damaged hospital equipment
+- 2-Layer 3D Volumetric NVIDIA Flow:
+  * Layer 0 (4.2cm voxels): 6 vivid dancing 3D fire plumes with rising black smoke
+  * Layer 1 (26cm voxels): Heavy stratified ceiling smoke (Z=1.45~2.95m dense, lower 1.25m clear)
 
 Usage:
   ~/isaacsim/python.sh ~/ares/isaacpjt/scripts/build_hospital_disaster.py
@@ -38,123 +31,102 @@ ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 OUT_USD = ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd"
 OUT_USD.parent.mkdir(parents=True, exist_ok=True)
 
-RNG = np.random.default_rng(202606)
+RNG = np.random.default_rng(202610)
 
-# Complete mapped room & corridor centers across the entire 75m x 42m hospital.usd
-ALL_ROOMS = [
-    # --- Main Lobby, Reception, Waiting & Pharmacy ---
+ALL_ZONES = [
     ("Lobby_WestWait", -4.5, 0.8),
-    ("Lobby_SouthEntry", 0.5, 0.2),
-    ("Lobby_Center", 1.8, 2.3),
-    ("Lobby_EastEntry", 4.6, -1.6),
-    ("Lobby_EastLounge", 5.0, 1.8),
+    ("Lobby_Center", 1.8, 2.0),
+    ("Lobby_EastEntry", 4.6, -1.2),
     ("Lobby_ReceptionW", -0.6, 4.4),
-    ("Lobby_ReceptionE", 4.4, 4.3),
-    ("Lobby_Pharmacy", 0.2, 6.2),
-    # --- Central Spine Corridors ---
+    ("Lobby_ReceptionE", 4.2, 4.2),
+    ("MainHall_1", -2.5, 1.9),
+    ("MainHall_2", -6.5, 2.0),
+    ("MainHall_3", -11.0, 2.0),
+    ("MainHall_4", -15.5, 2.0),
+    ("MainHall_5", -20.0, 2.2),
     ("Corr_Central1", -4.8, 5.1),
-    ("Corr_Central2", -9.2, 5.1),
-    ("Corr_Central3", -14.0, 5.1),
-    ("Corr_Central4", -19.0, 5.1),
-    ("Corr_Central5", -24.0, 5.1),
-    ("Corr_CentralNorth1", -5.5, 12.4),
-    ("Corr_CentralNorth2", -12.5, 12.4),
-    ("Corr_CentralNorth3", -19.5, 12.4),
-    ("Corr_WestConnector", -30.5, 10.5),
-    # --- Central Spine South Exam Rooms (8 rooms) ---
-    ("Room_CS1", -24.8, 8.85),
-    ("Room_CS2", -21.3, 8.85),
-    ("Room_CS3", -17.8, 8.85),
-    ("Room_CS4", -14.3, 8.85),
-    ("Room_CS5", -10.8, 8.85),
-    ("Room_CS6", -7.3, 8.85),
-    ("Room_CS7", -3.8, 8.85),
-    ("Room_CS8", -0.3, 8.85),
-    # --- Central Spine North Exam/Ward Rooms (8 rooms) ---
-    ("Room_CN1", -23.5, 15.85),
-    ("Room_CN2", -20.0, 15.85),
-    ("Room_CN3", -16.5, 15.85),
-    ("Room_CN4", -13.0, 15.85),
-    ("Room_CN5", -9.5, 15.85),
-    ("Room_CN6", -6.0, 15.85),
-    ("Room_CN7", -2.5, 15.85),
-    ("Room_CN8", 1.0, 15.85),
-    # --- West Wing Corridor ---
-    ("Corr_WestWing1", -40.3, 10.8),
-    ("Corr_WestWing2", -40.3, 16.2),
-    ("Corr_WestWing3", -40.3, 21.8),
-    ("Corr_WestWing4", -40.3, 27.4),
-    ("Corr_WestWing5", -40.3, 32.5),
-    # --- West Wing West Patient Rooms (7 rooms) ---
-    ("Room_WW1", -45.2, 10.6),
-    ("Room_WW2", -45.2, 14.3),
-    ("Room_WW3", -45.2, 18.0),
-    ("Room_WW4", -45.2, 21.7),
-    ("Room_WW5", -45.2, 25.4),
-    ("Room_WW6", -45.2, 29.1),
-    ("Room_WW7", -45.2, 32.8),
-    # --- West Wing East Patient Rooms (6 rooms) ---
-    ("Room_WE1", -35.5, 14.3),
-    ("Room_WE2", -35.5, 18.0),
-    ("Room_WE3", -35.5, 21.7),
-    ("Room_WE4", -35.5, 25.4),
-    ("Room_WE5", -35.5, 29.1),
-    ("Room_WE6", -35.5, 32.8),
-    # --- South-East Offices & Connector Rooms (6 rooms) ---
-    ("Room_SE1", 11.1, -2.8),
-    ("Room_SE2", 11.1, 0.7),
-    ("Room_SE3", 11.1, 4.2),
-    ("Room_SE4", 23.2, -2.5),
-    ("Room_SE5", 23.5, 1.5),
-    ("Room_SE6", 23.8, 5.3),
-    # --- East Wing Corridor ---
-    ("Corr_EastWing1", 19.0, 1.0),
-    ("Corr_EastWing2", 19.0, 8.0),
-    ("Corr_EastWing3", 19.0, 14.5),
-    ("Corr_EastWing4", 19.0, 21.0),
-    ("Corr_EastWing5", 19.0, 27.5),
-    # --- East Wing West Patient Rooms (5 rooms) ---
-    ("Room_EW1", 14.5, 13.9),
-    ("Room_EW2", 14.5, 17.6),
-    ("Room_EW3", 14.5, 21.3),
-    ("Room_EW4", 14.5, 25.0),
-    ("Room_EW5", 14.5, 28.8),
-    # --- East Wing East Patient Rooms (6 rooms) ---
-    ("Room_EE1", 23.6, 10.3),
-    ("Room_EE2", 23.6, 13.9),
-    ("Room_EE3", 23.6, 17.6),
-    ("Room_EE4", 23.6, 21.3),
-    ("Room_EE5", 23.6, 25.0),
-    ("Room_EE6", 23.6, 28.8),
+    ("Corr_Central2", -9.4, 5.1),
+    ("Corr_Central3", -14.2, 5.1),
+    ("Corr_Central4", -19.2, 5.1),
+    ("Corr_Central5", -24.2, 5.1),
+    ("Corr_North1", -7.5, 12.4),
+    ("Corr_North2", -15.5, 12.4),
+    ("Corr_WestConn", -30.5, 10.5),
+    ("Room_CS1", -24.8, 8.85), ("Room_CS2", -21.3, 8.85), ("Room_CS3", -17.8, 8.85), ("Room_CS4", -14.3, 8.85),
+    ("Room_CS5", -10.8, 8.85), ("Room_CS6", -7.3, 8.85), ("Room_CS7", -3.8, 8.85), ("Room_CS8", -0.3, 8.85),
+    ("Room_CN1", -23.5, 15.85), ("Room_CN2", -20.0, 15.85), ("Room_CN3", -16.5, 15.85), ("Room_CN4", -13.0, 15.85),
+    ("Room_CN5", -9.5, 15.85), ("Room_CN6", -6.0, 15.85), ("Room_CN7", -2.5, 15.85), ("Room_CN8", 1.0, 15.85),
+    ("Corr_WestWing1", -40.3, 11.5), ("Corr_WestWing2", -40.3, 18.0), ("Corr_WestWing3", -40.3, 24.5), ("Corr_WestWing4", -40.3, 31.0),
+    ("Room_WW1", -45.2, 10.6), ("Room_WW2", -45.2, 14.3), ("Room_WW3", -45.2, 18.0), ("Room_WW4", -45.2, 21.7),
+    ("Room_WW5", -45.2, 25.4), ("Room_WW6", -45.2, 29.1), ("Room_WW7", -45.2, 32.8),
+    ("Room_WE1", -35.5, 14.3), ("Room_WE2", -35.5, 18.0), ("Room_WE3", -35.5, 21.7),
+    ("Room_WE4", -35.5, 25.4), ("Room_WE5", -35.5, 29.1), ("Room_WE6", -35.5, 32.8),
+    ("Room_SE1", 11.1, -2.5), ("Room_SE2", 11.1, 0.7), ("Room_SE3", 11.1, 4.2),
+    ("Corr_EastWing1", 19.0, 2.0), ("Corr_EastWing2", 19.0, 10.0), ("Corr_EastWing3", 19.0, 18.0), ("Corr_EastWing4", 19.0, 26.5),
+    ("Room_EW1", 14.5, 13.9), ("Room_EW2", 14.5, 17.6), ("Room_EW3", 14.5, 21.3), ("Room_EW4", 14.5, 25.0), ("Room_EW5", 14.5, 28.8),
+    ("Room_EE1", 23.6, 5.3), ("Room_EE2", 23.6, 10.3), ("Room_EE3", 23.6, 13.9), ("Room_EE4", 23.6, 17.6),
+    ("Room_EE5", 23.6, 21.3), ("Room_EE6", 23.6, 25.0), ("Room_EE7", 23.6, 28.8),
+]
+
+# Localized ceiling-collapse & ash pile centers (leaves the real hospital tile floor visible everywhere else!)
+COLLAPSE_PILES = [
+    # (x, y, radius_x, radius_y, peak_height)
+    (0.7, 1.65, 1.5, 1.3, 0.085),     # under LobbyHearth fire
+    (-2.6, 1.40, 1.7, 1.4, 0.095),    # under HallwayFire1
+    (-6.4, 2.35, 1.8, 1.4, 0.090),    # under HallwayFire2
+    (-10.8, 1.55, 1.7, 1.4, 0.095),   # under HallwayFire3
+    (-15.5, 2.25, 1.8, 1.5, 0.090),   # under HallwayFire4
+    (-5.5, 5.1, 1.9, 1.3, 0.085),     # back corridor
+    (-13.5, 5.1, 1.9, 1.3, 0.085),
+    (-40.3, 18.0, 1.8, 2.2, 0.090),   # West Wing collapse patch
+    (19.0, 14.0, 1.8, 2.2, 0.090),    # East Wing collapse patch
 ]
 
 
-def rubble_height(x: float, y: float) -> float:
-    """Hospital-wide uneven ash & rubble floor elevation (max ~0.13m -> passable by Go2)."""
-    wave1 = 0.055 * (0.5 + 0.5 * math.sin(0.38 * x + 0.25 * y) * math.cos(0.34 * y - 0.19 * x))
-    wave2 = 0.045 * (0.5 + 0.5 * math.sin(1.15 * x - 0.85 * y))
-    micro = 0.020 * math.sin(2.4 * x + 1.9 * y) * math.cos(2.1 * y - 1.3 * x)
-    h = wave1 + wave2 + micro
-    return float(max(0.0, min(0.135, h)))
+def pile_height_at(x: float, y: float) -> float:
+    """Height of localized collapsed plaster/ash piles (0.0 on untouched hospital tile floor!)."""
+    h = 0.0
+    for px, py, rx, ry, amp in COLLAPSE_PILES:
+        d2 = ((x - px) / rx) ** 2 + ((y - py) / ry) ** 2
+        if d2 < 1.0:
+            # Smooth bell tapering cleanly to 0 at boundary (so it merges seamlessly into the hospital tile floor!)
+            t = (1.0 - d2) ** 1.6
+            h = max(h, amp * t)
+    return float(h)
 
 
-def create_pbr_material(
+def create_nvidia_mdl_material(
     stage: Usd.Stage,
     mat_path: str,
-    diffuse: tuple,
-    roughness: float = 0.92,
-    metallic: float = 0.0,
-    emissive: tuple = (0.0, 0.0, 0.0),
+    mdl_url: str,
+    sub_id: str,
+    tint: tuple = None,
+    uv_scale: tuple = (1.0, 1.0),
 ) -> UsdShade.Material:
     mat = UsdShade.Material.Define(stage, mat_path)
-    shader = UsdShade.Shader.Define(stage, f"{mat_path}/PreviewSurface")
-    shader.CreateIdAttr("UsdPreviewSurface")
-    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*diffuse))
-    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(roughness)
-    shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(metallic)
-    if any(v > 0.0 for v in emissive):
-        shader.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*emissive))
-    mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    shader = UsdShade.Shader.Define(stage, f"{mat_path}/Shader")
+    shader.CreateImplementationSourceAttr(UsdShade.Tokens.sourceAsset)
+    shader.SetSourceAsset(Sdf.AssetPath(mdl_url), "mdl")
+    shader.SetSourceAssetSubIdentifier(sub_id, "mdl")
+    if tint is not None:
+        shader.CreateInput("diffuse_tint", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*tint))
+    if uv_scale != (1.0, 1.0):
+        shader.CreateInput("texture_scale", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(*uv_scale))
+    mat.CreateSurfaceOutput("mdl").ConnectToSource(shader.ConnectableAPI(), "out")
+    mat.CreateDisplacementOutput("mdl").ConnectToSource(shader.ConnectableAPI(), "out")
+    mat.CreateVolumeOutput("mdl").ConnectToSource(shader.ConnectableAPI(), "out")
+    return mat
+
+
+def create_ember_coal_material(stage: Usd.Stage, mat_path: str) -> UsdShade.Material:
+    mat = UsdShade.Material.Define(stage, mat_path)
+    pbr = UsdShade.Shader.Define(stage, f"{mat_path}/PreviewSurface")
+    pbr.CreateIdAttr("UsdPreviewSurface")
+    pbr.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.03, 0.015, 0.012))
+    pbr.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.95)
+    pbr.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+    pbr.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(1.6, 0.14, 0.012))
+    mat.CreateSurfaceOutput().ConnectToSource(pbr.ConnectableAPI(), "surface")
     return mat
 
 
@@ -162,25 +134,37 @@ def bind_material(prim: Usd.Prim, mat: UsdShade.Material) -> None:
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
 
 
-def add_rubble_mesh(
+def add_localized_ash_plaster_pile(
     stage: Usd.Stage,
     path: str,
-    x0: float,
-    x1: float,
-    y0: float,
-    y1: float,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    amp: float,
     mat: UsdShade.Material,
-    step: float = 0.45,
+    step: float = 0.14,
 ) -> None:
-    xs = np.arange(x0, x1 + 1e-4, step)
-    ys = np.arange(y0, y1 + 1e-4, step)
+    """Localized shattered-plaster & charcoal ash heap that feathers cleanly to Z=-0.004 at edges
+    so the REAL hospital tile floor remains visible everywhere around it!"""
+    xs = np.arange(cx - rx, cx + rx + 1e-4, step)
+    ys = np.arange(cy - ry, cy + ry + 1e-4, step)
     nx, ny = len(xs), len(ys)
 
     points = []
+    uvs = []
     for x in xs:
         for y in ys:
-            z = rubble_height(float(x), float(y)) + float(RNG.uniform(-0.015, 0.020))
-            points.append(Gf.Vec3f(float(x), float(y), float(max(0.0, z))))
+            d2 = ((float(x) - cx) / rx) ** 2 + ((float(y) - cy) / ry) ** 2
+            if d2 >= 0.98:
+                z = -0.005  # tuck cleanly below hospital floor tile edge (zero floating border!)
+            else:
+                t = (1.0 - d2) ** 1.5
+                jagged = 0.016 * math.sin(4.2 * float(x) + 3.1 * float(y)) * math.cos(3.7 * float(y) - 2.5 * float(x))
+                noise = float(RNG.uniform(-0.010, 0.014))
+                z = max(-0.004, t * (amp + jagged + noise))
+            points.append(Gf.Vec3f(float(x), float(y), float(z)))
+            uvs.append(Gf.Vec2f(float(x) * 0.75, float(y) * 0.75))
 
     counts = []
     indices = []
@@ -198,33 +182,42 @@ def add_rubble_mesh(
     mesh.CreateFaceVertexCountsAttr(counts)
     mesh.CreateFaceVertexIndicesAttr(indices)
     mesh.CreateSubdivisionSchemeAttr("none")
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    st.Set(uvs)
     bind_material(mesh.GetPrim(), mat)
     UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
     UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr("none")
 
 
-def add_jagged_chunk(
+def add_broken_drywall_chunk(
     stage: Usd.Stage,
     path: str,
     pos: tuple,
     scale: tuple,
     rot: tuple,
     mat: UsdShade.Material,
-    dynamic: bool = False,
+    collide: bool = True,
 ) -> None:
-    """Create an irregular jagged concrete/masonry rubble chunk mesh."""
+    """Sharp fractured gypsum drywall / scorched concrete chunk."""
     sx, sy, sz = scale
-    pts_local = []
-    angles = np.linspace(0, 2 * math.pi, 6, endpoint=False)
+    angles = np.linspace(0, 2 * math.pi, 7, endpoint=False)
+    pts = []
+    uvs = []
     for a in angles:
-        r = float(RNG.uniform(0.32, 0.55))
-        pts_local.append((math.cos(a) * r * sx, math.sin(a) * r * sy, -0.5 * sz * float(RNG.uniform(0.75, 1.0))))
+        r = float(RNG.uniform(0.30, 0.55))
+        px, py = math.cos(a) * r * sx, math.sin(a) * r * sy
+        pts.append(Gf.Vec3f(px, py, -0.5 * sz))
+        uvs.append(Gf.Vec2f(px * 1.4, py * 1.4))
     for a in angles:
-        r = float(RNG.uniform(0.24, 0.50))
-        pts_local.append((math.cos(a + 0.18) * r * sx, math.sin(a + 0.18) * r * sy, 0.5 * sz * float(RNG.uniform(0.65, 1.15))))
+        r = float(RNG.uniform(0.24, 0.48))
+        px, py = math.cos(a + 0.18) * r * sx, math.sin(a + 0.18) * r * sy
+        pts.append(Gf.Vec3f(px, py, 0.5 * sz * float(RNG.uniform(0.7, 1.15))))
+        uvs.append(Gf.Vec2f(px * 1.4 + 0.25, py * 1.4 + 0.25))
     n = len(angles)
-    pts_local.append((0.0, 0.0, -0.52 * sz))
-    pts_local.append((0.0, 0.0, 0.55 * sz))
+    pts.append(Gf.Vec3f(0.0, 0.0, -0.5 * sz))
+    uvs.append(Gf.Vec2f(0.0, 0.0))
+    pts.append(Gf.Vec3f(0.0, 0.0, 0.54 * sz))
+    uvs.append(Gf.Vec2f(0.5, 0.5))
 
     counts = []
     indices = []
@@ -234,292 +227,357 @@ def add_jagged_chunk(
         indices.extend([i, j, n + j, i, n + j, n + i, 2 * n, j, i, 2 * n + 1, n + i, n + j])
 
     mesh = UsdGeom.Mesh.Define(stage, path)
-    mesh.CreatePointsAttr([Gf.Vec3f(*p) for p in pts_local])
-    mesh.CreateFaceVertexCountsAttr(counts)
-    mesh.CreateFaceVertexIndicesAttr(indices)
-    mesh.CreateSubdivisionSchemeAttr("none")
-    xf = UsdGeom.XformCommonAPI(mesh)
-    xf.SetTranslate(Gf.Vec3d(*pos))
-    xf.SetRotate(Gf.Vec3f(*rot))
-    bind_material(mesh.GetPrim(), mat)
-    UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
-    if dynamic:
-        UsdPhysics.RigidBodyAPI.Apply(mesh.GetPrim())
-        UsdPhysics.MassAPI.Apply(mesh.GetPrim()).CreateMassAttr(3.5)
-
-
-def add_fractured_slab(
-    stage: Usd.Stage,
-    base_path: str,
-    pos: tuple,
-    size: tuple,
-    rot: tuple,
-    slab_mat: UsdShade.Material,
-    rebar_mat: UsdShade.Material,
-) -> None:
-    """Create a fractured irregular broken concrete/ceiling slab with exposed bent steel rebar."""
-    lx, ly, lz = size
-    root = UsdGeom.Xform.Define(stage, base_path)
-    xf = UsdGeom.XformCommonAPI(root)
-    xf.SetTranslate(Gf.Vec3d(*pos))
-    xf.SetRotate(Gf.Vec3f(*rot))
-
-    perim = []
-    for t in np.linspace(-0.5, 0.5, 4):
-        perim.append((t * lx, -0.5 * ly + float(RNG.uniform(-0.20, 0.22)) * ly))
-    for t in np.linspace(-0.35, 0.35, 3):
-        perim.append((0.5 * lx + float(RNG.uniform(-0.20, 0.20)) * lx, t * ly))
-    for t in np.linspace(0.5, -0.5, 4):
-        perim.append((t * lx, 0.5 * ly + float(RNG.uniform(-0.22, 0.20)) * ly))
-    for t in np.linspace(0.35, -0.35, 3):
-        perim.append((-0.5 * lx + float(RNG.uniform(-0.20, 0.20)) * lx, t * ly))
-
-    n = len(perim)
-    pts = []
-    for px, py in perim:
-        pts.append(Gf.Vec3f(px, py, -0.5 * lz + float(RNG.uniform(-0.03, 0.03))))
-    for px, py in perim:
-        pts.append(Gf.Vec3f(px + float(RNG.uniform(-0.04, 0.04)), py + float(RNG.uniform(-0.04, 0.04)), 0.5 * lz + float(RNG.uniform(-0.035, 0.04))))
-    pts.append(Gf.Vec3f(0.0, 0.0, -0.5 * lz))
-    pts.append(Gf.Vec3f(0.0, 0.0, 0.52 * lz))
-
-    counts = []
-    indices = []
-    for i in range(n):
-        j = (i + 1) % n
-        counts.extend([3, 3, 3, 3])
-        indices.extend([i, j, n + j, i, n + j, n + i, 2 * n, j, i, 2 * n + 1, n + i, n + j])
-
-    mesh = UsdGeom.Mesh.Define(stage, f"{base_path}/SlabMesh")
     mesh.CreatePointsAttr(pts)
     mesh.CreateFaceVertexCountsAttr(counts)
     mesh.CreateFaceVertexIndicesAttr(indices)
     mesh.CreateSubdivisionSchemeAttr("none")
-    bind_material(mesh.GetPrim(), slab_mat)
-    UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
-
-    for r_idx in range(4):
-        edge_pt = perim[int(RNG.integers(0, n))]
-        rod = UsdGeom.Cylinder.Define(stage, f"{base_path}/Rebar_{r_idx}")
-        rod.CreateRadiusAttr(0.015)
-        rod.CreateHeightAttr(float(RNG.uniform(0.45, 0.90)))
-        rod.CreateAxisAttr("X")
-        rxf = UsdGeom.XformCommonAPI(rod)
-        rxf.SetTranslate(Gf.Vec3d(edge_pt[0], edge_pt[1], float(RNG.uniform(-0.04, 0.04))))
-        rxf.SetRotate(Gf.Vec3f(float(RNG.uniform(-20, 20)), float(RNG.uniform(-24, 24)), float(RNG.uniform(0, 180))))
-        bind_material(rod.GetPrim(), rebar_mat)
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    st.Set(uvs)
+    xf = UsdGeom.XformCommonAPI(mesh)
+    xf.SetTranslate(Gf.Vec3d(*pos))
+    xf.SetRotate(Gf.Vec3f(*rot))
+    bind_material(mesh.GetPrim(), mat)
+    if collide:
+        UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
 
 
-def add_steel_ibeam(
+def add_drop_ceiling_grid_collapse(
     stage: Usd.Stage,
     base_path: str,
     pos: tuple,
-    length: float,
     rot: tuple,
-    mat: UsdShade.Material,
+    mat_tile: UsdShade.Material,
+    mat_metal: UsdShade.Material,
+    collide: bool = True,
 ) -> None:
-    """Create a composite scorched steel I-beam."""
+    """Realistic collapsed hospital drop-ceiling section: scorched acoustic tiles + bent aluminum/iron T-bar lattice!"""
     root = UsdGeom.Xform.Define(stage, base_path)
     xf = UsdGeom.XformCommonAPI(root)
     xf.SetTranslate(Gf.Vec3d(*pos))
     xf.SetRotate(Gf.Vec3f(*rot))
 
-    parts = [
-        ("Web", (0.0, 0.0, 0.0), (length, 0.036, 0.21)),
-        ("TopFlange", (0.0, 0.0, 0.105), (length, 0.19, 0.030)),
-        ("BotFlange", (0.0, 0.0, -0.105), (length, 0.19, 0.030)),
+    # 2 overlapping broken acoustic ceiling tiles (60cm x 60cm hospital tiles, snapped & scorched!)
+    add_broken_drywall_chunk(
+        stage, f"{base_path}/TileA", (-0.18, 0.05, 0.015), (0.62, 0.58, 0.024), (2.0, -2.5, 12.0), mat_tile, collide=collide
+    )
+    add_broken_drywall_chunk(
+        stage, f"{base_path}/TileB", (0.28, -0.10, 0.026), (0.55, 0.48, 0.022), (-3.0, 3.0, -24.0), mat_tile, collide=collide
+    )
+    # Bent drop-ceiling T-bar lattice frame (3 crossed thin metal strips — huge human tripping hazard!
+    # Thin bendable aluminum strips are visual-only so they never snag Go2's foot like a rigid wire;
+    # the acoustic tiles, drywall slabs, crushed HVAC ducts, charred planks & ash heaps give real PhysX rough terrain!)
+    bars = [
+        ("MainRail1", (0.0, -0.28, 0.024), (1.35, 0.028, 0.022), (0.0, 4.0, 5.0)),
+        ("MainRail2", (0.05, 0.26, 0.032), (1.28, 0.028, 0.022), (2.0, -5.0, -8.0)),
+        ("CrossTee1", (-0.25, 0.0, 0.028), (0.026, 0.68, 0.022), (4.0, 0.0, 14.0)),
+        ("CrossTee2", (0.32, 0.02, 0.035), (0.026, 0.64, 0.022), (-5.0, 2.0, -10.0)),
     ]
-    for pname, ppos, pscl in parts:
-        c = UsdGeom.Cube.Define(stage, f"{base_path}/{pname}")
+    for bname, bpos, bscl, brot in bars:
+        c = UsdGeom.Cube.Define(stage, f"{base_path}/{bname}")
         c.CreateSizeAttr(1.0)
         cxf = UsdGeom.XformCommonAPI(c)
-        cxf.SetTranslate(Gf.Vec3d(*ppos))
-        cxf.SetScale(Gf.Vec3f(*pscl))
-        bind_material(c.GetPrim(), mat)
+        cxf.SetTranslate(Gf.Vec3d(*bpos))
+        cxf.SetRotate(Gf.Vec3f(*brot))
+        cxf.SetScale(Gf.Vec3f(*bscl))
+        bind_material(c.GetPrim(), mat_metal)
+
+
+def add_collapsed_hvac_duct(
+    stage: Usd.Stage,
+    base_path: str,
+    pos: tuple,
+    rot: tuple,
+    mat_duct: UsdShade.Material,
+    collide: bool = True,
+) -> None:
+    """Crushed blackened sheet-metal ceiling ventilation duct fallen onto the hospital floor (~4~5.8cm tall -> Go2 climbs over!)."""
+    c = UsdGeom.Cube.Define(stage, base_path)
+    c.CreateSizeAttr(1.0)
+    xf = UsdGeom.XformCommonAPI(c)
+    xf.SetTranslate(Gf.Vec3d(*pos))
+    xf.SetRotate(Gf.Vec3f(*rot))
+    xf.SetScale(Gf.Vec3f(float(RNG.uniform(0.95, 1.55)), float(RNG.uniform(0.28, 0.42)), float(RNG.uniform(0.038, 0.058))))
+    bind_material(c.GetPrim(), mat_duct)
+    if collide:
         UsdPhysics.CollisionAPI.Apply(c.GetPrim())
 
 
-def add_glowing_ember_cluster(
+def add_charred_plank(
+    stage: Usd.Stage,
+    path: str,
+    pos: tuple,
+    size: tuple,
+    rot: tuple,
+    mat: UsdShade.Material,
+    collide: bool = True,
+) -> None:
+    c = UsdGeom.Cube.Define(stage, path)
+    c.CreateSizeAttr(1.0)
+    xf = UsdGeom.XformCommonAPI(c)
+    xf.SetTranslate(Gf.Vec3d(*pos))
+    xf.SetRotate(Gf.Vec3f(*rot))
+    xf.SetScale(Gf.Vec3f(*size))
+    bind_material(c.GetPrim(), mat)
+    if collide:
+        UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+
+
+def add_tangled_conduit_bundle(
+    stage: Usd.Stage,
+    base_path: str,
+    pos: tuple,
+    rot_z: float,
+    mat_iron: UsdShade.Material,
+    collide: bool = True,
+) -> None:
+    """Fallen ceiling electrical conduit / sprinkler pipe bundle lying across the hospital tile floor."""
+    root = UsdGeom.Xform.Define(stage, base_path)
+    xf = UsdGeom.XformCommonAPI(root)
+    xf.SetTranslate(Gf.Vec3d(*pos))
+    xf.SetRotate(Gf.Vec3f(0.0, 0.0, rot_z))
+    for i in range(3):
+        cyl = UsdGeom.Cylinder.Define(stage, f"{base_path}/Pipe_{i}")
+        cyl.CreateRadiusAttr(0.018 + i * 0.004)
+        cyl.CreateHeightAttr(float(RNG.uniform(1.1, 1.8)))
+        cyl.CreateAxisAttr("X")
+        cxf = UsdGeom.XformCommonAPI(cyl)
+        cxf.SetTranslate(Gf.Vec3d(float(RNG.uniform(-0.15, 0.15)), (i - 1) * 0.09, 0.022 + i * 0.008))
+        cxf.SetRotate(Gf.Vec3f(0.0, float(RNG.uniform(-3, 3)), float(RNG.uniform(-14, 14))))
+        bind_material(cyl.GetPrim(), mat_iron)
+        if collide:
+            UsdPhysics.CollisionAPI.Apply(cyl.GetPrim())
+
+
+def add_burning_debris_hearth(
     stage: Usd.Stage,
     base_path: str,
     origin: tuple,
-    ember_mat: UsdShade.Material,
-    char_mat: UsdShade.Material,
-    count: int = 6,
+    mat_char_wood: UsdShade.Material,
+    mat_ember: UsdShade.Material,
+    mat_plaster: UsdShade.Material,
 ) -> None:
-    ox, oy, _ = origin
+    """Charred ceiling framing, splintered door/wood panels, and deep crimson embers under each fire."""
+    ox, oy, oz = origin
     UsdGeom.Xform.Define(stage, base_path)
-    for i in range(count):
-        angle = float(RNG.uniform(0.0, 2.0 * math.pi))
-        dist = float(RNG.uniform(0.08, 0.72))
-        ex = ox + math.cos(angle) * dist
-        ey = oy + math.sin(angle) * dist
-        ez = rubble_height(ex, ey) + float(RNG.uniform(0.02, 0.07))
-        sx = float(RNG.uniform(0.16, 0.38))
-        sy = float(RNG.uniform(0.14, 0.34))
-        sz = float(RNG.uniform(0.05, 0.11))
-        rot = (float(RNG.uniform(-22, 22)), float(RNG.uniform(-22, 22)), float(RNG.uniform(0, 180)))
-        mat = ember_mat if i < count // 2 else char_mat
-        add_jagged_chunk(stage, f"{base_path}/Coal_{i:02d}", (ex, ey, ez), (sx, sy, sz), rot, mat, dynamic=False)
+    for i in range(5):
+        ang = i * 38.0 + float(RNG.uniform(-12, 12))
+        dx = float(RNG.uniform(-0.18, 0.18))
+        dy = float(RNG.uniform(-0.18, 0.18))
+        add_charred_plank(
+            stage,
+            f"{base_path}/BurnedWood_{i}",
+            (ox + dx, oy + dy, oz + 0.028 + i * 0.014),
+            (float(RNG.uniform(0.50, 0.90)), float(RNG.uniform(0.08, 0.14)), float(RNG.uniform(0.035, 0.060))),
+            (float(RNG.uniform(-12, 12)), float(RNG.uniform(-16, 16)), ang),
+            mat_char_wood,
+            collide=False,
+        )
+    for j in range(4):
+        ex = ox + float(RNG.uniform(-0.24, 0.24))
+        ey = oy + float(RNG.uniform(-0.24, 0.24))
+        add_broken_drywall_chunk(
+            stage,
+            f"{base_path}/Coal_{j}",
+            (ex, ey, oz + 0.022),
+            (float(RNG.uniform(0.09, 0.16)), float(RNG.uniform(0.08, 0.14)), float(RNG.uniform(0.025, 0.045))),
+            (0.0, 0.0, float(RNG.uniform(0, 180))),
+            mat_ember if j < 3 else mat_plaster,
+            collide=False,
+        )
 
 
-def build_nvidia_flow_system(stage: Usd.Stage, fire_zones: list, smoke_zones: list) -> None:
-    """Create MASSIVE, towering hospital-wide NVIDIA Flow volumetric fire & thick black smoke."""
+def build_realistic_two_layer_flow(stage: Usd.Stage, fire_sites: list, ceiling_smoke_zones: list) -> None:
+    """2-Layer 3D Volumetric NVIDIA Flow:
+    - Layer 0 (4.2cm voxels): Crisp dancing 3D crimson->orange->gold flames + rising dark smoke.
+    - Layer 1 (26cm voxels): Heavy stratified ceiling smoke canopy (Z=1.45~2.95m dense, lower 1.25m clear).
+    """
     UsdGeom.Xform.Define(stage, "/World/Disaster/FlowFire")
 
-    # 1. FlowSimulate (Layer 0) — 18cm voxels + FP16 buffers -> each block covers 2.88m^3!
-    #    All 42 roaring fires across the entire 75m x 42m hospital use < 3,000 blocks total (ZERO starvation, ZERO OOM!)
-    sim = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate", "FlowSimulate")
-    sim.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
-    sim.CreateAttribute("densityCellSize", Sdf.ValueTypeNames.Float).Set(0.18)
-    sim.CreateAttribute("blockMinLifetime", Sdf.ValueTypeNames.UInt).Set(4)
-    sim.CreateAttribute("enableLowPrecisionDensity", Sdf.ValueTypeNames.Bool).Set(True)
-    sim.CreateAttribute("enableLowPrecisionVelocity", Sdf.ValueTypeNames.Bool).Set(True)
-    sim.CreateAttribute("enableSmallBlocks", Sdf.ValueTypeNames.Bool).Set(False)
-    sim.CreateAttribute("enableVariableTimeStep", Sdf.ValueTypeNames.Bool).Set(False)
-    sim.CreateAttribute("maxStepsPerSimulate", Sdf.ValueTypeNames.UInt).Set(1)
-    sim.CreateAttribute("physicsCollisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
-    sim.CreateAttribute("simulateWhenPaused", Sdf.ValueTypeNames.Bool).Set(True)
-    sim.CreateAttribute("stepsPerSecond", Sdf.ValueTypeNames.Float).Set(60.0)
-    sim.CreateAttribute("timeScale", Sdf.ValueTypeNames.Float).Set(1.0)
-    sim.CreateAttribute("velocitySubSteps", Sdf.ValueTypeNames.UInt).Set(1)
+    # LAYER 0: SHARP 4.2cm REALISTIC LICKING FLAMES + RISING BLACK SMOKE
+    sim0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire", "FlowSimulate")
+    sim0.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+    sim0.CreateAttribute("densityCellSize", Sdf.ValueTypeNames.Float).Set(0.042)
+    sim0.CreateAttribute("blockMinLifetime", Sdf.ValueTypeNames.UInt).Set(5)
+    sim0.CreateAttribute("enableLowPrecisionDensity", Sdf.ValueTypeNames.Bool).Set(True)
+    sim0.CreateAttribute("enableLowPrecisionVelocity", Sdf.ValueTypeNames.Bool).Set(True)
+    sim0.CreateAttribute("maxStepsPerSimulate", Sdf.ValueTypeNames.UInt).Set(1)
+    sim0.CreateAttribute("physicsCollisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    sim0.CreateAttribute("simulateWhenPaused", Sdf.ValueTypeNames.Bool).Set(True)
+    sim0.CreateAttribute("stepsPerSecond", Sdf.ValueTypeNames.Float).Set(60.0)
+    sim0.CreateAttribute("timeScale", Sdf.ValueTypeNames.Float).Set(1.0)
 
-    # Tuned for HUGE, TALL, ROARING FLAMES (1.6m~2.6m) + massive thick black billowing smoke!
-    adv = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/advection", "FlowAdvectionCombustionParams")
-    adv.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-    adv.CreateAttribute("combustionEnabled", Sdf.ValueTypeNames.Bool).Set(True)
-    adv.CreateAttribute("downsampleEnabled", Sdf.ValueTypeNames.Bool).Set(True)
-    adv.CreateAttribute("gravity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, -4.2))
-    adv.CreateAttribute("buoyancyPerTemp", Sdf.ValueTypeNames.Float).Set(6.2)
-    adv.CreateAttribute("buoyancyPerSmoke", Sdf.ValueTypeNames.Float).Set(0.25)
-    adv.CreateAttribute("buoyancyMaxSmoke", Sdf.ValueTypeNames.Float).Set(1.0)
-    adv.CreateAttribute("burnPerTemp", Sdf.ValueTypeNames.Float).Set(5.2)
-    adv.CreateAttribute("coolingRate", Sdf.ValueTypeNames.Float).Set(1.15)
-    adv.CreateAttribute("divergencePerBurn", Sdf.ValueTypeNames.Float).Set(0.04)
-    adv.CreateAttribute("fuelPerBurn", Sdf.ValueTypeNames.Float).Set(0.20)
-    adv.CreateAttribute("ignitionTemp", Sdf.ValueTypeNames.Float).Set(0.05)
-    adv.CreateAttribute("smokePerBurn", Sdf.ValueTypeNames.Float).Set(11.0)
-    adv.CreateAttribute("tempPerBurn", Sdf.ValueTypeNames.Float).Set(6.2)
+    adv0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire/advection", "FlowAdvectionCombustionParams")
+    adv0.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    adv0.CreateAttribute("combustionEnabled", Sdf.ValueTypeNames.Bool).Set(True)
+    adv0.CreateAttribute("downsampleEnabled", Sdf.ValueTypeNames.Bool).Set(True)
+    adv0.CreateAttribute("gravity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, -5.8))
+    adv0.CreateAttribute("buoyancyPerTemp", Sdf.ValueTypeNames.Float).Set(6.8)
+    adv0.CreateAttribute("buoyancyPerSmoke", Sdf.ValueTypeNames.Float).Set(0.35)
+    adv0.CreateAttribute("buoyancyMaxSmoke", Sdf.ValueTypeNames.Float).Set(1.0)
+    adv0.CreateAttribute("burnPerTemp", Sdf.ValueTypeNames.Float).Set(4.5)
+    adv0.CreateAttribute("coolingRate", Sdf.ValueTypeNames.Float).Set(2.25)
+    adv0.CreateAttribute("divergencePerBurn", Sdf.ValueTypeNames.Float).Set(0.02)
+    adv0.CreateAttribute("fuelPerBurn", Sdf.ValueTypeNames.Float).Set(0.30)
+    adv0.CreateAttribute("ignitionTemp", Sdf.ValueTypeNames.Float).Set(0.08)
+    adv0.CreateAttribute("smokePerBurn", Sdf.ValueTypeNames.Float).Set(12.5)
+    adv0.CreateAttribute("tempPerBurn", Sdf.ValueTypeNames.Float).Set(4.8)
 
-    ch_smoke = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/advection/smoke", "FlowAdvectionChannelParams")
-    ch_smoke.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.08)
-    ch_smoke.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.55)
-    ch_smoke.CreateAttribute("secondOrderBlendFactor", Sdf.ValueTypeNames.Float).Set(0.92)
-    ch_smoke.CreateAttribute("secondOrderBlendThreshold", Sdf.ValueTypeNames.Float).Set(0.001)
+    ch_s0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire/advection/smoke", "FlowAdvectionChannelParams")
+    ch_s0.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.06)
+    ch_s0.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.28)
+    ch_s0.CreateAttribute("secondOrderBlendFactor", Sdf.ValueTypeNames.Float).Set(0.92)
 
-    ch_vel = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/advection/velocity", "FlowAdvectionChannelParams")
-    ch_vel.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.025)
-    ch_vel.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.32)
-    ch_vel.CreateAttribute("secondOrderBlendFactor", Sdf.ValueTypeNames.Float).Set(0.55)
-    ch_vel.CreateAttribute("secondOrderBlendThreshold", Sdf.ValueTypeNames.Float).Set(0.001)
+    ch_v0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire/advection/velocity", "FlowAdvectionChannelParams")
+    ch_v0.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.02)
+    ch_v0.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.35)
 
-    for ch_name in ("temperature", "fuel", "burn"):
-        ch = stage.DefinePrim(f"/World/Disaster/FlowFire/flowSimulate/advection/{ch_name}", "FlowAdvectionChannelParams")
-        ch.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.0)
-        ch.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.0)
-        ch.CreateAttribute("secondOrderBlendFactor", Sdf.ValueTypeNames.Float).Set(0.92)
-        ch.CreateAttribute("secondOrderBlendThreshold", Sdf.ValueTypeNames.Float).Set(0.001)
+    vort0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire/vorticity", "FlowVorticityParams")
+    vort0.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    vort0.CreateAttribute("forceScale", Sdf.ValueTypeNames.Float).Set(8.8)
+    vort0.CreateAttribute("velocityMask", Sdf.ValueTypeNames.Float).Set(1.0)
+    vort0.CreateAttribute("velocityLogScale", Sdf.ValueTypeNames.Float).Set(1.0)
 
-    vort = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/vorticity", "FlowVorticityParams")
-    vort.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-    vort.CreateAttribute("forceScale", Sdf.ValueTypeNames.Float).Set(7.8)
-    vort.CreateAttribute("velocityMask", Sdf.ValueTypeNames.Float).Set(1.0)
-    vort.CreateAttribute("velocityLogScale", Sdf.ValueTypeNames.Float).Set(1.0)
+    pres0 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_Fire/pressure", "FlowPressureParams")
+    pres0.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
 
-    pres = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/pressure", "FlowPressureParams")
-    pres.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-
-    alloc = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate/summaryAllocate", "FlowSummaryAllocateParams")
-    alloc.CreateAttribute("enableNeighborAllocation", Sdf.ValueTypeNames.Bool).Set(True)
-    alloc.CreateAttribute("smokeThreshold", Sdf.ValueTypeNames.Float).Set(0.03)
-    alloc.CreateAttribute("speedThreshold", Sdf.ValueTypeNames.Float).Set(0.85)
-    alloc.CreateAttribute("speedThresholdMinSmoke", Sdf.ValueTypeNames.Float).Set(0.015)
-
-    # 2. FlowOffscreen (colormap: pitch-black toxic smoke + fierce roaring orange-yellow flames)
-    off = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen", "FlowOffscreen")
-    off.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
-
-    cmap = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen/colormap", "FlowRayMarchColormapParams")
-    cmap.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(3.2)
-    cmap.CreateAttribute("resolution", Sdf.ValueTypeNames.UInt).Set(64)
-    cmap.CreateAttribute("xPoints", Sdf.ValueTypeNames.FloatArray).Set([0.0, 0.03, 0.17, 0.50, 0.76, 1.0])
-    cmap.CreateAttribute("colorScalePoints", Sdf.ValueTypeNames.FloatArray).Set([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
-    cmap.CreateAttribute("rgbaPoints", Sdf.ValueTypeNames.Float4Array).Set(
+    off0 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_Fire", "FlowOffscreen")
+    off0.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+    cmap0 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_Fire/colormap", "FlowRayMarchColormapParams")
+    cmap0.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(1.65)
+    cmap0.CreateAttribute("resolution", Sdf.ValueTypeNames.UInt).Set(64)
+    cmap0.CreateAttribute("xPoints", Sdf.ValueTypeNames.FloatArray).Set([0.0, 0.04, 0.24, 0.48, 0.74, 1.0])
+    cmap0.CreateAttribute("colorScalePoints", Sdf.ValueTypeNames.FloatArray).Set([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+    cmap0.CreateAttribute("rgbaPoints", Sdf.ValueTypeNames.Float4Array).Set(
         [
-            Gf.Vec4f(0.010, 0.010, 0.012, 0.004),
-            Gf.Vec4f(0.016, 0.016, 0.018, 0.76),
-            Gf.Vec4f(0.025, 0.022, 0.022, 0.86),
-            Gf.Vec4f(1.6, 0.22, 0.014, 0.90),
-            Gf.Vec4f(16.0, 3.4, 0.14, 0.92),
-            Gf.Vec4f(75.0, 40.0, 6.0, 0.86),
+            Gf.Vec4f(0.02, 0.02, 0.024, 0.002),
+            Gf.Vec4f(0.14, 0.125, 0.120, 0.72),
+            Gf.Vec4f(0.065, 0.058, 0.060, 0.88),
+            Gf.Vec4f(2.20, 0.22, 0.015, 0.90),
+            Gf.Vec4f(9.50, 1.85, 0.070, 0.92),
+            Gf.Vec4f(22.0, 7.80, 0.750, 0.88),
         ]
     )
+    shad0 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_Fire/shadow", "FlowShadowParams")
+    shad0.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    shad0.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(1.9)
 
-    shad = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen/shadow", "FlowShadowParams")
-    shad.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-    shad.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(1.6)
-    shad.CreateAttribute("coarsePropagate", Sdf.ValueTypeNames.Bool).Set(True)
-    shad.CreateAttribute("isPointLight", Sdf.ValueTypeNames.Bool).Set(False)
-    shad.CreateAttribute("lightDirection", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.25, 0.15, 1.0))
-    shad.CreateAttribute("minIntensity", Sdf.ValueTypeNames.Float).Set(0.06)
-    shad.CreateAttribute("numSteps", Sdf.ValueTypeNames.UInt).Set(16)
-    shad.CreateAttribute("stepOffsetScale", Sdf.ValueTypeNames.Float).Set(1.0)
-    shad.CreateAttribute("stepSizeScale", Sdf.ValueTypeNames.Float).Set(0.75)
+    rend0 = stage.DefinePrim("/World/Disaster/FlowFire/flowRender_Fire", "FlowRender")
+    rend0.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+    rm0 = stage.DefinePrim("/World/Disaster/FlowFire/flowRender_Fire/rayMarch", "FlowRayMarchParams")
+    rm0.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(2.15)
+    rm0.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(1.05)
+    rm0.CreateAttribute("shadowFactor", Sdf.ValueTypeNames.Float).Set(1.0)
+    rm0.CreateAttribute("stepSizeScale", Sdf.ValueTypeNames.Float).Set(0.65)
 
-    # 3. FlowRender
-    rend = stage.DefinePrim("/World/Disaster/FlowFire/flowRender", "FlowRender")
-    rend.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+    offsets = [(-0.18, -0.06, 0.0), (0.0, 0.05, 0.03), (0.19, -0.04, 0.0)]
+    radii = [0.15, 0.18, 0.14]
+    for name, (fx, fy, fz) in fire_sites:
+        for k, ((ox, oy, oz), rad) in enumerate(zip(offsets, radii)):
+            em = stage.DefinePrim(f"/World/Disaster/FlowFire/Fire_{name}_{k}", "FlowEmitterSphere")
+            em.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+            em.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+            em.CreateAttribute("position", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(fx + ox, fy + oy, fz + oz))
+            em.CreateAttribute("radius", Sdf.ValueTypeNames.Float).Set(rad)
+            em.CreateAttribute("radiusIsWorldSpace", Sdf.ValueTypeNames.Bool).Set(True)
+            em.CreateAttribute("allocationScale", Sdf.ValueTypeNames.Float).Set(1.0)
+            em.CreateAttribute("temperature", Sdf.ValueTypeNames.Float).Set(2.1)
+            em.CreateAttribute("coupleRateTemperature", Sdf.ValueTypeNames.Float).Set(9.0)
+            em.CreateAttribute("fuel", Sdf.ValueTypeNames.Float).Set(0.82)
+            em.CreateAttribute("coupleRateFuel", Sdf.ValueTypeNames.Float).Set(2.2)
+            em.CreateAttribute("smoke", Sdf.ValueTypeNames.Float).Set(0.95)
+            em.CreateAttribute("coupleRateSmoke", Sdf.ValueTypeNames.Float).Set(3.2)
+            em.CreateAttribute("velocity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, 0.85))
+            em.CreateAttribute("coupleRateVelocity", Sdf.ValueTypeNames.Float).Set(2.0)
+            em.CreateAttribute("velocityIsWorldSpace", Sdf.ValueTypeNames.Bool).Set(True)
 
-    rm = stage.DefinePrim("/World/Disaster/FlowFire/flowRender/rayMarch", "FlowRayMarchParams")
-    rm.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(1.85)
-    rm.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(1.25)
-    rm.CreateAttribute("enableBlockWireframe", Sdf.ValueTypeNames.Bool).Set(False)
-    rm.CreateAttribute("enableRawMode", Sdf.ValueTypeNames.Bool).Set(False)
-    rm.CreateAttribute("shadowFactor", Sdf.ValueTypeNames.Float).Set(1.0)
-    rm.CreateAttribute("stepSizeScale", Sdf.ValueTypeNames.Float).Set(0.75)
+    # LAYER 1: HEAVY STRATIFIED 3D VOLUMETRIC CEILING SMOKE CANOPY
+    sim1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke", "FlowSimulate")
+    sim1.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(1)
+    sim1.CreateAttribute("densityCellSize", Sdf.ValueTypeNames.Float).Set(0.26)
+    sim1.CreateAttribute("blockMinLifetime", Sdf.ValueTypeNames.UInt).Set(6)
+    sim1.CreateAttribute("enableLowPrecisionDensity", Sdf.ValueTypeNames.Bool).Set(True)
+    sim1.CreateAttribute("enableLowPrecisionVelocity", Sdf.ValueTypeNames.Bool).Set(True)
+    sim1.CreateAttribute("maxStepsPerSimulate", Sdf.ValueTypeNames.UInt).Set(1)
+    sim1.CreateAttribute("physicsCollisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    sim1.CreateAttribute("simulateWhenPaused", Sdf.ValueTypeNames.Bool).Set(True)
+    sim1.CreateAttribute("stepsPerSecond", Sdf.ValueTypeNames.Float).Set(60.0)
+    sim1.CreateAttribute("timeScale", Sdf.ValueTypeNames.Float).Set(0.85)
 
-    # 4. Massive Raging Fire Emitters throughout ALL wings & rooms
-    for name, (fx, fy, fz), (hx, hy, hz), temp, fuel, smoke_val in fire_zones:
-        em = stage.DefinePrim(f"/World/Disaster/FlowFire/Fire_{name}", "FlowEmitterBox")
-        em.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
+    adv1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke/advection", "FlowAdvectionCombustionParams")
+    adv1.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    adv1.CreateAttribute("combustionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    adv1.CreateAttribute("downsampleEnabled", Sdf.ValueTypeNames.Bool).Set(True)
+    adv1.CreateAttribute("gravity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, -0.35))
+    adv1.CreateAttribute("buoyancyPerTemp", Sdf.ValueTypeNames.Float).Set(0.0)
+    adv1.CreateAttribute("buoyancyPerSmoke", Sdf.ValueTypeNames.Float).Set(0.08)
+
+    ch_s1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke/advection/smoke", "FlowAdvectionChannelParams")
+    ch_s1.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.06)
+    ch_s1.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.14)
+
+    ch_v1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke/advection/velocity", "FlowAdvectionChannelParams")
+    ch_v1.CreateAttribute("damping", Sdf.ValueTypeNames.Float).Set(0.08)
+    ch_v1.CreateAttribute("fade", Sdf.ValueTypeNames.Float).Set(0.35)
+
+    vort1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke/vorticity", "FlowVorticityParams")
+    vort1.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    vort1.CreateAttribute("forceScale", Sdf.ValueTypeNames.Float).Set(5.6)
+    vort1.CreateAttribute("velocityMask", Sdf.ValueTypeNames.Float).Set(1.0)
+
+    pres1 = stage.DefinePrim("/World/Disaster/FlowFire/flowSimulate_CeilingSmoke/pressure", "FlowPressureParams")
+    pres1.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+
+    off1 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_CeilingSmoke", "FlowOffscreen")
+    off1.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(1)
+    cmap1 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_CeilingSmoke/colormap", "FlowRayMarchColormapParams")
+    cmap1.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(2.6)
+    cmap1.CreateAttribute("resolution", Sdf.ValueTypeNames.UInt).Set(32)
+    cmap1.CreateAttribute("xPoints", Sdf.ValueTypeNames.FloatArray).Set([0.0, 0.05, 0.22, 0.55, 1.0])
+    cmap1.CreateAttribute("colorScalePoints", Sdf.ValueTypeNames.FloatArray).Set([1.0, 1.0, 1.0, 1.0, 1.0])
+    cmap1.CreateAttribute("rgbaPoints", Sdf.ValueTypeNames.Float4Array).Set(
+        [
+            Gf.Vec4f(0.28, 0.24, 0.22, 0.0),
+            Gf.Vec4f(0.34, 0.29, 0.27, 0.58),
+            Gf.Vec4f(0.20, 0.18, 0.18, 0.86),
+            Gf.Vec4f(0.10, 0.095, 0.10, 0.94),
+            Gf.Vec4f(0.04, 0.04, 0.045, 0.98),
+        ]
+    )
+    shad1 = stage.DefinePrim("/World/Disaster/FlowFire/flowOffscreen_CeilingSmoke/shadow", "FlowShadowParams")
+    shad1.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
+    shad1.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(2.4)
+    shad1.CreateAttribute("lightDirection", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.2, 0.1, -1.0))
+
+    rend1 = stage.DefinePrim("/World/Disaster/FlowFire/flowRender_CeilingSmoke", "FlowRender")
+    rend1.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(1)
+    rm1 = stage.DefinePrim("/World/Disaster/FlowFire/flowRender_CeilingSmoke/rayMarch", "FlowRayMarchParams")
+    rm1.CreateAttribute("attenuation", Sdf.ValueTypeNames.Float).Set(5.2)
+    rm1.CreateAttribute("colorScale", Sdf.ValueTypeNames.Float).Set(1.8)
+    rm1.CreateAttribute("shadowFactor", Sdf.ValueTypeNames.Float).Set(1.0)
+    rm1.CreateAttribute("stepSizeScale", Sdf.ValueTypeNames.Float).Set(0.75)
+
+    for name, (sx, sy, sz), (hx, hy, hz), vel in ceiling_smoke_zones:
+        em = stage.DefinePrim(f"/World/Disaster/FlowFire/CeilingSmoke_{name}", "FlowEmitterBox")
+        em.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(1)
         em.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-        em.CreateAttribute("position", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        em.CreateAttribute("position", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(sx, sy, sz))
         em.CreateAttribute("halfSize", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(hx, hy, hz))
         em.CreateAttribute("allocationScale", Sdf.ValueTypeNames.Float).Set(1.0)
-        em.CreateAttribute("temperature", Sdf.ValueTypeNames.Float).Set(temp)
-        em.CreateAttribute("coupleRateTemperature", Sdf.ValueTypeNames.Float).Set(10.0)
-        em.CreateAttribute("fuel", Sdf.ValueTypeNames.Float).Set(fuel)
-        em.CreateAttribute("coupleRateFuel", Sdf.ValueTypeNames.Float).Set(2.8)
-        em.CreateAttribute("smoke", Sdf.ValueTypeNames.Float).Set(smoke_val)
-        em.CreateAttribute("coupleRateSmoke", Sdf.ValueTypeNames.Float).Set(3.2)
-        em.CreateAttribute("velocity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, 1.25))
-        em.CreateAttribute("coupleRateVelocity", Sdf.ValueTypeNames.Float).Set(2.5)
-        em.CreateAttribute("velocityIsWorldSpace", Sdf.ValueTypeNames.Bool).Set(True)
-        UsdGeom.XformCommonAPI(em).SetTranslate(Gf.Vec3d(fx, fy, fz))
-
-    # 5. Thick Billowing Black Ceiling Smoke Roll Emitters across EVERY Wing
-    for name, (sx, sy, sz), (hx, hy, hz), vel in smoke_zones:
-        em = stage.DefinePrim(f"/World/Disaster/FlowFire/SmokeRoll_{name}", "FlowEmitterBox")
-        em.CreateAttribute("layer", Sdf.ValueTypeNames.Int).Set(0)
-        em.CreateAttribute("enabled", Sdf.ValueTypeNames.Bool).Set(True)
-        em.CreateAttribute("position", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0.0, 0.0, 0.0))
-        em.CreateAttribute("halfSize", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(hx, hy, hz))
-        em.CreateAttribute("allocationScale", Sdf.ValueTypeNames.Float).Set(1.0)
-        em.CreateAttribute("temperature", Sdf.ValueTypeNames.Float).Set(0.04)
-        em.CreateAttribute("coupleRateTemperature", Sdf.ValueTypeNames.Float).Set(0.5)
+        em.CreateAttribute("temperature", Sdf.ValueTypeNames.Float).Set(0.0)
+        em.CreateAttribute("coupleRateTemperature", Sdf.ValueTypeNames.Float).Set(0.0)
         em.CreateAttribute("fuel", Sdf.ValueTypeNames.Float).Set(0.0)
         em.CreateAttribute("coupleRateFuel", Sdf.ValueTypeNames.Float).Set(0.0)
-        em.CreateAttribute("smoke", Sdf.ValueTypeNames.Float).Set(1.0)
-        em.CreateAttribute("coupleRateSmoke", Sdf.ValueTypeNames.Float).Set(4.8)
+        em.CreateAttribute("smoke", Sdf.ValueTypeNames.Float).Set(1.75)
+        em.CreateAttribute("coupleRateSmoke", Sdf.ValueTypeNames.Float).Set(6.0)
         em.CreateAttribute("velocity", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(*vel))
         em.CreateAttribute("coupleRateVelocity", Sdf.ValueTypeNames.Float).Set(2.0)
         em.CreateAttribute("velocityIsWorldSpace", Sdf.ValueTypeNames.Bool).Set(True)
-        UsdGeom.XformCommonAPI(em).SetTranslate(Gf.Vec3d(sx, sy, sz))
 
 
 def main():
     assets_root = get_assets_root_path()
     hospital_url = assets_root + "/Isaac/Environments/Hospital/hospital.usd"
+    mdl_base = assets_root + "/NVIDIA/Materials/Base/"
 
     stage = Usd.Stage.CreateNew(str(OUT_USD))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
@@ -538,279 +596,258 @@ def main():
             "rtx:flow:maxBlocks": 8192,
             "rtx:fog:enabled": True,
             "rtx:fog:fogZup:enabled": True,
-            "rtx:fog:fogColor": Gf.Vec3d(0.070, 0.045, 0.032),
-            "rtx:fog:fogColorIntensity": 1.25,
-            "rtx:fog:fogStartDist": 1.8,
-            "rtx:fog:fogEndDist": 16.5,
-            "rtx:fog:fogDistanceDensity": 0.78,
-            "rtx:fog:fogStartHeight": 3.4,
-            "rtx:fog:fogHeightDensity": 0.35,
-            "rtx:fog:fogHeightFalloff": 0.40,
+            "rtx:fog:fogColor": Gf.Vec3d(0.04, 0.035, 0.035),
+            "rtx:fog:fogColorIntensity": 0.80,
+            "rtx:fog:fogStartDist": 12.0,
+            "rtx:fog:fogEndDist": 45.0,
+            "rtx:fog:fogDistanceDensity": 0.35,
+            "rtx:fog:fogStartHeight": 0.0,
+            "rtx:fog:fogHeightDensity": 0.0,
+            "rtx:fog:fogHeightFalloff": 1.0,
         }
     }
 
     world = UsdGeom.Xform.Define(stage, "/World")
     stage.SetDefaultPrim(world.GetPrim())
 
-    # 1. Reference official NVIDIA Hospital environment
+    # 1. Original NVIDIA Hospital (keeping its REAL indoor hospital tile floor!)
     hosp_prim = stage.DefinePrim("/World/Hospital", "Xform")
     hosp_prim.GetReferences().AddReference(hospital_url)
 
-    # 2. Dark blackout ambient lighting
     dome_over = stage.OverridePrim("/World/Hospital/DomeLight")
     dome_light = UsdLux.DomeLight(dome_over)
-    dome_light.CreateIntensityAttr(10.0)
-    dome_light.CreateColorAttr(Gf.Vec3f(0.14, 0.16, 0.22))
+    dome_light.CreateIntensityAttr(36.0)
+    dome_light.CreateColorAttr(Gf.Vec3f(0.28, 0.26, 0.25))
 
-    # 3. PBR Materials
+    # ==================== INDOOR FIRE-DAMAGE MDL MATERIALS (NO SAND/DIRT/GRAVEL!) ====================
     UsdGeom.Scope.Define(stage, "/World/Disaster/Materials")
-    mat_charred_concrete = create_pbr_material(
-        stage, "/World/Disaster/Materials/CharredConcrete", (0.065, 0.060, 0.058), roughness=0.96, metallic=0.0
+    # Dark wet-ash / soot concrete for localized ceiling-collapse heaps (cool charcoal-gray, NOT brown dirt!)
+    mat_charred_ash = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/CharredAshConcrete", mdl_base + "Masonry/Concrete_Rough.mdl", "Concrete_Rough",
+        tint=(0.14, 0.14, 0.15), uv_scale=(1.6, 1.6),
     )
-    mat_ash_rubble = create_pbr_material(
-        stage, "/World/Disaster/Materials/AshRubble", (0.050, 0.048, 0.046), roughness=0.97, metallic=0.0
+    # Scorched off-white/gray hospital ceiling acoustic tile & broken drywall plaster
+    mat_ceiling_tile = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/ScorchedCeilingTile", mdl_base + "Masonry/Stucco.mdl", "Stucco",
+        tint=(0.38, 0.36, 0.34),
     )
-    mat_broken_plaster = create_pbr_material(
-        stage, "/World/Disaster/Materials/BrokenPlaster", (0.17, 0.155, 0.142), roughness=0.92, metallic=0.0
+    # Fractured dark concrete / masonry chunks
+    mat_concrete = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/BrokenConcrete", mdl_base + "Masonry/Concrete_Rough.mdl", "Concrete_Rough",
+        tint=(0.32, 0.31, 0.31),
     )
-    mat_scorched_steel = create_pbr_material(
-        stage, "/World/Disaster/Materials/ScorchedSteel", (0.048, 0.048, 0.054), roughness=0.50, metallic=0.82
+    # Blackened/scorched aluminum/iron for drop-ceiling T-bar grids, conduit pipes, and HVAC ducts
+    mat_scorched_metal = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/ScorchedMetal", mdl_base + "Metals/Iron.mdl", "Iron",
+        tint=(0.24, 0.24, 0.26),
     )
-    mat_ember_glow = create_pbr_material(
-        stage,
-        "/World/Disaster/Materials/EmberGlow",
-        (0.06, 0.02, 0.01),
-        roughness=0.88,
-        metallic=0.0,
-        emissive=(5.5, 0.85, 0.06),
+    # Burned galvanized sheet-metal HVAC duct
+    mat_hvac_duct = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/BurnedDuct", mdl_base + "Metals/Aluminum_Anodized.mdl", "Aluminum_Anodized",
+        tint=(0.34, 0.33, 0.33),
     )
+    # Charred wooden door/cabinet/trim planks
+    mat_char_wood = create_nvidia_mdl_material(
+        stage, "/World/Disaster/Materials/CharredWood", mdl_base + "Wood/Timber.mdl", "Timber",
+        tint=(0.18, 0.14, 0.12),
+    )
+    mat_ember = create_ember_coal_material(stage, "/World/Disaster/Materials/DeepEmberCoal")
 
-    # 4. MASSIVE Hospital-Wide Raging Fire Zones (42 huge roaring fires across EVERY wing & room!)
-    fire_zones = [
-        # Main Lobby & Reception (MASSIVE blaze visible right down the corridor & lobby!)
-        ("LobbyCenter1", (1.2, 2.8, 0.22), (0.65, 0.45, 0.18), 2.9, 1.10, 0.95),
-        ("LobbyReceptionE", (3.6, 4.1, 0.65), (0.80, 0.40, 0.18), 2.9, 1.10, 1.00),
-        ("LobbyReceptionW", (-1.4, 3.8, 0.45), (0.78, 0.42, 0.18), 2.9, 1.10, 1.00),
-        ("LobbyWestWait", (-4.4, 1.4, 0.22), (0.62, 0.42, 0.16), 2.8, 1.05, 0.95),
-        ("LobbyEastLounge", (4.2, 1.6, 0.22), (0.55, 0.38, 0.16), 2.8, 1.05, 0.95),
-        # Central Main Corridor (burning inferno tunnel!)
-        ("CorrCentral1", (-4.2, 4.6, 0.22), (0.75, 0.48, 0.18), 3.0, 1.12, 1.00),
-        ("CorrCentral2", (-8.8, 4.9, 0.22), (0.75, 0.48, 0.18), 3.0, 1.12, 1.00),
-        ("CorrCentral3", (-13.8, 5.0, 0.22), (0.75, 0.48, 0.18), 2.9, 1.08, 1.00),
-        ("CorrCentral4", (-19.0, 5.1, 0.22), (0.72, 0.45, 0.16), 2.9, 1.08, 1.00),
-        ("CorrCentral5", (-24.2, 5.2, 0.22), (0.70, 0.42, 0.16), 2.8, 1.02, 1.00),
-        ("CorrNorth1", (-7.5, 12.4, 0.20), (0.68, 0.40, 0.15), 2.7, 1.00, 1.00),
-        ("CorrNorth2", (-16.5, 12.4, 0.20), (0.68, 0.40, 0.15), 2.7, 1.00, 1.00),
-        ("CorrWestConn", (-30.8, 10.6, 0.20), (0.72, 0.45, 0.16), 2.8, 1.05, 1.00),
-        # Central Exam/Ward Rooms (burning rooms!)
-        ("RoomCS_2", (-21.3, 8.8, 0.22), (0.62, 0.42, 0.15), 2.7, 1.00, 0.95),
-        ("RoomCS_4", (-14.3, 8.8, 0.22), (0.65, 0.42, 0.15), 2.8, 1.02, 0.95),
-        ("RoomCS_6", (-7.3, 8.8, 0.22), (0.65, 0.42, 0.15), 2.8, 1.02, 0.95),
-        ("RoomCS_8", (-0.3, 8.8, 0.22), (0.65, 0.42, 0.15), 2.8, 1.02, 0.95),
-        ("RoomCN_2", (-20.0, 15.8, 0.22), (0.65, 0.42, 0.15), 2.7, 1.00, 0.95),
-        ("RoomCN_4", (-13.0, 15.8, 0.22), (0.68, 0.45, 0.16), 2.8, 1.05, 1.00),
-        ("RoomCN_6", (-6.0, 15.8, 0.22), (0.65, 0.42, 0.15), 2.8, 1.02, 0.95),
-        ("RoomCN_8", (1.0, 15.8, 0.22), (0.65, 0.42, 0.15), 2.7, 1.00, 0.95),
-        # Entire West Wing Corridor & Patient Rooms
-        ("WestCorr1", (-40.3, 12.0, 0.20), (0.55, 0.72, 0.16), 2.8, 1.05, 1.00),
-        ("WestCorr2", (-40.3, 18.5, 0.20), (0.55, 0.75, 0.16), 2.9, 1.08, 1.00),
-        ("WestCorr3", (-40.3, 25.0, 0.20), (0.55, 0.75, 0.16), 2.8, 1.05, 1.00),
-        ("WestCorr4", (-40.3, 31.2, 0.20), (0.55, 0.70, 0.16), 2.8, 1.02, 1.00),
-        ("WestRoomW1", (-45.2, 14.3, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("WestRoomW2", (-45.2, 21.7, 0.24), (0.68, 0.48, 0.16), 2.8, 1.05, 1.00),
-        ("WestRoomW3", (-45.2, 29.1, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("WestRoomE1", (-35.5, 18.0, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("WestRoomE2", (-35.5, 25.4, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("WestRoomE3", (-35.5, 32.5, 0.24), (0.62, 0.45, 0.16), 2.7, 1.00, 1.00),
-        # Entire East Wing Corridor, Offices & Patient Rooms
-        ("SERoom1", (11.1, 0.7, 0.22), (0.68, 0.45, 0.16), 2.8, 1.05, 1.00),
-        ("SERoom2", (11.1, 4.2, 0.22), (0.68, 0.45, 0.16), 2.8, 1.05, 1.00),
-        ("EastCorr1", (19.0, 2.0, 0.20), (0.55, 0.72, 0.16), 2.8, 1.05, 1.00),
-        ("EastCorr2", (19.0, 9.5, 0.20), (0.55, 0.75, 0.16), 2.9, 1.08, 1.00),
-        ("EastCorr3", (19.0, 17.0, 0.20), (0.55, 0.75, 0.16), 2.8, 1.05, 1.00),
-        ("EastCorr4", (19.0, 25.0, 0.20), (0.55, 0.75, 0.16), 2.8, 1.05, 1.00),
-        ("EastRoomW1", (14.5, 17.6, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("EastRoomW2", (14.5, 25.0, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("EastRoomE1", (23.6, 5.3, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("EastRoomE2", (23.6, 13.9, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
-        ("EastRoomE3", (23.6, 21.3, 0.24), (0.65, 0.45, 0.16), 2.8, 1.02, 1.00),
+    # ==================== 1. SHARP 4.2cm 3D FLOW FIRES + HEAVY STRATIFIED CEILING SMOKE ====================
+    fire_sites = [
+        ("LobbyHearth", (0.7, 1.65, 0.14)),
+        ("ReceptionTop", (1.2, 2.35, 1.38)),
+        ("HallwayFire1", (-2.6, 1.25, 0.14)),
+        ("HallwayFire2", (-6.4, 2.45, 0.14)),
+        ("HallwayFire3", (-10.8, 1.35, 0.14)),
+        ("HallwayFire4", (-15.5, 2.35, 0.14)),
     ]
 
-    # Rely on smokePerBurn=11.0 + direct smoke emission from all 42 raging fire zones
-    # so sparse Flow blocks are never starved in any wing or corridor!
-    smoke_zones = []
+    ceiling_smoke_zones = [
+        ("Lobby", (1.2, 1.8, 2.32), (6.5, 3.8, 0.58), (-0.50, 0.14, -0.26)),
+        ("MainHall1", (-8.5, 2.0, 2.32), (7.8, 2.8, 0.58), (0.42, -0.06, -0.26)),
+        ("MainHall2", (-19.0, 2.8, 2.32), (7.5, 3.0, 0.58), (0.35, 0.06, -0.26)),
+        ("CentralRooms", (-12.0, 11.0, 2.35), (12.0, 5.5, 0.55), (0.28, -0.05, -0.22)),
+        ("WestWing", (-40.3, 21.0, 2.35), (6.5, 11.5, 0.55), (0.18, 0.28, -0.22)),
+        ("EastWing", (18.5, 14.5, 2.35), (6.5, 13.0, 0.55), (-0.18, 0.28, -0.22)),
+    ]
+    build_realistic_two_layer_flow(stage, fire_sites, ceiling_smoke_zones)
 
-    build_nvidia_flow_system(stage, fire_zones, smoke_zones)
-
-    # 5. Flickering Fire Lights + Glowing Ember Beds + 12 Pulsing Red Emergency Beacons
+    # ==================== 2. CHARRED DEBRIS HEARTHS + POINT FIRELIGHTS ====================
     UsdGeom.Xform.Define(stage, "/World/Disaster/Lights")
-    UsdGeom.Xform.Define(stage, "/World/Disaster/Embers")
+    UsdGeom.Xform.Define(stage, "/World/Disaster/FireHearths")
 
-    for name, (fx, fy, fz), _, _, _, _ in fire_zones:
-        sp_light = UsdLux.SphereLight.Define(stage, f"/World/Disaster/Lights/FireLight_{name}")
-        sp_light.CreateIntensityAttr(38000.0)
-        sp_light.CreateRadiusAttr(0.38)
-        sp_light.CreateColorAttr(Gf.Vec3f(1.0, 0.26, 0.03))
-        UsdGeom.XformCommonAPI(sp_light).SetTranslate(Gf.Vec3d(fx, fy, fz + 0.65))
-
-        add_glowing_ember_cluster(
-            stage,
-            f"/World/Disaster/Embers/{name}",
-            (fx, fy, fz),
-            mat_ember_glow,
-            mat_charred_concrete,
-            count=6,
+    for fname, (fx, fy, fz) in fire_sites:
+        add_burning_debris_hearth(
+            stage, f"/World/Disaster/FireHearths/{fname}", (fx, fy, fz - 0.04), mat_char_wood, mat_ember, mat_ceiling_tile
         )
+        sl = UsdLux.SphereLight.Define(stage, f"/World/Disaster/Lights/FireLight_{fname}")
+        sl.CreateIntensityAttr(420000.0)
+        sl.CreateRadiusAttr(0.05)
+        sl.CreateTreatAsPointAttr(True)
+        sl.CreateColorAttr(Gf.Vec3f(1.0, 0.36, 0.06))
+        UsdGeom.XformCommonAPI(sl).SetTranslate(Gf.Vec3d(fx, fy, fz + 0.65))
+
+    wing_fire_lights = [
+        ("LobbyFillWarm", (2.8, 1.5, 1.55), 320000.0, (1.0, 0.56, 0.24)),
+        ("CorrFillWarm1", (-4.5, 2.2, 1.55), 260000.0, (1.0, 0.45, 0.14)),
+        ("CorrFillWarm2", (-11.5, 2.2, 1.55), 260000.0, (1.0, 0.45, 0.14)),
+        ("WestWing1", (-40.3, 14.0, 1.2), 320000.0, (1.0, 0.36, 0.06)),
+        ("WestWing2", (-40.3, 24.0, 1.2), 320000.0, (1.0, 0.36, 0.06)),
+        ("EastWing1", (19.0, 8.0, 1.2), 320000.0, (1.0, 0.36, 0.06)),
+        ("EastWing2", (19.0, 20.0, 1.2), 320000.0, (1.0, 0.36, 0.06)),
+    ]
+    for wname, wpos, winten, wcol in wing_fire_lights:
+        sl = UsdLux.SphereLight.Define(stage, f"/World/Disaster/Lights/FireLight_{wname}")
+        sl.CreateIntensityAttr(winten)
+        sl.CreateRadiusAttr(0.05)
+        sl.CreateTreatAsPointAttr(True)
+        sl.CreateColorAttr(Gf.Vec3f(*wcol))
+        UsdGeom.XformCommonAPI(sl).SetTranslate(Gf.Vec3d(*wpos))
 
     emergency_beacons = [
-        ("EmergencyRed_Lobby", (0.2, 1.0, 2.55), 11000.0),
-        ("EmergencyRed_Central1", (-4.5, 5.1, 2.55), 10000.0),
-        ("EmergencyRed_Central2", (-13.0, 5.1, 2.55), 10000.0),
-        ("EmergencyRed_Central3", (-22.0, 5.1, 2.55), 10000.0),
-        ("EmergencyRed_NorthCorr", (-12.0, 12.4, 2.55), 9500.0),
-        ("EmergencyRed_WestConn", (-31.0, 10.6, 2.55), 10000.0),
-        ("EmergencyRed_WestWing1", (-40.3, 14.0, 2.55), 10000.0),
-        ("EmergencyRed_WestWing2", (-40.3, 24.0, 2.55), 10000.0),
-        ("EmergencyRed_WestWing3", (-40.3, 32.0, 2.55), 10000.0),
-        ("EmergencyRed_EastSE", (11.1, 2.0, 2.55), 10000.0),
-        ("EmergencyRed_EastWing1", (19.0, 10.0, 2.55), 10000.0),
-        ("EmergencyRed_EastWing2", (19.0, 23.0, 2.55), 10000.0),
+        ("EmergencyRed_Lobby", (1.2, 0.5, 1.55), 85000.0),
+        ("EmergencyRed_MainHall1", (-4.8, 2.1, 1.55), 85000.0),
+        ("EmergencyRed_MainHall2", (-13.5, 2.1, 1.55), 85000.0),
+        ("EmergencyRed_WestWing", (-40.3, 18.0, 1.55), 85000.0),
+        ("EmergencyRed_EastWing", (19.0, 14.0, 1.55), 85000.0),
     ]
     for bname, bpos, binten in emergency_beacons:
         rl = UsdLux.SphereLight.Define(stage, f"/World/Disaster/Lights/{bname}")
         rl.CreateIntensityAttr(binten)
-        rl.CreateRadiusAttr(0.14)
-        rl.CreateColorAttr(Gf.Vec3f(1.0, 0.025, 0.01))
+        rl.CreateRadiusAttr(0.04)
+        rl.CreateTreatAsPointAttr(True)
+        rl.CreateColorAttr(Gf.Vec3f(1.0, 0.03, 0.01))
         UsdGeom.XformCommonAPI(rl).SetTranslate(Gf.Vec3d(*bpos))
 
-    # 6. Full-Hospital Uneven Ash/Rubble Floor Terrain Meshes (covering ALL 75m x 42m!)
-    UsdGeom.Xform.Define(stage, "/World/Disaster/Rubble")
-    add_rubble_mesh(stage, "/World/Disaster/Rubble/LobbyAndCentral", -28.0, 8.0, -3.5, 18.0, mat_ash_rubble, step=0.45)
-    add_rubble_mesh(stage, "/World/Disaster/Rubble/WestWing", -48.0, -28.0, 6.0, 35.5, mat_ash_rubble, step=0.50)
-    add_rubble_mesh(stage, "/World/Disaster/Rubble/EastWing", 8.0, 26.5, -4.5, 33.0, mat_ash_rubble, step=0.50)
+    # ==================== 3. LOCALIZED CHARRED ASH & SHATTERED PLASTER COLLAPSE PILES ====================
+    # Leaves the REAL hospital tile floor clearly visible everywhere between fire/collapse heaps!
+    UsdGeom.Xform.Define(stage, "/World/Disaster/AshCollapsePiles")
+    for idx, (px, py, rx, ry, amp) in enumerate(COLLAPSE_PILES):
+        add_localized_ash_plaster_pile(
+            stage,
+            f"/World/Disaster/AshCollapsePiles/AshPile_{idx:02d}",
+            px,
+            py,
+            rx,
+            ry,
+            amp,
+            mat_charred_ash,
+            step=0.14,
+        )
 
-    # 7. Populate EVERY SINGLE ROOM & CORRIDOR (all 72 zones!) with dense collapse, I-beams,
-    #    instanced overturned hospital furniture, and passable jagged rubble chunks!
-    UsdGeom.Xform.Define(stage, "/World/Disaster/Collapse")
-    UsdGeom.Xform.Define(stage, "/World/Disaster/OverturnedProps")
-    UsdGeom.Xform.Define(stage, "/World/Disaster/Chunks")
+    # ==================== 4. REALISTIC INDOOR HOSPITAL FIRE-COLLAPSE FLOOR DEBRIS ====================
+    # Fallen drop-ceiling acoustic tiles + bent T-bar lattices, crushed sheet-metal HVAC ducts,
+    # tangled electrical conduit/sprinkler pipes, shattered drywall heaps, charred door/trim planks!
+    # Treacherous for humans to walk through in smoke, 100% passable rough terrain for Go2!
+    UsdGeom.Xform.Define(stage, "/World/Disaster/CeilingCollapse")
+    UsdGeom.Xform.Define(stage, "/World/Disaster/HospitalFireDebris")
 
-    prop_pool = [
-        ("/Isaac/Environments/Hospital/Props/SM_HospitalBed_01b.usd", 0.48),
-        ("/Isaac/Environments/Hospital/Props/SM_Gurney_01a.usd", 0.42),
-        ("/Isaac/Environments/Hospital/Props/SM_WheelChair_01a.usd", 0.34),
-        ("/Isaac/Environments/Hospital/Props/SM_SupplyCart_01e.usd", 0.40),
-        ("/Isaac/Environments/Hospital/Props/SM_SupplyCart_02a.usd", 0.40),
-        ("/Isaac/Environments/Hospital/Props/SM_Cart_01a.usd", 0.38),
-        ("/Isaac/Environments/Hospital/Props/SM_Chair_01a.usd", 0.25),
-        ("/Isaac/Props/Pallet/pallet.usd", 0.14),
-        ("/Isaac/Environments/Simple_Warehouse/Props/SM_PaletteA_01.usd", 0.20),
-        ("/Isaac/Environments/Simple_Warehouse/Props/SM_CardBoxA_01.usd", 0.20),
-        ("/Isaac/Environments/Simple_Warehouse/Props/S_TrafficCone.usd", 0.12),
-    ]
+    debris_idx = 0
+    for z_idx, (zname, zx, zy) in enumerate(ALL_ZONES):
+        is_primary = (-21.0 <= zx <= 5.5 and -1.0 <= zy <= 5.5)
+        is_hall = zname.startswith("MainHall_") or zname.startswith("Corr_") or zname.startswith("Lobby_")
 
-    prop_idx = 0
-    chunk_idx = 0
-    beam_idx = 0
-
-    for r_idx, (rname, rx, ry) in enumerate(ALL_ROOMS):
-        is_corridor = rname.startswith("Corr_") or rname.startswith("Lobby_")
-        # Keep immediate camera standing zone near (5.4, 0.4) clear of overhead slab blocking lens
-        near_cam = math.hypot(rx - 5.4, ry - 0.4) < 1.8
-
-        # A. Fractured broken ceiling/wall slab with protruding rebar in EVERY room & corridor!
-        if not near_cam:
-            slab_dx = float(RNG.uniform(-0.5, 0.5))
-            slab_dy = float(RNG.uniform(-0.5, 0.5))
-            if is_corridor:
-                # Low overhead collapse (0.74~0.96m clearance -> blocks humans, Go2 ducks underneath!)
-                sz = (float(RNG.uniform(2.1, 2.9)), float(RNG.uniform(1.3, 1.7)), 0.15)
-                z_pos = float(RNG.uniform(0.92, 1.12))
-                rot = (float(RNG.uniform(-14, 14)), float(RNG.uniform(-14, 14)), float(RNG.uniform(-45, 45)))
-            else:
-                # Inside rooms: fallen broken roof/wall slab leaning or low-clearance
-                sz = (float(RNG.uniform(1.5, 2.2)), float(RNG.uniform(1.1, 1.5)), 0.14)
-                z_pos = float(RNG.uniform(0.78, 1.08))
-                rot = (float(RNG.uniform(-22, 22)), float(RNG.uniform(-18, 18)), float(RNG.uniform(0, 180)))
-            mat = mat_charred_concrete if (r_idx % 2 == 0) else mat_broken_plaster
-            add_fractured_slab(
+        # A. Sagging burnt drop-ceiling grid panel hanging overhead from ceiling smoke (Z=1.85~2.35m)
+        if z_idx % 2 == 0:
+            add_drop_ceiling_grid_collapse(
                 stage,
-                f"/World/Disaster/Collapse/Slab_{rname}",
-                (rx + slab_dx, ry + slab_dy, z_pos),
-                sz,
-                rot,
-                mat,
-                mat_scorched_steel,
+                f"/World/Disaster/CeilingCollapse/HangingGrid_{zname}",
+                (zx + float(RNG.uniform(-0.8, 0.8)), zy + float(RNG.uniform(-0.8, 0.8)), float(RNG.uniform(1.85, 2.35))),
+                (float(RNG.uniform(-38, 38)), float(RNG.uniform(-28, 28)), float(RNG.uniform(0, 180))),
+                mat_ceiling_tile,
+                mat_scorched_metal,
+                collide=False,
             )
 
-        # B. Composite scorched steel I-beam in every corridor + half of all rooms (35+ beams!)
-        if (is_corridor or (r_idx % 2 == 0)) and not near_cam:
-            blen = float(RNG.uniform(2.8, 3.8)) if is_corridor else float(RNG.uniform(2.0, 2.8))
-            bz = float(RNG.uniform(0.76, 0.90))
-            brot = (float(RNG.uniform(-9, 9)), float(RNG.uniform(-11, 11)), float(RNG.uniform(0, 180)))
-            add_steel_ibeam(
-                stage,
-                f"/World/Disaster/Collapse/IBeam_{beam_idx:02d}_{rname}",
-                (rx + float(RNG.uniform(-0.4, 0.4)), ry + float(RNG.uniform(-0.4, 0.4)), bz),
-                blen,
-                brot,
-                mat_scorched_steel,
-            )
-            beam_idx += 1
-
-        # C. 2 Overturned Real Instanced Hospital Props inside EVERY SINGLE ROOM & CORRIDOR (140+ props!)
-        n_props = 2 if not near_cam else 1
-        for k in range(n_props):
-            rel_url, z_off = prop_pool[(prop_idx * 3 + r_idx + k) % len(prop_pool)]
-            px = rx + float(RNG.uniform(-1.1, 1.1))
-            py = ry + float(RNG.uniform(-1.1, 1.1))
-            if math.hypot(px - 5.4, py - 0.4) < 1.6:
+        # B. Dense indoor fire-collapse debris on the REAL hospital floor (3~9.5cm height -> Go2 rough terrain!)
+        n_items = 12 if is_primary else (6 if is_hall else 4)
+        for p_i in range(n_items):
+            cx = zx + float(RNG.uniform(-1.6, 1.6))
+            cy = zy + float(RNG.uniform(-1.3, 1.3))
+            if math.hypot(cx - 3.5, cy - 1.4) < 1.15:
                 continue
-            # Overturned / tilted angles so it clearly looks wrecked by explosion & collapse
-            tilt_x = float(RNG.choice([-1, 1]) * RNG.uniform(52, 86))
-            tilt_y = float(RNG.uniform(-20, 20))
-            yaw = float(RNG.uniform(0, 360))
-            p = stage.DefinePrim(f"/World/Disaster/OverturnedProps/Prop_{prop_idx:03d}_{rname}", "Xform")
-            p.GetReferences().AddReference(assets_root + rel_url)
-            p.SetInstanceable(True)
-            xf = UsdGeom.XformCommonAPI(p)
-            xf.SetTranslate(Gf.Vec3d(px, py, rubble_height(px, py) + z_off))
-            xf.SetRotate(Gf.Vec3f(tilt_x, tilt_y, yaw))
-            prop_idx += 1
+            gz = pile_height_at(cx, cy)
 
-        # D. 7~9 Passable Jagged Concrete/Plaster Rubble Obstacles in EVERY SINGLE ROOM & CORRIDOR (540+ obstacles!)
-        n_chunks = 8 if is_corridor else 7
-        for c_i in range(n_chunks):
-            cx = rx + float(RNG.uniform(-1.6, 1.6))
-            cy = ry + float(RNG.uniform(-1.6, 1.6))
-            gz = rubble_height(cx, cy)
-            # Mix of step-over chunks (0.05~0.11m) and slightly taller dodge/climb debris (0.12~0.24m)
-            if c_i < 5:
-                sx = float(RNG.uniform(0.18, 0.44))
-                sy = float(RNG.uniform(0.16, 0.38))
-                sz = float(RNG.uniform(0.05, 0.11))
+            kind = p_i % 5
+            if kind == 0:
+                # Collapsed drop-ceiling tile + bent metal T-bar lattice flat on the hospital floor!
+                add_drop_ceiling_grid_collapse(
+                    stage,
+                    f"/World/Disaster/HospitalFireDebris/FallenCeilingGrid_{debris_idx:03d}",
+                    (cx, cy, gz + 0.008),
+                    (float(RNG.uniform(-5, 5)), float(RNG.uniform(-5, 5)), float(RNG.uniform(0, 180))),
+                    mat_ceiling_tile,
+                    mat_scorched_metal,
+                    collide=True,
+                )
+            elif kind == 1:
+                # Tangled fallen ceiling electrical conduit / sprinkler pipe bundle (visual tripping hazard; no foot-wedging gap)
+                add_tangled_conduit_bundle(
+                    stage,
+                    f"/World/Disaster/HospitalFireDebris/ConduitBundle_{debris_idx:03d}",
+                    (cx, cy, gz),
+                    float(RNG.uniform(0, 180)),
+                    mat_scorched_metal,
+                    collide=False,
+                )
+            elif kind == 2:
+                # Shattered drywall & scorched concrete/plaster chunks (2.8~5.4cm -> real rough terrain for Go2!)
+                add_broken_drywall_chunk(
+                    stage,
+                    f"/World/Disaster/HospitalFireDebris/DrywallChunk_{debris_idx:03d}",
+                    (cx, cy, gz + 0.020),
+                    (float(RNG.uniform(0.24, 0.58)), float(RNG.uniform(0.20, 0.46)), float(RNG.uniform(0.028, 0.054))),
+                    (float(RNG.uniform(-8, 8)), float(RNG.uniform(-8, 8)), float(RNG.uniform(0, 180))),
+                    mat_ceiling_tile if (debris_idx % 2 == 0) else mat_concrete,
+                    collide=True,
+                )
+            elif kind == 3 and (is_primary or p_i == 3):
+                # Crushed fallen sheet-metal HVAC ventilation duct segment (~4~5.8cm tall)
+                add_collapsed_hvac_duct(
+                    stage,
+                    f"/World/Disaster/HospitalFireDebris/HVACDuct_{debris_idx:03d}",
+                    (cx, cy, gz + 0.024),
+                    (float(RNG.uniform(-3, 3)), float(RNG.uniform(-3, 3)), float(RNG.uniform(0, 180))),
+                    mat_hvac_duct,
+                    collide=True,
+                )
             else:
-                sx = float(RNG.uniform(0.28, 0.62))
-                sy = float(RNG.uniform(0.24, 0.52))
-                sz = float(RNG.uniform(0.12, 0.24))
-            rot = (float(RNG.uniform(-18, 18)), float(RNG.uniform(-18, 18)), float(RNG.uniform(0, 180)))
-            mat = mat_charred_concrete if (chunk_idx % 3 != 0) else mat_broken_plaster
-            add_jagged_chunk(
-                stage,
-                f"/World/Disaster/Chunks/Chunk_{chunk_idx:03d}",
-                (cx, cy, gz + sz * 0.42),
-                (sx, sy, sz),
-                rot,
-                mat,
-                dynamic=False,
-            )
-            chunk_idx += 1
+                # Splintered charred wooden door/trim plank (3~5cm thick)
+                add_charred_plank(
+                    stage,
+                    f"/World/Disaster/HospitalFireDebris/CharTrim_{debris_idx:03d}",
+                    (cx, cy, gz + 0.022),
+                    (float(RNG.uniform(0.55, 1.25)), float(RNG.uniform(0.08, 0.16)), float(RNG.uniform(0.028, 0.048))),
+                    (float(RNG.uniform(-5, 5)), float(RNG.uniform(-6, 6)), float(RNG.uniform(0, 180))),
+                    mat_char_wood,
+                    collide=True,
+                )
+            debris_idx += 1
+
+    # ==================== 5. EVACUATION / FIRE-DAMAGED HOSPITAL ITEMS ALONG EDGES ====================
+    UsdGeom.Xform.Define(stage, "/World/Disaster/EdgeProps")
+    edge_props = [
+        ("SpilledBox_Lobby1", "/Isaac/Environments/Simple_Warehouse/Props/SM_CardBoxA_01.usd", (-1.1, 0.15, 0.16), (18.0, -10.0, 28.0)),
+        ("SpilledBox_Hall1", "/Isaac/Environments/Simple_Warehouse/Props/SM_CardBoxA_01.usd", (-4.8, 3.05, 0.16), (-14.0, 12.0, -35.0)),
+        ("FallenChair_Hall2", "/Isaac/Environments/Hospital/Props/SM_Chair_01a.usd", (-8.5, 0.55, 0.24), (80.0, -12.0, 55.0)),
+        ("BurnedCart_CorrEdge1", "/Isaac/Environments/Hospital/Props/SM_SupplyCart_01e.usd", (-6.2, 6.2, 0.36), (14.0, 8.0, 15.0)),
+        ("BurnedWheelchair_CorrEdge2", "/Isaac/Environments/Hospital/Props/SM_WheelChair_01a.usd", (-11.0, 3.8, 0.28), (62.0, -10.0, -40.0)),
+        ("BurnedCart_WestWing", "/Isaac/Environments/Hospital/Props/SM_SupplyCart_02a.usd", (-41.5, 16.5, 0.35), (20.0, -8.0, 80.0)),
+        ("BurnedWheelchair_EastWing", "/Isaac/Environments/Hospital/Props/SM_WheelChair_01a.usd", (20.2, 12.5, 0.28), (68.0, 12.0, -25.0)),
+    ]
+    for pname, rel_url, (px, py, pz), rot in edge_props:
+        p = stage.DefinePrim(f"/World/Disaster/EdgeProps/{pname}", "Xform")
+        p.GetReferences().AddReference(assets_root + rel_url)
+        p.SetInstanceable(True)
+        xf = UsdGeom.XformCommonAPI(p)
+        xf.SetTranslate(Gf.Vec3d(px, py, pile_height_at(px, py) + pz))
+        xf.SetRotate(Gf.Vec3f(*rot))
 
     stage.GetRootLayer().Save()
     print(
-        f"Saved FULL-HOSPITAL mega-fire disaster scene: {OUT_USD} "
-        f"(rooms={len(ALL_ROOMS)}, fires={len(fire_zones)}, smoke_rolls={len(smoke_zones)}, "
-        f"props={prop_idx}, beams={beam_idx}, rubble_chunks={chunk_idx})",
+        f"Saved Realistic Hospital-Tile Fire-Collapse USD (NO dirt/sand!): {OUT_USD} "
+        f"(zones={len(ALL_ZONES)}, ash_piles={len(COLLAPSE_PILES)}, fire_debris={debris_idx})",
         flush=True,
     )
     simulation_app.close()

@@ -1,8 +1,9 @@
-"""Open the large-scale NVIDIA Flow fire-damaged Hospital disaster USD in Isaac Sim GUI.
+"""Open the Fire-Damaged Hospital Disaster USD in Isaac Sim GUI (without robot).
 
-Enables NVIDIA Flow (omni.flowusd) real-time volumetric fire & thick billowing black smoke,
-dims original bright hospital lights for blackout realism, applies dark smoky RTX fog,
-and runs dynamic fire-light flickering + pulsing red emergency beacons.
+Features:
+- Blackout of original bright hospital ceiling lights & fixtures
+- Live drifting 7-layer stratified ceiling smoke canopy (dense black above, clear below)
+- High-resolution NVIDIA Flow volumetric fire plumes + flickering firelight + red emergency beacons
 
 Usage:
   ~/isaacsim/python.sh ~/ares/isaacpjt/scripts/view_hospital_disaster.py
@@ -23,17 +24,15 @@ import omni.timeline
 import omni.usd
 from isaacsim.core.utils.extensions import enable_extension
 from isaacsim.core.utils.viewports import set_camera_view
-from pxr import UsdLux
+from pxr import Gf, UsdGeom, UsdLux
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 USD_PATH = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
 SNAP_PATH = os.environ.get("HOSPITAL_SNAPSHOT_PATH", "")
 
-# 1. Enable NVIDIA Flow volumetric simulation & rendering extension
 enable_extension("omni.flowusd")
 simulation_app.update()
 
-# 2. Configure RTX Flow & RTX Smoky Fog settings
 settings = carb.settings.get_settings()
 
 
@@ -47,19 +46,18 @@ def apply_rtx_disaster_settings():
 
     settings.set("/rtx/fog/enabled", True)
     settings.set("/rtx/fog/fogZup/enabled", True)
-    settings.set_float_array("/rtx/fog/fogColor", [0.070, 0.045, 0.032])
-    settings.set("/rtx/fog/fogColorIntensity", 1.25)
-    settings.set("/rtx/fog/fogStartDist", 1.8)
-    settings.set("/rtx/fog/fogEndDist", 16.5)
-    settings.set("/rtx/fog/fogDistanceDensity", 0.78)
-    settings.set("/rtx/fog/fogStartHeight", 3.4)
-    settings.set("/rtx/fog/fogHeightDensity", 0.35)
-    settings.set("/rtx/fog/fogHeightFalloff", 0.40)
+    settings.set_float_array("/rtx/fog/fogColor", [0.04, 0.035, 0.035])
+    settings.set("/rtx/fog/fogColorIntensity", 0.80)
+    settings.set("/rtx/fog/fogStartDist", 12.0)
+    settings.set("/rtx/fog/fogEndDist", 45.0)
+    settings.set("/rtx/fog/fogDistanceDensity", 0.35)
+    settings.set("/rtx/fog/fogStartHeight", 0.0)
+    settings.set("/rtx/fog/fogHeightDensity", 0.0)
+    settings.set("/rtx/fog/fogHeightFalloff", 1.0)
 
 
 apply_rtx_disaster_settings()
 
-# 3. Open the disaster hospital stage
 ctx = omni.usd.get_context()
 ctx.open_stage(USD_PATH)
 for _ in range(5):
@@ -67,30 +65,33 @@ for _ in range(5):
 
 apply_rtx_disaster_settings()
 
-# 4. Dim original bright lights inside /World/Hospital (e.g., vending machines / ceiling lights)
+# Blackout original hospital bright ceiling lights & fixtures
 stage = ctx.get_stage()
 if stage:
-    hosp_root = stage.GetPrimAtPath("/World/Hospital")
-    if hosp_root and hosp_root.IsValid():
-        for prim in stage.Traverse():
-            if not str(prim.GetPath()).startswith("/World/Hospital/"):
-                continue
-            if prim.IsA(UsdLux.LightAPI) or "Light" in prim.GetTypeName():
-                inten = prim.GetAttribute("inputs:intensity") or prim.GetAttribute("intensity")
-                if inten and inten.IsValid():
-                    val = inten.Get()
-                    if isinstance(val, (int, float)) and val > 25.0:
-                        inten.Set(float(val) * 0.06)
+    for prim in stage.Traverse():
+        pstr = str(prim.GetPath())
+        if not pstr.startswith("/World/Hospital/"):
+            continue
+        pname = prim.GetName().lower()
+        if "geo_m_light" in pname or "light_test" in pname:
+            UsdGeom.Imageable(prim).MakeInvisible()
+        elif prim.IsA(UsdLux.LightAPI) or "Light" in prim.GetTypeName():
+            inten = prim.GetAttribute("inputs:intensity") or prim.GetAttribute("intensity")
+            if inten and inten.IsValid():
+                val = inten.Get()
+                if isinstance(val, (int, float)) and val > 15.0:
+                    inten.Set(float(val) * 0.04)
 
-# 5. Dramatic unobstructed wide view looking straight down the burning, collapsed corridor & lobby
+# Eye-level lobby view showing dense black ceiling smoke above, clear lower air, roaring Flow fires & rough terrain!
 set_camera_view(
-    eye=np.array([4.9, 1.1, 1.50]),
-    target=np.array([-7.5, 4.8, 1.00]),
+    eye=np.array([5.1, 0.4, 1.25]),
+    target=np.array([-3.0, 4.2, 1.05]),
 )
 
-# 6. Collect fire & emergency lights for subtle live flicker
+# Collect fire lights, emergency beacons, and ceiling smoke canopy layers for live animation
 fire_lights = []
 emergency_lights = []
+smoke_layers = []
 if stage:
     lights_root = stage.GetPrimAtPath("/World/Disaster/Lights")
     if lights_root and lights_root.IsValid():
@@ -99,13 +100,20 @@ if stage:
             inten_attr = light.GetIntensityAttr()
             if not inten_attr or not inten_attr.IsValid():
                 continue
-            base_val = float(inten_attr.Get() or 28000.0)
+            base_val = float(inten_attr.Get() or 24000.0)
             if child.GetName().startswith("FireLight_"):
                 fire_lights.append((inten_attr, base_val, idx * 1.37))
             elif child.GetName().startswith("EmergencyRed_"):
                 emergency_lights.append((inten_attr, base_val, idx * 0.9))
 
-# 7. Start timeline so NVIDIA Flow fire & billowing smoke simulate continuously
+    canopy_root = stage.GetPrimAtPath("/World/Disaster/SmokeCanopy")
+    if canopy_root and canopy_root.IsValid():
+        for idx, child in enumerate(canopy_root.GetChildren()):
+            xf = UsdGeom.XformCommonAPI(child)
+            speed_x = 0.22 * (1.0 if idx % 2 == 0 else -0.8) * (1.0 + 0.1 * idx)
+            speed_y = 0.14 * (-1.0 if idx % 3 == 0 else 0.7)
+            smoke_layers.append((xf, speed_x, speed_y))
+
 timeline = omni.timeline.get_timeline_interface()
 timeline.play()
 
@@ -122,11 +130,15 @@ while simulation_app.is_running():
         for attr, base, phase in emergency_lights:
             pulse = 0.20 + 0.80 * (0.5 + 0.5 * math.sin(4.0 * t + phase))
             attr.Set(base * pulse)
+        for xf, sx, sy in smoke_layers:
+            dx = 1.6 * math.sin(0.18 * t * sx)
+            dy = 1.4 * math.cos(0.16 * t * sy)
+            xf.SetTranslate(Gf.Vec3d(dx, dy, 0.0))
 
     simulation_app.update()
     frame += 1
 
-    if SNAP_PATH and not captured and frame == 160:
+    if SNAP_PATH and not captured and frame == 140:
         try:
             from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
 
