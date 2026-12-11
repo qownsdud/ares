@@ -160,8 +160,12 @@ class PathPlannerNode(Node):
 
     def set_plan_status(self, status, why=""):
         self.status_pub.publish(String(data=status))
-        log = self.get_logger().warn if status in (ps.NO_PATH, ps.FAILED) else self.get_logger().info
-        log(f"plan_status: {status}" + (f" ({why})" if why else ""))
+        text = f"plan_status: {status}" + (f" ({why})" if why else "")
+        # rclpy 는 한 호출 위치에서 심각도를 바꾸면 ValueError 를 낸다 → 심각도마다 따로 부른다
+        if status in (ps.NO_PATH, ps.FAILED):
+            self.get_logger().warn(text)
+        else:
+            self.get_logger().info(text)
 
     def on_goal_pose(self, msg: PoseStamped):
         """수동 목표 (RViz · 관제 웹). 결과는 추적하지 않고 경로만 보낸다. 진행 중인 액션은 대체된다."""

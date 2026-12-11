@@ -133,6 +133,61 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 | ![경로 없음](docs/images/web_nav_demo/05_no_path.png) | |
 | **5. CLI 로 (-12.5, 12.4) 전송**: 배지 "경로 없음" 빨간색, 그 목표 마커도 빨간색, 경로 지움 | |
 
+## Isaac Go2 브리지 (fake_go2 대신 Isaac Sim 의 Go2 가 걷는다)
+
+`isaacpjt/scripts/run_go2_ros_bridge.py` 는 `run_go2_hospital_disaster.py` (원본, 수정하지 않음) 를 복사해 ROS 2 입출력을 붙인 것이다.
+
+| 방향 | 토픽 | 내용 |
+|---|---|---|
+| 입력 | `/robot1/cmd_vel` | vx, vy, wz 를 ±1.0 으로 자르고 RL 정책 명령으로 넣는다. 0.5 s 동안 새 명령이 없으면 0 |
+| 출력 | `/robot1/odom` (50 Hz) | frame `odom`, child `base_link`. 위치 = Isaac world (= map = odom), 속도 = 몸체 기준 |
+| 출력 | TF `odom → base_link` | `map → odom` 은 launch 의 static TF (항등) 가 낸다 |
+
+- `--mode ros` (기본) 는 cmd_vel 만 따르고, `--mode patrol` 은 원본처럼 웨이포인트 순찰을 한다.
+- `--spawn x,y,yaw` (기본 `-4.8,4.0,0.0`): 시작 위치 주변 잔해는 원본처럼 치운다.
+- `--no-fire`: NVIDIA Flow (불·연기) 를 끈다. `--headless` 는 창 없이 실행한다.
+- 넘어지면 로그를 남기고 시작 위치로 되돌린 뒤 1 s 동안 명령을 0 으로 둔다.
+- 지나간 길 (t, x, y, yaw, vx_cmd, wz_cmd) 은 `~/ares_logs/bridge_trace_<시각>.csv` 에 기록한다.
+
+### 준비
+
+- Isaac Sim 5.1 이 `~/isaacsim` 에 있어야 한다 (다르면 `ISAACSIM_DIR=...`).
+- 정책 `isaacpjt/policies/go2/rough_2026/policy.pt` 가 있어야 한다. 이 파일은 커밋하지 않는다 (`.gitignore *.pt`).
+- `run_bridge.sh` 는 `/opt/ros` 를 source 하지 않은 깨끗한 환경에서 Isaac 내장 Jazzy (Python 3.11) 를 쓴다.
+  `ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `LD_LIBRARY_PATH += ~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib`, `ROS_DOMAIN_ID=101` (`ARES_ROS_DOMAIN_ID` 로 바꿀 수 있음).
+  ROS 를 source 한 터미널에서 실행해도 된다: 스크립트가 ROS 변수를 지운다.
+
+### 실행
+
+```bash
+# 터미널 1: 지도 + 경로 계획 + 추종 + rosbridge (fake_go2 없이)
+source /opt/ros/jazzy/setup.bash && source install/setup.bash && export ROS_DOMAIN_ID=101
+ros2 launch ares_planning web_nav_demo.launch.py use_fake_go2:=false
+
+# 터미널 2: Isaac Go2 (창이 뜬다, 처음 로드는 2~3 분)
+isaacpjt/scripts/run_bridge.sh                 # 옵션 예: --no-fire --spawn -4.8,4.0,0.0
+
+# 터미널 3: 웹 (앞의 "웹 데모 실행" 과 같다)
+cd ui_web && npm run dev
+
+# 끝난 뒤: 지도 위에 지나간 길 그리기 (벽 위 점이 많으면 지도와 Isaac 좌표가 어긋난 것)
+python3 src/ares_planning/tools/plot_trace.py ~/ares_maps/hospital_fire_disaster.yaml ~/ares_logs/bridge_trace_<시각>.csv
+```
+
+계획 경로도 겹쳐 그리려면 목표를 보내기 **전에** `ros2 topic echo --once /robot1/plan > plan.yaml` 을 띄워 두고 `--plan plan.yaml` 을 붙인다.
+
+테스트: `python3 -m pytest isaacpjt/scripts/tests src/ares_planning/test` (Isaac 없이 실행된다).
+
+### 확인 결과 (2026-12-11, headless, `--no-fire`, ROS_DOMAIN_ID 77)
+
+- 내장 rclpy (py3.11) 로드, `/robot1/odom` 평균 43 Hz (실시간 비율 0.83~0.88 이라 50 Hz 보다 조금 낮다).
+- `cmd_vel` vx 0.3 을 2 s 보내면 앞으로 걷고, 끊기면 0.5 s 뒤 멈춘다.
+- 목표 (-14, 4): 10.5 m 경로를 따라 약 15 s 만에 목표 0.37 m 앞 (-13.65, 4.12) 까지 갔다.
+  거기서 vx 0.3 명령에도 더 나아가지 못했고, 28 s 에 follower 가 FAILED 를 냈다. 넘어짐은 0회.
+  목표 주변 (x -14.8~-13.2, y 3.4~5.0) 에는 지도에 없는 잔해가 있다: `Chunks/Chunk_085` (높이 0.26 m), 바닥 위 0.67~0.98 m 의 무너진 I빔 `IBeam_09_Corr_Central3`.
+  못 나아간 원인은 아직 확인하지 않았다.
+- `plot_trace.py`: 12,000 점 중 벽 / 미지 / 지도 밖 위의 점 0개. 지도와 Isaac 좌표가 맞는다.
+
 ## Git Guidelines
 
 * `build/`, `install/`, `log/`는 커밋하지 않습니다.
