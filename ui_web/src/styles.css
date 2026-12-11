@@ -128,7 +128,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .sw-r2 { border-bottom-color: var(--r2); }
 .sw-victim { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
 .sw-goal { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--r1); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 5px var(--r1); }
-.sw-trail { width: 16px; height: 2px; background: var(--r1); border-radius: 1px; }
+.sw-trail { width: 16px; height: 3px; background: var(--r1); opacity: 0.4; border-radius: 1px; }
 .sw-plan { width: 16px; border-top: 2px dashed var(--text-2); }
 
 .map-controls { right: 12px; bottom: 12px; display: flex; padding: 3px; gap: 2px; }
@@ -149,6 +149,28 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .map-controls button:hover { background: var(--surface-3); }
 .map-cursor { left: 12px; bottom: 34px; padding: 4px 10px; font-size: 11px; color: var(--text-2); }
 .map-empty { top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 12px; color: var(--text-2); }
+.map-cursor .cell-bad { color: var(--err); }
+
+/* 경로 상태 배지 (/robot1/plan_status): 오른쪽 위. NO_PATH · FAILED 는 빨간색 */
+.map-status {
+  position: absolute; top: 12px; right: 12px; display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--text);
+  background: rgba(13, 17, 23, 0.82); backdrop-filter: blur(6px); border: 1px solid var(--line);
+}
+.map-status .map-status-label { color: var(--text-3); font-size: 12px; }
+.map-status b { font-weight: 700; }
+.map-status.tone-neutral { color: var(--text-2); }
+.map-status.tone-ok { border-color: rgba(63, 182, 139, 0.5); }
+.map-status.tone-ok b { color: var(--ok); }
+.map-status.tone-active .state-dot { animation: pulse 1.2s ease-in-out infinite; }
+.map-status.tone-err { background: rgba(240, 97, 109, 0.16); border-color: var(--err); }
+.map-status.tone-err b { color: var(--err); }
+
+.map-warning {
+  position: absolute; top: 52px; left: 50%; transform: translateX(-50%); padding: 7px 14px;
+  border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text);
+  background: rgba(240, 97, 109, 0.2); border: 1px solid var(--err); backdrop-filter: blur(6px);
+}
 
 /* ---- 오른쪽 ----------------------------------------------------------- */
 .side { grid-area: side; display: flex; flex-direction: column; gap: var(--gap); overflow-y: auto; min-height: 0; }

@@ -32,8 +32,10 @@ export interface LogEntry {
 
 export interface MapData {
   info: MapInfo
-  /** 지도 이미지 (셀 1개 = 1 픽셀) */
+  /** 지도 이미지 (셀 1개 = 1 픽셀). 받을 때 한 번만 만든다. */
   image: CanvasImageSource
+  /** OccupancyGrid.data 원본 (row 0 = 맨 아래). 목표 셀 검사용 */
+  data: ArrayLike<number>
   seq: number
 }
 
@@ -60,6 +62,10 @@ export class AresStore {
   pending: Record<string, boolean> = {}
   /** 마지막으로 발행한 1호기 목표 (지도 마커) */
   goal: GoalPose | null = null
+  /** /robot1/plan_status 마지막 값 */
+  planStatus: string | null = null
+  /** 지도 위 경고 (벽·미지 칸 클릭 등). atMs = performance.now() */
+  goalWarning: { text: string; atMs: number } | null = null
 
   private listeners = new Set<() => void>()
   private logSeq = 0

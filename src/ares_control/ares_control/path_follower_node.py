@@ -69,6 +69,11 @@ class PathFollowerNode(Node):
         self.active = len(pts) > 0
         self.best_dist, self.best_dist_time = float("inf"), self.now_s()
         self.get_logger().info(f"새 경로: 점 {len(pts)}개")
+        # 새 경로를 받자마자 한 번 알린다 (planner 가 이전 경로의 늦은 ARRIVED 와 구분하는 기준)
+        self.status = "FOLLOWING" if self.active else "IDLE"
+        self.status_pub.publish(String(data=self.status))
+        if not self.active:
+            self.cmd_pub.publish(Twist())   # 빈 경로 = 추종 중지: 바로 정지 명령
 
     def on_odom(self, msg: Odometry):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation

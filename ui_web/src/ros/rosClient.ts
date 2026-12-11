@@ -1,14 +1,18 @@
 import { Ros, Service, Topic } from 'roslib'
 import { stateLabel } from '../config/missionStates'
+import { planStatusView } from '../config/planStatus'
 import {
   MAP_COMPRESSION, ODOM_THROTTLE_MS, RECONNECT_MAX_MS, RECONNECT_MIN_MS, SERVICE_TIMEOUT_MS,
   SERVICES, TOPICS, type ServiceKind,
 } from '../config/rosNames'
 import { formatGoal, makePoseStamped, type PoseStampedMsg } from './goalPose'
-import { occupancyToRgba, yawFromQuaternion, type GoalPose, type MapInfo, type Point } from '../map/mapGeometry'
+import {
+  CELL_PROBLEM_TEXT, cellProblemAt, occupancyToRgba, yawFromQuaternion, type GoalPose, type MapInfo, type Point,
+} from '../map/mapGeometry'
 import { MAP_PALETTE } from '../theme'
 import type { AresStore, RobotId } from './store'
 import { formatStamp, stampToSec } from './time'
+import { appendTrail } from './trail'
 
 // ---- 필요한 필드만 정의한 메시지 타입 ------------------------------------
 interface Stamp { sec: number; nanosec: number }
@@ -18,7 +22,7 @@ interface Quat { x: number; y: number; z: number; w: number }
 interface Pose { position: Vec3; orientation: Quat }
 interface OccupancyGridMsg {
   header: Header
-  info: { resolution: number; width: number; height: number; origin: Pose }
+  info: { resolution: number; width: number; height: number; origin: Pose; map_load_time?: Stamp }
   data: ArrayLike<number>
 }
 interface OdometryMsg { header: Header; pose: { pose: Pose }; twist: { twist: { linear: Vec3 } } }
@@ -156,6 +160,7 @@ export class RosClient {
       r.speed = Math.hypot(v.x, v.y)
       r.hasPose = true
       r.lastRxMs = performance.now()
+      appendTrail(r.trail, r)
       s.simTimeSec = stampToSec(m.header?.stamp) ?? s.simTimeSec
       s.notify()
     }
@@ -168,8 +173,12 @@ export class RosClient {
     }
     this.sub<PathMsg>(ros, TOPICS.robot1Plan, plan(1))
     this.sub<PathMsg>(ros, TOPICS.robot2Plan, plan(2))
-    this.sub<PathMsg>(ros, TOPICS.robot1Trail, (m) => {
-      s.robots[1].trail = toPoints(m.poses)
+    // 지나온 길은 odom 으로 직접 그린다 (/robot1/trail 같은 별도 토픽 없이 Nav2 와도 동작)
+    this.sub<StringMsg>(ros, TOPICS.robot1PlanStatus, (m) => this.onPlanStatus(m.data.trim()))
+    // 목표 마커는 누가 보냈든 (웹 · RViz · CLI · 임무 FSM) 현재 목표를 보여 준다
+    this.sub<PoseStampedMsg>(ros, TOPICS.robot1Goal, (m) => {
+      const p = m.pose
+      s.goal = { x: p.position.x, y: p.position.y, yaw: yawFromQuaternion(p.orientation) }
       s.notify()
     })
     this.sub<PoseArrayMsg>(ros, TOPICS.victims, (m) => {
@@ -193,8 +202,21 @@ export class RosClient {
     })
   }
 
+  private onPlanStatus(next: string): void {
+    const s = this.store
+    if (next === s.planStatus) return
+    s.planStatus = next
+    const v = planStatusView(next)
+    s.addLog(v.tone === 'err' ? 'error' : v.tone === 'ok' ? 'ok' : 'info', `1호기 ${v.label} (${next})`)
+  }
+
   private onMap(m: OccupancyGridMsg): void {
     const { width, height, resolution, origin } = m.info
+    // 같은 지도를 다시 받으면 (ui_mock 은 5초마다 재발행, rosbridge 재연결) 이미지를 다시 만들지 않는다
+    const lt = m.info.map_load_time
+    const key = `${width}x${height}@${resolution}:${origin.position.x},${origin.position.y}`
+      + `:${lt ? `${lt.sec}.${lt.nanosec}` : ''}:${m.data.length}`
+    if (this.store.map && key === this.lastMapKey) return
     const info: MapInfo = {
       originX: origin.position.x,
       originY: origin.position.y,
@@ -214,27 +236,32 @@ export class RosClient {
     canvas.width = width
     canvas.height = height
     canvas.getContext('2d')?.putImageData(new ImageData(rgba, width, height), 0, 0)
-    this.store.map = { info, image: canvas, seq: ++this.mapSeq }
-    // 같은 지도를 다시 받으면 (ui_mock 은 5초마다 재발행) 로그를 남기지 않는다
-    const key = `${width}x${height}@${resolution}:${info.originX},${info.originY}`
-    if (key !== this.lastMapKey) {
-      this.lastMapKey = key
-      this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
-        + `${(width * resolution).toFixed(1)} x ${(height * resolution).toFixed(1)} m, `
-        + `origin (${info.originX}, ${info.originY})`)
-    }
+    this.store.map = { info, image: canvas, data: m.data, seq: ++this.mapSeq }
+    this.lastMapKey = key
+    this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
+      + `${(width * resolution).toFixed(1)} x ${(height * resolution).toFixed(1)} m, `
+      + `origin (${info.originX.toFixed(3)}, ${info.originY.toFixed(3)})`)
     this.store.notify()
   }
 
   // ---- 발행 -------------------------------------------------------------
-  /** 1호기 목표 지점 발행 (/robot1/goal_pose). 연결이 없으면 로그만 남기고 false. */
+  /**
+   * 1호기 목표 지점 발행 (/robot1/goal_pose). 발행하지 않으면 경고를 남기고 false:
+   * rosbridge 연결 없음, 지도 없음, 목표가 벽(> 50) · 미지(-1) · 지도 밖.
+   */
   publishGoal(goal: GoalPose): boolean {
     const s = this.store
     const topic = this.goalTopic
-    if (!this.ros?.isConnected || !topic) {
-      s.addLog('warn', `목표 지정 실패: rosbridge 연결 안 됨 ${formatGoal(goal)}`)
+    const reject = (why: string) => {
+      s.goalWarning = { text: `목표 지정 안 함: ${why}`, atMs: performance.now() }
+      s.addLog('warn', `목표 지정 안 함: ${why} ${formatGoal(goal)}`)
       return false
     }
+    if (!this.ros?.isConnected || !topic) return reject('rosbridge 연결 안 됨')
+    if (!s.map) return reject('지도를 아직 받지 못함')
+    const problem = cellProblemAt(goal.x, goal.y, s.map.info, s.map.data)
+    if (problem) return reject(`${CELL_PROBLEM_TEXT[problem]}입니다`)
+    s.goalWarning = null
     topic.publish(makePoseStamped(goal, s.simTimeSec))
     s.goal = goal
     s.addLog('state', `목표 지정 ${formatGoal(goal)} → ${TOPICS.robot1Goal.name}`)

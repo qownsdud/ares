@@ -21,6 +21,7 @@ setup(
     entry_points={
         "console_scripts": [
             "path_follower = ares_control.path_follower_node:main",
+            "fake_go2 = ares_control.fake_go2_node:main",
         ],
     },
 )

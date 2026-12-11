@@ -11,7 +11,8 @@ export const TOPICS = {
   robot2Odom: { name: '/robot2/odom', type: 'nav_msgs/msg/Odometry' },
   robot1Plan: { name: '/robot1/plan', type: 'nav_msgs/msg/Path' },
   robot2Plan: { name: '/robot2/plan', type: 'nav_msgs/msg/Path' },
-  robot1Trail: { name: '/robot1/trail', type: 'nav_msgs/msg/Path' },
+  /** PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (config/planStatus.ts) */
+  robot1PlanStatus: { name: '/robot1/plan_status', type: 'std_msgs/msg/String' },
   victims: { name: '/victims', type: 'geometry_msgs/msg/PoseArray' },
   missionState: { name: '/mission/state', type: 'std_msgs/msg/String' },
   /** 웹에서 발행 (지도에서 목표 지정) */
@@ -27,8 +28,8 @@ export type ServiceKind = keyof typeof SERVICES
 
 /** /map 은 크기가 커서 CBOR 로 받는다 (int8[] 이 Int8Array 로 온다). */
 export const MAP_COMPRESSION = 'cbor'
-/** odom 은 rosbridge 에서 100 ms 간격으로 줄여서 받는다. */
-export const ODOM_THROTTLE_MS = 100
+/** odom 은 rosbridge 에서 50 ms 간격(20 Hz)으로 줄여서 받는다. 지나온 길은 odom 으로 그린다. */
+export const ODOM_THROTTLE_MS = 50
 /** odom 이 이 시간 넘게 없으면 "연결 끊김". */
 export const ODOM_TIMEOUT_MS = 1000
 /** 서비스 응답 대기 시간. 넘으면 로그에 "응답 없음". */
@@ -42,3 +43,5 @@ export const VICTIM_MATCH_DIST_M = 1.0
 export const GOAL_FRAME_ID = 'map'
 /** 이 거리 [px] 보다 짧게 끌면 그냥 클릭으로 보고 방향은 0°. */
 export const GOAL_MIN_DRAG_PX = 8
+/** 벽·미지 칸 목표 경고를 지도 위에 보여 주는 시간. */
+export const GOAL_WARNING_MS = 4000

@@ -7,6 +7,11 @@
  *   row 는 origin 의 +y 방향으로 증가한다. origin 은 yaw 회전을 가질 수 있다.
  * - 지도 이미지: 좌상단이 (0,0), u 오른쪽, v 아래쪽. 그리드 row 0 이 이미지 맨 아래 줄 (y 축 반전).
  * - 캔버스: 지도 이미지를 offset 위치에 scale 배(셀 1개 = scale CSS px)로 그린다.
+ *
+ * 모든 변환은 worldToGrid / gridToWorld (map 좌표 ↔ 그리드 연속 좌표 [셀]) 한 쌍을 거친다.
+ *   셀 (row, col) 중심 (origin yaw = 0 일 때):
+ *     world_x = origin.x + (col + 0.5) * res,  world_y = origin.y + (row + 0.5) * res
+ *   row 는 OccupancyGrid 기준 (row 0 = 맨 아래, y = origin.y 쪽).
  */
 
 export interface Point {
@@ -41,32 +46,84 @@ export const DEFAULT_MAP_INFO: MapInfo = {
 }
 
 /**
- * map 좌표 (x, y) [m] → 캔버스 픽셀 [CSS px].
- * 1) origin 기준 상대 위치 2) origin yaw 만큼 역회전 3) resolution 으로 셀 단위
- * 4) y 축 반전 5) view 의 scale/offset 적용.
+ * map 좌표 (x, y) [m] → 그리드 연속 좌표 (gx = 열 방향, gy = OccupancyGrid 행 방향) [셀].
+ * 1) origin 기준 상대 위치 2) origin yaw 만큼 역회전 3) resolution 으로 셀 단위.
+ * 셀 (row, col) 은 col ≤ gx < col+1, row ≤ gy < row+1 인 영역.
  */
-export function worldToCanvas(x: number, y: number, map: MapInfo, view: View): Point {
+export function worldToGrid(x: number, y: number, map: MapInfo): Point {
   if (!(map.resolution > 0)) throw new RangeError('resolution must be positive')
   const dx = x - map.originX
   const dy = y - map.originY
   const c = Math.cos(map.originYaw)
   const s = Math.sin(map.originYaw)
-  const gx = (c * dx + s * dy) / map.resolution
-  const gy = (-s * dx + c * dy) / map.resolution
+  return { x: (c * dx + s * dy) / map.resolution, y: (-s * dx + c * dy) / map.resolution }
+}
+
+/** 그리드 연속 좌표 [셀] → map 좌표 [m]. worldToGrid 의 역변환. */
+export function gridToWorld(gx: number, gy: number, map: MapInfo): Point {
+  if (!(map.resolution > 0)) throw new RangeError('resolution must be positive')
+  const ux = gx * map.resolution
+  const uy = gy * map.resolution
+  const c = Math.cos(map.originYaw)
+  const s = Math.sin(map.originYaw)
+  return { x: map.originX + c * ux - s * uy, y: map.originY + s * ux + c * uy }
+}
+
+/** OccupancyGrid 셀 (row, col) 중심의 map 좌표. row 0 = 맨 아래 (y = origin.y 쪽). */
+export function cellToWorld(row: number, col: number, map: MapInfo): Point {
+  return gridToWorld(col + 0.5, row + 0.5, map)
+}
+
+/** map 좌표 → OccupancyGrid 셀. 지도 밖이면 null. data 인덱스는 row * width + col. */
+export function worldToCell(x: number, y: number, map: MapInfo): { row: number; col: number } | null {
+  const g = worldToGrid(x, y, map)
+  const col = Math.floor(g.x)
+  const row = Math.floor(g.y)
+  if (!(row >= 0 && row < map.height && col >= 0 && col < map.width)) return null
+  return { row, col }
+}
+
+/**
+ * map 좌표 (x, y) [m] → 캔버스 픽셀 [CSS px].
+ * worldToGrid 후 y 축 반전 (지도 이미지는 위가 row 0) 하고 view 의 scale/offset 적용.
+ */
+export function worldToCanvas(x: number, y: number, map: MapInfo, view: View): Point {
+  const g = worldToGrid(x, y, map)
   return {
-    x: view.offsetX + gx * view.scale,
-    y: view.offsetY + (map.height - gy) * view.scale,
+    x: view.offsetX + g.x * view.scale,
+    y: view.offsetY + (map.height - g.y) * view.scale,
   }
 }
 
 /** 캔버스 픽셀 → map 좌표. worldToCanvas 의 역변환. */
 export function canvasToWorld(px: number, py: number, map: MapInfo, view: View): Point {
-  if (!(map.resolution > 0)) throw new RangeError('resolution must be positive')
-  const gx = ((px - view.offsetX) / view.scale) * map.resolution
-  const gy = (map.height - (py - view.offsetY) / view.scale) * map.resolution
-  const c = Math.cos(map.originYaw)
-  const s = Math.sin(map.originYaw)
-  return { x: map.originX + c * gx - s * gy, y: map.originY + s * gx + c * gy }
+  return gridToWorld((px - view.offsetX) / view.scale, map.height - (py - view.offsetY) / view.scale, map)
+}
+
+/** OccupancyGrid 값 하나를 int8 로 (CBOR 은 Int8Array, JSON 은 숫자 배열, 혹시 Uint8 이면 변환). */
+export function toInt8(v: number): number {
+  const u = v & 0xff
+  return u >= 128 ? u - 256 : u
+}
+
+/** 목표로 쓸 수 없는 셀: 값 > 50 (벽), -1 (미지), 지도 밖. */
+export type CellProblem = 'outside' | 'occupied' | 'unknown'
+export const OCCUPIED_THRESHOLD = 50
+
+/** map 좌표의 셀 상태. 목표로 써도 되면 null. */
+export function cellProblemAt(x: number, y: number, map: MapInfo, data: ArrayLike<number>): CellProblem | null {
+  const cell = worldToCell(x, y, map)
+  if (!cell) return 'outside'
+  const v = toInt8(data[cell.row * map.width + cell.col])
+  if (v < 0) return 'unknown'
+  if (v > OCCUPIED_THRESHOLD) return 'occupied'
+  return null
+}
+
+export const CELL_PROBLEM_TEXT: Record<CellProblem, string> = {
+  outside: '지도 밖',
+  occupied: '벽',
+  unknown: '미지 영역',
 }
 
 /** 지도 전체가 캔버스(w x h)에 들어오도록 가운데 맞춤. */

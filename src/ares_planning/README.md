@@ -22,6 +22,8 @@ RViz · 관제 웹  ──goal_pose──────▶      ▲   ▲         
 | `config/path_planner.yaml` | 파라미터 | |
 | `maps/test_hospital.yaml` + `.pgm` | 테스트 지도 30 m × 15 m (`tools/sim_plan_follow.py`가 코드로 생성) | |
 | `tools/sim_plan_follow.py` | 지도 → 계획 → Pure Pursuit 추종 시뮬레이션, 그림 저장 | ❌ |
+| `ares_planning/plan_status.py` | plan_status 값, 시작점·목표 검사, follow_status 중계 규칙 | ❌ |
+| `launch/web_nav_demo.launch.py` | 웹 데모: map_server + planner + follower + fake_go2 + rosbridge (레포 루트 README "웹 데모 실행") | ✅ |
 | `test/` | pytest (좌표 변환, 지도, A\*, 경로 다듬기, 성능) | ❌ |
 
 ## 좌표 변환 (Critical Point)
@@ -74,7 +76,22 @@ RViz · 관제 웹  ──goal_pose──────▶      ▲   ▲         
 | 구독 | `/robot1/goal_pose` | geometry_msgs/PoseStamped | 수동 목표 (RViz "2D Goal Pose", 관제 웹 "목표 지정"). `frame_id`는 `map` 또는 빈 값 |
 | 구독 | `/robot1/follow_status` | std_msgs/String | ares_control 상태. ARRIVED · FAILED로 액션 결과를 정함 |
 | 발행 | `/robot1/plan` | nav_msgs/Path | `frame_id: map`, 0.1 m 간격. 각 점의 방향은 다음 점 쪽, 마지막 점은 목표 방향. 빈 Path = 추종 중지 |
+| 발행 | `/robot1/plan_status` | std_msgs/String | TRANSIENT_LOCAL. 아래 참고 |
 | 액션 서버 | `/robot1/navigate` | nav2_msgs/action/NavigateToPose | 아래 참고 |
+
+### plan_status
+
+관제 웹이 보는 상태입니다. 이 노드만 발행합니다 (`ares_planning/plan_status.py`).
+
+| 값 | 언제 |
+|---|---|
+| `PLANNING` | goal을 받아 계획을 시작할 때 |
+| `NO_PATH` | 계획 실패. 지도·odom이 아직 없음, 시작점이나 목표가 **원래 지도에서** 벽·미지 칸·지도 밖, A\*가 길을 못 찾음, goal `frame_id`가 `map`이 아님. 이때 빈 `plan`을 보내 이전 경로 추종도 멈춥니다 |
+| `FOLLOWING` | `follow_status`의 FOLLOWING · ROTATING |
+| `ARRIVED` / `FAILED` | `follow_status`의 ARRIVED / FAILED (navigate 시간 초과도 FAILED) |
+
+- 부풀린 영역(벽에서 0.35 m 이내)에 있는 시작점·목표는 예전처럼 0.5 m 안의 빈칸으로 옮겨서 계획합니다. 벽·미지 칸 **위**일 때만 NO_PATH입니다.
+- 이유는 노드 로그에 남습니다. 예: `plan_status: NO_PATH (목표 (-12.50, 12.40) 가 미지 칸입니다)`
 
 ### navigate 액션
 

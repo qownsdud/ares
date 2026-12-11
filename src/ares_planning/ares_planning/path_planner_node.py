@@ -5,6 +5,10 @@
       goal_pose (geometry_msgs/PoseStamped)          ← RViz "2D Goal Pose" · 관제 웹 "목표 지정"
       follow_status (std_msgs/String)                ← ares_control: ARRIVED / FAILED 로 액션 결과 결정
 발행: plan (nav_msgs/Path, frame_id "map", 0.1 m 간격) → ares_control path_follower
+      plan_status (std_msgs/String, TRANSIENT_LOCAL) → 관제 웹
+        PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (plan_status.py 참고)
+        FOLLOWING · ARRIVED · FAILED 는 follow_status 를 받아 다시 낸다
+      경로가 없으면 (NO_PATH) 빈 plan 을 보내 이전 경로 추종도 멈춘다
 액션: navigate (nav2_msgs/action/NavigateToPose)     ← 관제(mission_fsm)
       - 계획 실패 → 바로 abort
       - follow_status ARRIVED → succeed, FAILED → abort
@@ -30,6 +34,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from std_msgs.msg import String
 
 from ares_planning import astar
+from ares_planning import plan_status as ps
 from ares_planning.grid_map import GridMap
 from ares_planning.path_utils import remaining_length, resample, simplify
 
@@ -71,11 +76,14 @@ class PathPlannerNode(Node):
         self.status_seq = 0              # follow_status 받은 횟수
         self.last_status = None
         self.active_goal = None          # 진행 중인 액션 goal (새 목표가 오면 바뀜)
+        self.relay = ps.FollowRelay()    # follow_status → plan_status
 
         cb = ReentrantCallbackGroup()
         self.plan_pub = self.create_publisher(Path, "plan", 10)
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
+        # 늦게 붙은 관제 웹도 마지막 상태를 받도록 TRANSIENT_LOCAL
+        self.status_pub = self.create_publisher(String, "plan_status", map_qos)
         self.create_subscription(Odometry, "odom", self.on_odom, qos_profile_sensor_data,
                                  callback_group=cb)
         self.create_subscription(PoseStamped, "goal_pose", self.on_goal_pose, 10, callback_group=cb)
@@ -146,10 +154,19 @@ class PathPlannerNode(Node):
         with self.lock:
             self.status_seq += 1
             self.last_status = msg.data
+            relayed = self.relay.on_follow_status(msg.data)
+        if relayed:
+            self.set_plan_status(relayed)
+
+    def set_plan_status(self, status, why=""):
+        self.status_pub.publish(String(data=status))
+        log = self.get_logger().warn if status in (ps.NO_PATH, ps.FAILED) else self.get_logger().info
+        log(f"plan_status: {status}" + (f" ({why})" if why else ""))
 
     def on_goal_pose(self, msg: PoseStamped):
         """수동 목표 (RViz · 관제 웹). 결과는 추적하지 않고 경로만 보낸다. 진행 중인 액션은 대체된다."""
         if not self._frame_ok(msg):
+            self.set_plan_status(ps.NO_PATH, f"frame_id '{msg.header.frame_id}' (map 이어야 함)")
             return
         self.active_goal = None          # 진행 중인 액션이 있으면 그 루프가 abort 한다
         self.plan_and_publish(msg)
@@ -162,7 +179,20 @@ class PathPlannerNode(Node):
 
     # ------------------------------------------------------------------ 계획
     def plan_and_publish(self, goal_msg):
-        """목표 PoseStamped → 경로 계획 → plan 발행. 반환: 경로 점 목록 또는 (None, 이유)."""
+        """목표 PoseStamped → 경로 계획 → plan 발행. 반환: (경로 점 목록, "") 또는 (None, 이유).
+
+        plan_status: 시작할 때 PLANNING, 실패하면 NO_PATH (+ 빈 plan 으로 추종 중지).
+        """
+        self.set_plan_status(ps.PLANNING)
+        pts, why = self._plan(goal_msg)
+        if pts is None:
+            with self.lock:
+                self.relay.disarm()
+            self.stop_following()
+            self.set_plan_status(ps.NO_PATH, why)
+        return pts, why
+
+    def _plan(self, goal_msg):
         with self.lock:
             grid, coarse = self.grid, self.coarse
         if grid is None:
@@ -170,7 +200,12 @@ class PathPlannerNode(Node):
         if self.pose is None:
             return None, "현재 위치(odom)가 아직 없습니다"
         gx, gy = goal_msg.pose.position.x, goal_msg.pose.position.y
+        if not (math.isfinite(gx) and math.isfinite(gy)):
+            return None, "목표 좌표가 숫자가 아닙니다"
         goal_yaw = yaw_from_quat(goal_msg.pose.orientation)
+        problem = ps.endpoint_problem(grid, self.pose[:2], (gx, gy))
+        if problem:
+            return None, problem
         t = time.perf_counter()
         raw = astar.plan(grid, self.pose[:2], (gx, gy), coarse=coarse)
         if raw is None:
@@ -181,6 +216,8 @@ class PathPlannerNode(Node):
         pts = simplify(raw, grid) if self.get_parameter("simplify").value else raw
         pts = resample(pts, self.get_parameter("resample_step").value)
         ms = (time.perf_counter() - t) * 1000
+        with self.lock:
+            self.relay.arm()             # 이 경로의 follow_status 부터 plan_status 로 중계
         self.publish_plan(pts, goal_yaw)
         length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
         self.get_logger().info(f"경로 발행: ({gx:.2f}, {gy:.2f}) 까지 {length:.1f} m, "
@@ -255,7 +292,10 @@ class PathPlannerNode(Node):
             if status == "FAILED":
                 return finish(False, "경로 추종 실패 (막힘 등)")
             if timeout > 0 and time.monotonic() - started > timeout:
+                with self.lock:
+                    self.relay.disarm()
                 self.stop_following()
+                self.set_plan_status(ps.FAILED, "navigate 시간 초과")
                 return finish(False, f"{timeout:.0f}초 안에 결과 없음 (path_follower 확인)", "TIMEOUT")
             if self.pose is not None:
                 feedback.distance_remaining = float(

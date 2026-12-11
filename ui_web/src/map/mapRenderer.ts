@@ -1,7 +1,9 @@
 import type { AresStore, RobotId, RobotState } from '../ros/store'
 import type { Victim } from '../ros/victimTracker'
 import { COLORS, ROBOT_COLORS } from '../theme'
-import { DEFAULT_MAP_INFO, worldBounds, worldToCanvas, type GoalPose, type MapInfo, type Point, type View } from './mapGeometry'
+import {
+  cellProblemAt, DEFAULT_MAP_INFO, worldBounds, worldToCanvas, type GoalPose, type MapInfo, type Point, type View,
+} from './mapGeometry'
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif"
 
@@ -34,16 +36,25 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     drawGrid(ctx, info, view)
   }
 
-  const r1 = store.robots[1]
-  if (r1.trail.length >= 2) drawTrail(ctx, r1.trail.map((p) => w2c(p.x, p.y)), COLORS.robot1)
+  for (const id of [1, 2] as RobotId[]) {
+    const t = store.robots[id].trail
+    if (t.length >= 2) drawTrail(ctx, t.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
+  }
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]
     if (r.plan.length >= 2) drawPlan(ctx, r.plan.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
   }
   const pulse = (input.timeMs % 2000) / 2000
   for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v, pulse)
-  if (store.goal) drawGoal(ctx, store.goal, info, view, false)
-  if (input.draftGoal) drawGoal(ctx, input.draftGoal, info, view, true)
+  if (store.goal) {
+    drawGoal(ctx, store.goal, info, view, false, store.planStatus === 'NO_PATH' ? COLORS.err : COLORS.robot1)
+  }
+  if (input.draftGoal) {
+    // 끄는 동안: 벽·미지·지도 밖이면 빨간색 (놓아도 발행하지 않음)
+    const g = input.draftGoal
+    const bad = !map || cellProblemAt(g.x, g.y, map.info, map.data) != null
+    drawGoal(ctx, g, info, view, true, bad ? COLORS.err : COLORS.robot1)
+  }
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]
     if (r.hasPose) drawRobot(ctx, id, r, info, view)
@@ -86,9 +97,9 @@ function drawTrail(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
   ctx.lineJoin = 'round'
   ctx.setLineDash([])
   polyline(ctx, pts)
-  ctx.globalAlpha = 0.85
+  ctx.globalAlpha = 0.35 // 지나온 길은 옅게 (계획 경로보다 눈에 덜 띄게)
   ctx.strokeStyle = color
-  ctx.lineWidth = 2.5
+  ctx.lineWidth = 3
   ctx.stroke()
   ctx.globalAlpha = 1
 }
@@ -113,20 +124,22 @@ function drawPlan(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
 }
 
 /** 목표 마커: 동심원 + 방향 화살표. 방향은 로봇과 같이 1 m 앞 점을 변환해 구한다. */
-function drawGoal(ctx: CanvasRenderingContext2D, g: GoalPose, info: MapInfo, view: View, draft: boolean) {
+function drawGoal(ctx: CanvasRenderingContext2D, g: GoalPose, info: MapInfo, view: View, draft: boolean,
+  color: string) {
   const c = worldToCanvas(g.x, g.y, info, view)
   const tip = worldToCanvas(g.x + Math.cos(g.yaw), g.y + Math.sin(g.yaw), info, view)
   const n = Math.hypot(tip.x - c.x, tip.y - c.y) || 1
   const dx = (tip.x - c.x) / n
   const dy = (tip.y - c.y) / n
-  const color = COLORS.robot1
   ctx.globalAlpha = draft ? 0.7 : 1
   ctx.setLineDash(draft ? [3, 3] : [])
 
   ctx.beginPath()
   ctx.arc(c.x, c.y, 11, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(76,154,255,0.14)'
+  ctx.globalAlpha = draft ? 0.12 : 0.16
+  ctx.fillStyle = color
   ctx.fill()
+  ctx.globalAlpha = draft ? 0.7 : 1
   ctx.strokeStyle = color
   ctx.lineWidth = 1.75
   ctx.stroke()
@@ -263,7 +276,7 @@ function drawNorth(ctx: CanvasRenderingContext2D, info: MapInfo, view: View, wid
   const dx = (b.x - a.x) / n
   const dy = (b.y - a.y) / n
   const cx = width - 24
-  const cy = 24
+  const cy = 64 // 오른쪽 위 경로 상태 배지 아래
   ctx.beginPath()
   ctx.moveTo(cx + dx * 10, cy + dy * 10)
   ctx.lineTo(cx - dy * 4, cy + dx * 4)

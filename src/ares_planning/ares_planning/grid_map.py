@@ -249,6 +249,17 @@ class GridMap:
     def is_free_xy(self, x, y):
         return self.is_free(*self.world_to_cell(x, y))
 
+    def raw_state_xy(self, x, y):
+        """원래 지도 기준 그 점의 상태: "outside" | "occupied" | "unknown" | "free".
+
+        부풀린 영역은 보지 않는다 (부풀린 영역 안의 점은 A* 가 가까운 빈칸으로 옮긴다).
+        """
+        row, col = self.world_to_cell(x, y)
+        if not self.in_bounds(row, col):
+            return "outside"
+        v = int(self.cells[row, col])
+        return "free" if v == FREE else "unknown" if v == UNKNOWN else "occupied"
+
     def segment_free(self, a, b, step_ratio=0.5):
         """두 세상 좌표 점 사이 직선이 막힌 칸을 지나지 않는지 (resolution*step_ratio 간격, numpy 로 한 번에)."""
         d = math.hypot(b[0] - a[0], b[1] - a[1])

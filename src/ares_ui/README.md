@@ -62,6 +62,7 @@ rosbridge가 ui_mock보다 먼저 `/map`을 구독하면 VOLATILE로 연결되�
 | `publish_rate` | 20.0 | odom 발행 주기 [Hz] |
 | `frame_id` | `map` | |
 | `map_republish_sec` | 5.0 | 0이면 재발행하지 않음 |
+| `follow_goal_pose` | true | false면 `/robot1/goal_pose`를 구독하지 않음 (launch 인자 `mock_follow_goal:=false`) |
 
 ## 임무 상태 값
 
@@ -104,6 +105,8 @@ rosbridge가 ui_mock보다 먼저 `/map`을 구독하면 VOLATILE로 연결되�
 - 시나리오 진행 중에 목표를 받으면 시나리오를 중단하고 목표로 갑니다 (상태 `IDLE`).
 - 정지 서비스를 부르면 그 자리에서 멈춥니다. 이후 출동하면 시나리오를 처음부터 시작합니다 (로봇은 시작점으로 돌아간 상태에서 출발).
 - `frame_id`가 `map`이 아니면 무시하고 경고 로그를 남깁니다.
+- `follow_goal_pose:=false`로 끌 수 있습니다. 경로 계획 + 가짜 Go2로 실제처럼 움직이는 데모는
+  `ros2 launch ares_planning web_nav_demo.launch.py`를 쓰세요 (ui_mock을 실행하지 않습니다. 레포 루트 README "웹 데모 실행").
 
 ## 테스트
 

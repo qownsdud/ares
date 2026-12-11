@@ -5,6 +5,8 @@
   지도를 놓칠 수 있어 map_republish_sec(기본 5초)마다 다시 발행한다.
 * /mission/start, /mission/stop 서비스 서버
 * /robot1/goal_pose 구독: 1호기를 목표까지 직선 이동 (UI 확인용, 경로 계획 없음)
+  follow_goal_pose:=false 면 구독하지 않는다. 실제 경로 계획 데모는
+  ares_planning/launch/web_nav_demo.launch.py (ui_mock 없이 planner + follower + fake_go2) 를 쓴다.
 * 고정 시나리오 (ares_ui/mock_scenario.py 상단 상수: 탐색 지점 3곳 등)
   - /robot1/odom, /robot2/odom: publish_rate(기본 20 Hz)
   - /robot1/plan, /robot2/plan, /robot1/trail, /victims, /mission/state: 2 Hz
@@ -61,6 +63,7 @@ class UiMockNode(Node):
         rate = float(self.declare_parameter('publish_rate', 20.0).value)
         self.frame_id = self.declare_parameter('frame_id', 'map').value
         republish = float(self.declare_parameter('map_republish_sec', 5.0).value)
+        follow_goal = bool(self.declare_parameter('follow_goal_pose', True).value)
 
         self.scenario = MockScenario(speed=speed)
         self.dt = 1.0 / rate
@@ -85,7 +88,10 @@ class UiMockNode(Node):
         self.state_pub = self.create_publisher(String, names['mission_state_topic'], 10)
         self.create_service(Trigger, names['start_service'], self._on_start)
         self.create_service(Trigger, names['stop_service'], self._on_stop)
-        self.create_subscription(PoseStamped, names['robot1_goal_topic'], self._on_goal, 10)
+        if follow_goal:
+            self.create_subscription(PoseStamped, names['robot1_goal_topic'], self._on_goal, 10)
+        else:
+            self.get_logger().info('follow_goal_pose=false: goal_pose 로 1호기를 움직이지 않음')
 
         self.map_msg = self._build_map_msg()
         self._publish_map()

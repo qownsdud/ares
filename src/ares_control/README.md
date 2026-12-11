@@ -15,9 +15,12 @@ Go2 **경로 추종(Pure Pursuit)**과 **보행 브리지용 속도 명령 처�
 | `ares_control/pure_pursuit.py` | 경로 + 현재 위치 → 속도 (vx, wz). 추종 핵심 로직 | ❌ |
 | `ares_control/command_filter.py` | cmd_vel 제한 · 부드럽게 · 끊기면 정지. go2_bridge 안에서 사용 | ❌ |
 | `ares_control/path_follower_node.py` | 위 로직을 ROS 2 노드로 감싼 것 | ✅ |
+| `ares_control/fake_go2.py` | 가짜 Go2 운동 모델 (명령 지연 tau 0.3 s unicycle, `sim_follow.py`와 같은 모델) | ❌ |
+| `ares_control/fake_go2_node.py` | 가짜 Go2 노드: cmd_vel → odom + TF (Isaac 없이 웹 데모용) | ✅ |
 | `config/path_follower.yaml` | 추종 파라미터 | |
 | `tools/sim_follow.py` | Isaac 없이 추종을 시뮬레이션하고 그림 저장 | ❌ |
 | `test/test_core.py` | 단위 테스트 | ❌ |
+| `test/test_fake_go2.py` | 가짜 Go2 단위 테스트 (지연, 정지 타임아웃, Pure Pursuit 로 도착) | ❌ |
 
 ## 실행
 
@@ -42,6 +45,31 @@ ros2 run ares_control path_follower --ros-args -r __ns:=/robot1 \
 | 발행 | `/robot1/cmd_vel` | geometry_msgs/Twist (20 Hz) |
 | 발행 | `/robot1/trail` | nav_msgs/Path (지나온 길, 1 Hz) |
 | 발행 | `/robot1/follow_status` | std_msgs/String: IDLE · FOLLOWING · ROTATING · ARRIVED · FAILED |
+
+- 새 경로를 받으면 바로 `FOLLOWING`(빈 경로면 `IDLE` + 정지 명령)을 한 번 냅니다.
+  `ares_planning`이 이 값을 보고 이전 경로의 늦게 온 `ARRIVED`를 걸러 `/robot1/plan_status`로 중계합니다.
+
+## 가짜 Go2 (`fake_go2`)
+
+Isaac이나 실제 로봇 없이 경로 추종을 돌려 보는 노드입니다. 실제 Go2 브리지로 바꿀 때는 이 노드만 빼면 됩니다.
+
+| 방향 | 토픽 | 내용 |
+|---|---|---|
+| 구독 | `/robot1/cmd_vel` | geometry_msgs/Twist (linear.x, linear.y, angular.z 사용) |
+| 발행 | `/robot1/odom` | nav_msgs/Odometry, `odom` → `base_link`, 50 Hz |
+| 발행 | `/tf` | `odom` → `base_link` (`map` → `odom`은 launch의 static TF) |
+
+| 파라미터 | 기본값 | 설명 |
+|---|---|---|
+| `start_x`, `start_y`, `start_yaw` | -4.8, 4.0, 0.0 | 시작 자세 (병원 지도 중앙 복도) |
+| `tau` | 0.3 | 명령 속도를 따라가는 시간 상수 [s] |
+| `cmd_timeout` | 0.5 | 이 시간 넘게 cmd_vel이 없으면 명령을 0으로 보고 멈춤 [s] |
+| `rate` | 50.0 | 적분·발행 주기 [Hz] |
+| `odom_frame`, `base_frame`, `publish_tf` | odom, base_link, true | |
+
+```bash
+ros2 run ares_control fake_go2 --ros-args -r __ns:=/robot1 -p start_x:=-4.8 -p start_y:=4.0
+```
 
 ## go2_bridge에서 command_filter 쓰는 법 (Isaac 스크립트 안)
 

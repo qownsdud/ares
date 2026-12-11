@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canvasToWorld, fitView, goalFromDrag, occupancyToRgba, quaternionFromYaw, worldBounds, worldToCanvas,
-  yawFromQuaternion, zoomAt, type MapInfo, type MapPalette, type View,
+  canvasToWorld, cellProblemAt, cellToWorld, fitView, goalFromDrag, occupancyToRgba, quaternionFromYaw,
+  toInt8, worldBounds, worldToCanvas, worldToCell, yawFromQuaternion, zoomAt,
+  type MapInfo, type MapPalette, type View,
 } from './mapGeometry'
 
 const ID: View = { scale: 1, offsetX: 0, offsetY: 0 }
@@ -190,5 +191,74 @@ describe('goalFromDrag (목표 지정: 캔버스 → map 역변환)', () => {
       expect(Math.hypot(q.z, q.w)).toBeCloseTo(1, 12)
       expect(yawFromQuaternion(q)).toBeCloseTo(yaw, 9)
     }
+  })
+})
+
+// 실제 병원 지도 (hospital_fire_disaster.yaml): 1540 x 880 셀, 0.05 m/칸
+const FIRE = map({ originX: -46.575, originY: -4.175, resolution: 0.05, width: 1540, height: 880 })
+
+describe('셀 ↔ map 좌표 (OccupancyGrid row 0 = 맨 아래)', () => {
+  it('셀 중심 공식: x = ox + (col+0.5)·res, y = oy + (row+0.5)·res', () => {
+    close(cellToWorld(0, 0, FIRE), -46.575 + 0.025, -4.175 + 0.025)
+    close(cellToWorld(10, 20, FIRE), -46.575 + 20.5 * 0.05, -4.175 + 10.5 * 0.05)
+  })
+
+  it('worldToCell 은 cellToWorld 의 역 (모든 모서리 셀)', () => {
+    for (const [r, c] of [[0, 0], [0, 1539], [879, 0], [879, 1539], [123, 456]]) {
+      const p = cellToWorld(r, c, FIRE)
+      expect(worldToCell(p.x, p.y, FIRE)).toEqual({ row: r, col: c })
+    }
+  })
+
+  it('지도 밖은 null', () => {
+    expect(worldToCell(-46.6, 0, FIRE)).toBeNull()
+    expect(worldToCell(0, -4.2, FIRE)).toBeNull()
+    expect(worldToCell(100, 3, FIRE)).toBeNull()
+  })
+
+  it('ares_planning grid_map 과 같은 셀 (이미지 row = H-1-row)', () => {
+    // grid_map.world_to_cell(-12.5, 12.4) == (548, 681) (이미지 순서, 실제 지도로 확인한 값)
+    expect(worldToCell(-12.5, 12.4, FIRE)).toEqual({ row: 879 - 548, col: 681 })
+    expect(worldToCell(-4.8, 4.0, FIRE)).toEqual({ row: 879 - 716, col: 835 })
+  })
+
+  it('캔버스 변환과 같은 셀을 가리킨다 (row 0 이 캔버스 맨 아래 줄)', () => {
+    const v: View = { scale: 2, offsetX: 5, offsetY: 7 }
+    const p = cellToWorld(0, 3, FIRE)
+    const c = worldToCanvas(p.x, p.y, FIRE, v)
+    expect(c.x).toBeCloseTo(5 + 3.5 * 2, 9)
+    expect(c.y).toBeCloseTo(7 + (880 - 0.5) * 2, 9)
+  })
+
+  it('origin yaw 가 있어도 왕복', () => {
+    const m = map({ originX: 1, originY: -2, originYaw: 0.7, resolution: 0.1, width: 50, height: 30 })
+    const p = cellToWorld(12, 34, m)
+    expect(worldToCell(p.x, p.y, m)).toEqual({ row: 12, col: 34 })
+  })
+})
+
+describe('cellProblemAt (목표 검사)', () => {
+  // 3 x 2 지도, res 1, origin (0,0). row 0 (아래): [0, 100, -1], row 1 (위): [50, 51, 0]
+  const m = map({ width: 3, height: 2 })
+  const data = Int8Array.from([0, 100, -1, 50, 51, 0])
+
+  it('빈칸 / 경계값 50 은 통과', () => {
+    expect(cellProblemAt(0.5, 0.5, m, data)).toBeNull()
+    expect(cellProblemAt(0.5, 1.5, m, data)).toBeNull()
+  })
+
+  it('벽 (> 50), 미지 (-1), 지도 밖', () => {
+    expect(cellProblemAt(1.5, 0.5, m, data)).toBe('occupied')
+    expect(cellProblemAt(1.5, 1.5, m, data)).toBe('occupied')
+    expect(cellProblemAt(2.5, 0.5, m, data)).toBe('unknown')
+    expect(cellProblemAt(3.5, 0.5, m, data)).toBe('outside')
+    expect(cellProblemAt(0.5, -0.1, m, data)).toBe('outside')
+  })
+
+  it('Uint8 로 와도 -1 을 미지로 본다', () => {
+    expect(cellProblemAt(2.5, 0.5, m, Uint8Array.from(data))).toBe('unknown')
+    expect(toInt8(255)).toBe(-1)
+    expect(toInt8(100)).toBe(100)
+    expect(toInt8(-1)).toBe(-1)
   })
 })

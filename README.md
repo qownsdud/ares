@@ -37,6 +37,91 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
+## 웹 데모 실행 (지도 클릭 → 경로 계획 → 가짜 로봇 이동)
+
+Isaac 없이 관제 웹에서 병원 지도를 클릭하면 A\* 경로가 계획되고, 가짜 Go2(`fake_go2`)가 그 경로를 따라가는 모습을 실시간으로 봅니다.
+토픽은 Nav2 규격에 맞췄으므로, 나중에 Nav2 또는 실제 Go2 브리지로 노드만 바꿔 끼우면 됩니다.
+
+```
+웹 UI ──/robot1/goal_pose──▶ path_planner ──/robot1/plan──▶ path_follower ──/robot1/cmd_vel (20 Hz)──▶ fake_go2
+  ▲  ◀──/robot1/plan_status──┘      ▲   ▲                         │  follow_status                 │
+  │                                 │   └─────────────────────────┘                                │
+  │   /map (map_server, TRANSIENT_LOCAL)        /robot1/odom (50 Hz) ◀─────────────────────────────┘
+  └── rosbridge (ws://localhost:9090) ── /map, /robot1/plan, /robot1/odom, /robot1/plan_status, /robot1/goal_pose
+TF: map → odom (static, 항등) → base_link (fake_go2)
+```
+
+| 토픽 | 타입 | 방향 |
+|---|---|---|
+| `/map` | nav_msgs/OccupancyGrid (TRANSIENT_LOCAL) | map_server → planner, UI |
+| `/robot1/goal_pose` | geometry_msgs/PoseStamped, `frame_id: map` | UI → planner |
+| `/robot1/plan` | nav_msgs/Path, `frame_id: map` | planner → follower, UI |
+| `/robot1/cmd_vel` | geometry_msgs/Twist, 20 Hz | follower → fake_go2 |
+| `/robot1/odom` | nav_msgs/Odometry, 50 Hz | fake_go2 → planner, follower, UI |
+| `/robot1/plan_status` | std_msgs/String (TRANSIENT_LOCAL): `PLANNING` · `NO_PATH` · `FOLLOWING` · `ARRIVED` · `FAILED` | planner → UI (follower 상태는 planner가 `follow_status`를 받아 중계) |
+
+### 준비 (처음 한 번)
+
+```bash
+sudo apt install ros-jazzy-nav2-map-server ros-jazzy-nav2-lifecycle-manager ros-jazzy-rosbridge-suite
+# Node.js 20 이상 (ui_web/README.md 참고)
+```
+
+지도 파일(yaml + png)은 레포에 넣지 않습니다. 기본 경로는 `~/ares_maps/hospital_fire_disaster.yaml`이고, 다른 곳에 있으면 `map:=`으로 지정합니다.
+
+### 실행
+
+```bash
+# 터미널 1 (레포 루트): 빌드 + 데모 실행
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch ares_planning web_nav_demo.launch.py
+#   map:=/경로/지도.yaml   start_x:=-4.8 start_y:=4.0 start_yaw:=0.0   port:=9090
+
+# 터미널 2: 웹 UI
+cd ui_web
+npm install        # 처음 한 번
+npm run dev        # http://localhost:5173  (다른 PC의 rosbridge: http://localhost:5173/?ws=ws://IP:9090)
+```
+
+웹에서는 지도 오른쪽 아래 **목표 지정**(또는 `G` 키)을 켜고 지도를 클릭합니다. 누른 채 끌면 목표 방향을 정합니다.
+벽·미지 칸을 클릭하면 발행하지 않고 경고를 띄웁니다. 상태는 지도 오른쪽 위 배지에 표시되고, `NO_PATH`는 빨간색입니다.
+이 데모에서는 `ui_mock`을 실행하지 않습니다 (`ui_demo.launch.py`는 예전처럼 따로 쓸 수 있고, `mock_follow_goal:=false`로 직선 이동을 끌 수 있습니다).
+
+### 웹 없이 확인 (터미널 3)
+
+```bash
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 topic echo /robot1/plan_status                      # 상태 보기 (따로 띄워 두기)
+
+# 목표 보내기
+ros2 topic pub --once /robot1/goal_pose geometry_msgs/msg/PoseStamped \
+  "{header: {frame_id: map}, pose: {position: {x: -14.0, y: 4.0}, orientation: {w: 1.0}}}"
+
+ros2 topic echo --once /robot1/odom --field pose.pose.position   # 도착 위치
+ros2 topic hz /robot1/odom                                          # 50 Hz
+ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 확인
+```
+
+### 확인 결과 (2026-12-11, Ubuntu 24.04 / Jazzy, 지도 `hospital_fire_disaster.yaml` 1540×880칸, 0.05 m/칸)
+
+시작 위치 (-4.8, 4.0)에서 위 `ros2 topic pub` 명령으로 목표를 차례로 보냈습니다.
+
+| 목표 | plan_status | 경로 | 도착 odom | 목표까지 |
+|---|---|---|---|---|
+| (-14.0, 4.0) | PLANNING → FOLLOWING → ARRIVED (14.6 s) | 점 94개 | (-13.82, 3.93) | 0.197 m |
+| (8.0, 3.0) | PLANNING → FOLLOWING → ARRIVED (~33 s) | 22.8 m, 점 230개, 계획 22 ms | (7.86, 2.87) | 0.195 m |
+| (-14.0, 4.0) (8.0, 3.0에서 출발) | PLANNING → FOLLOWING → ARRIVED (~34 s) | 22.7 m, 점 229개 | (-13.82, 3.97) | 0.188 m |
+| (-12.5, 12.4) 벽(미지 칸) | PLANNING → **NO_PATH** | 빈 경로 (추종 중지) | 제자리 | — |
+| (100.0, 3.0) 지도 밖 | PLANNING → **NO_PATH** | 빈 경로 | 제자리 | — |
+
+- planner 로그에 이유가 남습니다: `plan_status: NO_PATH (목표 (-12.50, 12.40) 가 미지 칸입니다)`
+- 이동 중에 NO_PATH가 되면 로봇이 멈춥니다 (속도 0.27 → 0.0 m/s 확인).
+- 주기: `/robot1/odom` 50.0 Hz, `/robot1/cmd_vel` 20.0 Hz. TF `map → base_link` 정상.
+- 웹 UI(headless Chrome으로 확인): 지도 방향이 맞음(로봇이 planner와 같은 복도 위), 커서 좌표 표시, 미지 칸 클릭은 경고만 뜨고 발행 안 됨, (-14, 4) 클릭 → 이동 중 → 도착 배지, NO_PATH 빨간 배지.
+- 테스트: `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
+
 ## Git Guidelines
 
 * `build/`, `install/`, `log/`는 커밋하지 않습니다.
