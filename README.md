@@ -262,6 +262,7 @@ TF: map → robot1/odom, map → robot2/odom (static, 항등: Isaac world = map)
 | `src/ares_planning/launch/multi_robot_demo.launch.py` | 공용 `/map`, `map → robotN/odom`, 로봇별 planner · follower (+ `use_fake_go2`), rosbridge 9090 |
 | `src/ares_planning/tools/bench_cmd_vel.py` | 정한 로봇에만 cmd_vel 을 보내며 모든 로봇의 odom Hz · 이동 · GPU · CPU 를 잰다 |
 | `src/ares_planning/tools/multi_goal_check.py` | 로봇마다 다른 goal_pose 를 보내고 ARRIVED 까지 지켜본다 |
+| `src/ares_planning/tools/gait_check.py` | 직진 · 회전 명령을 보내고 속도 추종 오차 · 넘어짐 · 몸 높이를 잰다 (아래 걸음 품질 비교) |
 
 브리지 옵션 (한 대 브리지와 같은 것은 생략: `--mode`, `--no-fire`, `--headless`, `--cmd-timeout`, `--reset-hold`, `--no-realtime`)
 
@@ -338,7 +339,38 @@ ros2 run tf2_tools view_frames                                                  
 | robot2 (-4.8, 4.0, π) | (-10.0, 4.0) | — | **ARRIVED 7.2 s, 0.293 m** |
 
 TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_link`, `map → robot2/odom → robot2/base_link` (odom → base_link 50.2 Hz).
-테스트: `isaacpjt/scripts/tests` 23 (새 `test_go2_multi_core.py` 15 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43 통과.
+테스트: `isaacpjt/scripts/tests` 35 (새 `test_go2_multi_core.py` 27 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43 통과.
+
+### 걸음 품질 비교 (모터 한계 · actuator · 에셋)
+
+브리지 옵션 (기본값 = 지금까지 동작):
+
+| 옵션 | 값 | 뜻 |
+|---|---|---|
+| `--effort-limits` | `original` (기본) / `train` | 모터 힘 상한. original: 모든 관절 35 N·m (원래 스크립트). train: env.yaml 과 같이 hip · thigh 23.7, calf 45.43 |
+| `--actuator` | `pd` (기본) / `dcmotor` | pd: PhysX 관절 드라이브 (kp 25, kd 0.5). dcmotor: Isaac Lab `DCMotor` 처럼 물리 스텝 (200 Hz) 마다 토크를 계산해 `set_joint_efforts` (드라이브 kp · kd 는 0, saturation 23.7 / 45.43, velocity limit 30.1 / 15.7 rad/s). 식은 `~/IsaacLab` (커밋 0926c5c04) 의 `actuator_kernels.py dc_motor_clip` · `actuator_pd.py IdealPDActuator.compute` 에서 옮겼다 (`go2_multi_core.py`) |
+| `--asset` | `urdf` (기본) / `isaaclab` | isaaclab: Isaac Sim 5.1 에셋 `Isaac/Robots/Unitree/Go2/go2.usd` (관절 이름 · 순서가 정책 순서와 같다. 이름으로 매핑) |
+
+- 참고: URDF 에셋 USD 에도 이미 학습 값 (23.7 / 45.43 N·m, 30.1 / 15.7 rad/s) 이 들어 있는데, 원래 스크립트가 `set_max_efforts(35)` 로 덮어쓴다 (calf 는 학습보다 약하다).
+- `/robotN/reset_pose` (std_msgs/Empty) 를 보내면 그 로봇만 시작 위치로 되돌린다 (시험용).
+- 측정: `src/ares_planning/tools/gait_check.py` (정지 3 s → 직진 0.5 m/s 20 s → 시작 위치로 되돌림 → 회전 0.5 rad/s 10 s).
+  한 대, headless 불 끔. 지도와 씬 모두 장애물이 없는 직선 구간 A (16.1, 8.2) -x 방향, B (5.77, 7.32) +y 방향. 둘 다 폭 ±1.2 m.
+
+| 조합 (구간) | 직진 vx 평균 (오차, RMS) | 20 s 전진 · 옆 · 방향 변화 | 처음 1~9 s 속도 | 회전 실제 wz (명령 0.5) | 넘어짐 | 몸 높이 |
+|---|---|---|---|---|---|---|
+| urdf · pd · original (A) **현재 기본** | 0.25 (-0.25, 0.33) | 4.8 m · -2.1 m · -91° (12 s 에 벽) | 0.47 | 0.50 | 0 | 0.28 |
+| urdf · pd · train (A) | 0.25 (-0.25, 0.33) | 위와 같음 | 0.47 | 0.38 | 0 | 0.28 |
+| **urdf · dcmotor (A)** | **0.49 (-0.01, 0.05)** | **9.6 m · +1.2 m · +30°** | 0.48 | 0.38 | 0 | 0.28 |
+| isaaclab · pd · original (A) | 0.41 (-0.10, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.46, 5.0 s 에 넘어짐 | 2 | 0.37 |
+| isaaclab · pd · train (A) | 0.41 (-0.09, 0.22) | 18~21 s 에 넘어짐 | 0.49 | 0.54, 5.8 s 에 넘어짐 | 2 | 0.37 |
+| isaaclab · dcmotor (A) | 0.37 (-0.13, 0.20) | 4.7 m · +4.0 m · +137° | 0.37 | 0.29, 5.6 s 에 넘어짐 | 1 | 0.29 |
+| urdf · pd · original (B) | 0.20 (-0.30, 0.38) | 3.9 m · -1.2 m · -30° (9 s 에 벽) | — | 0.46 | 0 | 0.31 |
+| **urdf · dcmotor (B)** | **0.49 (-0.01, 0.05)** | **9.7 m · -0.6 m · +18°** | — | 0.29 | 0 | 0.27 |
+
+- 직진 20 s 평균은 휘어서 벽에 닿은 뒤의 정지까지 포함한다. "처음 1~9 s 속도" 는 벽에 닿기 전 (trace 위치로 계산).
+- original 과 train 은 직진에서 결과가 소수점 셋째 자리까지 같다 (걸을 때는 토크가 23.7 N·m 에 닿지 않는다). 차이는 회전에서만.
+- Isaac 에셋은 세 조합 모두 넓은 곳에서 제자리 회전 중에 넘어졌다. 몸 높이도 0.37 m 로 다르다 (원인 미확인).
+- 시뮬레이션은 결정적이라 (같은 시작 → 같은 결과) 반복 대신 구간 B 에서 상위 두 조합을 다시 쟀다.
 
 ### 알려진 문제 (두 대)
 

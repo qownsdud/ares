@@ -10,6 +10,7 @@ run_go2_ros_bridge.py (한 대, 수정하지 않음) 를 바탕으로 만든 새
 
 ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge)
   구독 /robotN/cmd_vel (geometry_msgs/Twist)  로봇별 ±1.0 clamp, 0.5 s 없으면 0
+       /robotN/reset_pose (std_msgs/Empty)    그 로봇만 시작 위치 · 기본 자세로 되돌린다 (시험용)
   발행 /robotN/odom (nav_msgs/Odometry, 정책 스텝 50 Hz)  frame robotN/odom → robotN/base_link
        /tf  robotN/odom → robotN/base_link  (map → robotN/odom 은 launch 의 static TF, 항등)
        pose = Isaac world 좌표 그대로 (world = map = robotN/odom), twist = 몸체 좌표계 속도
@@ -29,6 +30,7 @@ ROS 2 (Isaac 내부 Jazzy rclpy, 노드 하나 /go2_multi_bridge)
   scan_i   로봇 i 높이 스캔 (187 레이),  scan  N 대 합
   policy   (N, 235) 한 번 추론
   apply    N 대 관절 목표 쓰기
+  act      (--actuator dcmotor) 물리 스텝마다 N 대 토크 계산 · 쓰기
   pub      odom · TF 발행 + trace 기록
   spin     rclpy spin_once x --spin-per-frame (cmd_vel 수신)
   loop     루프 한 바퀴 (실시간 맞추기 sleep 제외)
@@ -47,7 +49,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from go2_bridge_core import CMD_LIMIT, CMD_TIMEOUT_S, CmdVelHolder, TraceWriter  # noqa: E402
 from go2_multi_core import (  # noqa: E402
     DEFAULT_BASE_FRAME, DEFAULT_ODOM_FRAME, DEFAULT_SPAWNS, PerfLog, default_perf_path, default_trace_dir,
-    format_perf, frame_name, is_own_body, min_spawn_gap, parse_spawns, robot_ns, robot_prim)
+    format_perf, frame_name, is_own_body, min_spawn_gap, parse_spawns, robot_ns, robot_prim,
+    ORIGINAL_EFFORT, TRAIN_DAMPING, TRAIN_EFFORT_LIMIT, TRAIN_SATURATION_EFFORT, TRAIN_STIFFNESS, TRAIN_VELOCITY_LIMIT,
+    dc_motor_effort, per_joint)
 
 
 def parse_args():
@@ -74,6 +78,14 @@ def parse_args():
     ap.add_argument("--spin-per-frame", type=int, default=0,
                     help="프레임당 rclpy spin_once 횟수 (0 = 자동 max(2, N): cmd_vel 20 Hz x N 대를 50 Hz 프레임에서 다 받는 최소)."
                          " 한 대 브리지는 5 를 쓴다. spin_once 한 번에 약 0.3 ms")
+    ap.add_argument("--effort-limits", choices=("original", "train"), default="original",
+                    help="original: 모든 관절 35 N·m (원래 스크립트 값, 기본). train: 학습 설정 hip·thigh 23.7, calf 45.43")
+    ap.add_argument("--actuator", choices=("pd", "dcmotor"), default="pd",
+                    help="pd: PhysX 관절 드라이브 (kp 25, kd 0.5, 기본). dcmotor: Isaac Lab DCMotor 처럼 물리 스텝마다 토크를"
+                         " 직접 계산해 넣는다 (드라이브 kp·kd 0, saturation · velocity limit 은 env.yaml 값)")
+    ap.add_argument("--asset", choices=("urdf", "isaaclab"), default="urdf",
+                    help="urdf: isaacpjt/assets/go2/go2_from_urdf.usd (기본). isaaclab: Isaac Sim 5.1 에셋 "
+                         "Isaac/Robots/Unitree/Go2/go2.usd (Isaac Lab UNITREE_GO2_CFG 가 쓰는 것과 같은 로봇)")
     ap.add_argument("--torch-threads", type=int, default=2,
                     help="torch CPU 스레드 수 (기본 2, 0 = torch 기본값 = 코어 수). 입력이 (N, 235) 로 작아서 스레드가 많으면"
                          " Kit · Flow 와 CPU 를 다퉈 오히려 느려진다 (불 + 창: 24 스레드 10.9 ms → 2 스레드 0.3 ms)")
@@ -124,6 +136,7 @@ simulation_app.update()
 import rclpy  # noqa: E402
 from geometry_msgs.msg import TransformStamped, Twist  # noqa: E402
 from nav_msgs.msg import Odometry  # noqa: E402
+from std_msgs.msg import Empty  # noqa: E402
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from tf2_ros import TransformBroadcaster  # noqa: E402
 
@@ -251,6 +264,7 @@ class Go2Unit:
         self.last_action = np.zeros(12, dtype=np.float32)
         self.goal_idx = 0
         self.falls = 0
+        self.reset_requested = False
         self.robot = None
         self.trace = None
         self.pos = self.spawn_pos.copy()
@@ -263,12 +277,27 @@ class Go2Unit:
         self.pol_to_sim = np.array([POLICY_JOINT_ORDER.index(n) for n in dof_names], dtype=np.int64)
         self.default_pos_pol = np.array([DEFAULT_POS_BY_NAME[n] for n in POLICY_JOINT_ORDER], dtype=np.float32)
         self.default_pos_sim = self.default_pos_pol[self.pol_to_sim]
+        # 관절별 한계 (시뮬레이션 관절 순서)
+        self.train_effort_sim = np.array(per_joint(TRAIN_EFFORT_LIMIT, dof_names), dtype=np.float32)
+        self.sat_sim = np.array(per_joint(TRAIN_SATURATION_EFFORT, dof_names), dtype=np.float64)
+        self.vlim_sim = np.array(per_joint(TRAIN_VELOCITY_LIMIT, dof_names), dtype=np.float64)
+        if ARGS.actuator == "dcmotor" or ARGS.effort_limits == "train":
+            self.max_effort_sim = self.train_effort_sim
+        else:
+            self.max_effort_sim = np.full(12, ORIGINAL_EFFORT, dtype=np.float32)
+        self.target_sim = self.default_pos_sim.copy()
         return dof_names
 
     def reset(self):
         ctrl = self.robot.get_articulation_controller()
-        ctrl.set_gains(kps=np.full(12, 25.0, dtype=np.float32), kds=np.full(12, 0.5, dtype=np.float32))
-        ctrl.set_max_efforts(np.full(12, 35.0, dtype=np.float32))
+        if ARGS.actuator == "dcmotor":
+            # Isaac Lab 명시적 actuator: kp·kd 는 토크 계산에만 쓰고 PhysX 드라이브에는 0 을 넣는다
+            # (actuator_base_cfg.py stiffness/damping 설명). PhysX 힘 상한은 USD 값 (= 학습 한계) 그대로.
+            ctrl.set_gains(kps=np.zeros(12, dtype=np.float32), kds=np.zeros(12, dtype=np.float32))
+        else:
+            ctrl.set_gains(kps=np.full(12, TRAIN_STIFFNESS, dtype=np.float32),
+                           kds=np.full(12, TRAIN_DAMPING, dtype=np.float32))
+        ctrl.set_max_efforts(self.max_effort_sim)
         self.robot.set_world_pose(position=self.spawn_pos, orientation=self.spawn_quat)
         self.robot.set_linear_velocity(np.zeros(3, dtype=np.float32))
         self.robot.set_angular_velocity(np.zeros(3, dtype=np.float32))
@@ -277,6 +306,15 @@ class Go2Unit:
         self.goal_idx = 0
         self.last_action = np.zeros(12, dtype=np.float32)
         self.base_command = self.initial_cmd.copy()
+        self.target_sim = self.default_pos_sim.copy()
+
+    def apply_dc_motor(self):
+        """물리 스텝마다: 목표 관절 각도 → Isaac Lab DCMotor 토크 → set_joint_efforts."""
+        q = self.robot.get_joint_positions()
+        qd = self.robot.get_joint_velocities()
+        tau = dc_motor_effort(self.target_sim, q, qd, TRAIN_STIFFNESS, TRAIN_DAMPING,
+                              self.sat_sim, self.vlim_sim, self.train_effort_sim)
+        self.robot.set_joint_efforts(tau.astype(np.float32))
 
 
 class MultiRosIO:
@@ -293,10 +331,17 @@ class MultiRosIO:
             self.odom_pubs[u.idx] = self.node.create_publisher(Odometry, f"/{u.ns}/odom", 10)
             if mode == "ros":
                 self.node.create_subscription(Twist, f"/{u.ns}/cmd_vel", self._make_cb(u.holder), 10)
+            self.node.create_subscription(Empty, f"/{u.ns}/reset_pose", self._make_reset_cb(u), 10)
             print(f"[ROS] {u.prim}: sub /{u.ns}/cmd_vel  pub /{u.ns}/odom  TF {u.odom_frame} → {u.base_frame}",
                   flush=True)
         print(f"[ROS] node /go2_multi_bridge mode={mode} ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')} "
               f"rclpy={rclpy.__file__}", flush=True)
+
+    @staticmethod
+    def _make_reset_cb(unit):
+        def cb(_msg):
+            unit.reset_requested = True      # 물리 콜백에서 처리 (다음 정책 스텝)
+        return cb
 
     @staticmethod
     def _make_cb(holder):
@@ -420,8 +465,19 @@ def main():
     decimation = 4
     world = World(stage_units_in_meters=1.0, physics_dt=physics_dt, rendering_dt=rendering_dt)
 
+    if ARGS.asset == "isaaclab":
+        from isaacsim.storage.native import get_assets_root_path
+        root = get_assets_root_path()
+        if not root:
+            raise SystemExit("Isaac Sim 에셋 서버 (get_assets_root_path) 를 찾지 못했습니다")
+        go2_usd = f"{root}/Isaac/Robots/Unitree/Go2/go2.usd"
+    else:
+        go2_usd = GO2_URDF_USD
+    print(f"[Multi] 걸음 설정: asset={ARGS.asset} ({go2_usd}) actuator={ARGS.actuator} "
+          f"effort_limits={'train (DCMotor 는 항상 학습 한계)' if ARGS.actuator == 'dcmotor' else ARGS.effort_limits}",
+          flush=True)
     for u in units:
-        add_reference_to_stage(GO2_URDF_USD, u.prim)
+        add_reference_to_stage(go2_usd, u.prim)
     for prim in stage.Traverse():
         if prim.IsA(UsdPhysics.RevoluteJoint) and any(is_own_body(str(prim.GetPath()), u.prim) for u in units):
             drv = UsdPhysics.DriveAPI.Get(prim, "angular")
@@ -434,7 +490,9 @@ def main():
         u.robot = robot
     world.reset()
     for u in units:
-        print(f"[Multi] {u.prim} DOF: {u.bind(u.robot)}", flush=True)
+        names = u.bind(u.robot)
+        print(f"[Multi] {u.prim} DOF: {names}", flush=True)
+        print(f"[Multi] {u.prim} 힘 상한(PhysX): {[round(float(v), 2) for v in u.max_effort_sim]}", flush=True)
 
     policy = torch.jit.load(str(POLICY_PATH), map_location="cpu")
     policy.eval()
@@ -468,7 +526,7 @@ def main():
     print(f"[Multi] 지나간 길 기록: {trace_dir}/robotN.csv", flush=True)
 
     perf_keys = ["loop", "step", "physx", "other", "cb", "state", "scan"] + \
-                [f"scan_{u.idx}" for u in units] + ["policy", "apply", "pub", "spin"]
+                [f"scan_{u.idx}" for u in units] + ["policy", "apply", "act", "pub", "spin"]
     perf = PerfLog(ARGS.perf_csv or default_perf_path(), period=ARGS.perf_period, keys=perf_keys)
     print(f"[Multi] 성능 로그: {perf.path} ({ARGS.perf_period:.0f} s 마다)", flush=True)
 
@@ -505,6 +563,12 @@ def main():
             t = pc()
             live = []
             for u in units:
+                if u.reset_requested:
+                    u.reset_requested = False
+                    print(f"[Multi] {u.ns} reset_pose 요청: 시작 위치로 (넘어짐으로 세지 않음)", flush=True)
+                    u.holder.hold_zero(now, ARGS.reset_hold)
+                    u.reset()
+                    continue
                 pos, quat = u.robot.get_world_pose()
                 R_wb = quat_to_rot_matrix(quat)
                 R_bw = R_wb.T
@@ -560,8 +624,9 @@ def main():
                 for k, (u, *_rest) in enumerate(live):
                     a = np.clip(actions[k], -10.0, 10.0)
                     u.last_action = a
-                    target_sim = (u.default_pos_pol + ACTION_SCALE * a)[u.pol_to_sim]
-                    u.robot.apply_action(ArticulationAction(joint_positions=target_sim))
+                    u.target_sim = (u.default_pos_pol + ACTION_SCALE * a)[u.pol_to_sim]
+                    if ARGS.actuator == "pd":
+                        u.robot.apply_action(ArticulationAction(joint_positions=u.target_sim))
                 perf.add("apply", (pc() - t) * 1000.0)
 
                 # 5. ROS 출력 + 지나간 길
@@ -572,6 +637,12 @@ def main():
                                   float(u.base_command[0]), float(u.base_command[2]))
                     u.pos, u.yaw = pos, yaw
                 perf.add("pub", (pc() - t) * 1000.0)
+
+        if ARGS.actuator == "dcmotor":
+            t = pc()
+            for u in units:
+                u.apply_dc_motor()
+            perf.add("act", (pc() - t) * 1000.0)
 
         sim["physics_step"] += 1
         dt_cb = pc() - t_cb0

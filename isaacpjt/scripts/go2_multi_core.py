@@ -149,3 +149,61 @@ def format_perf(row, keys):
             continue
         parts.append(f"{k}={m:.2f}({row[f'{k}_max_ms']:.1f})")
     return " ".join(parts)
+
+
+# ---------------------------------------------------------------------------------------------
+# 걸음 품질 비교용: 모터 한계 · DC 모터 토크 (rough_2026/env.yaml scene.robot.actuators.base_legs)
+# ---------------------------------------------------------------------------------------------
+# 학습 설정 (Isaac Lab UNITREE_GO2_CFG 와 같다): DCMotor, stiffness 25, damping 0.5
+TRAIN_EFFORT_LIMIT = {"hip": 23.7, "thigh": 23.7, "calf": 45.43}       # actuator_effort_limit [N·m]
+TRAIN_SATURATION_EFFORT = {"hip": 23.7, "thigh": 23.7, "calf": 45.43}  # saturation_effort (stall torque) [N·m]
+TRAIN_VELOCITY_LIMIT = {"hip": 30.1, "thigh": 30.1, "calf": 15.7}      # actuator_velocity_limit [rad/s]
+TRAIN_STIFFNESS = 25.0
+TRAIN_DAMPING = 0.5
+ORIGINAL_EFFORT = 35.0        # run_go2_hospital_disaster.py · 한 대 브리지가 쓰는 값 (모든 관절)
+
+
+def joint_kind(name):
+    """'FL_calf_joint' → 'calf'."""
+    for k in ("hip", "thigh", "calf"):
+        if f"_{k}_" in name or name.endswith(f"_{k}"):
+            return k
+    raise ValueError(f"Go2 관절 이름이 아닙니다: {name!r}")
+
+
+def per_joint(table, names):
+    """관절 이름 순서대로 표의 값 리스트."""
+    return [float(table[joint_kind(n)]) for n in names]
+
+
+def dc_motor_clip(effort, joint_vel, saturation_effort, velocity_limit, effort_limit):
+    """Isaac Lab DCMotor 의 토크-속도 곡선 자르기 (numpy / 스칼라 모두).
+
+    출처: isaac-sim/IsaacLab source/isaaclab/isaaclab/actuators/actuator_kernels.py dc_motor_clip
+          (~/IsaacLab 커밋 0926c5c04, 2026-12-10) 와 actuator_pd.py DCMotor.__init__ 의 _vel_at_effort_lim.
+        vel_at_effort_lim = velocity_limit * (1 + effort_limit / saturation_effort)
+        vel        = clip(joint_vel, -vel_at_effort_lim, vel_at_effort_lim)
+        max_effort = min(saturation_effort * ( 1 - vel / velocity_limit),  effort_limit)
+        min_effort = max(saturation_effort * (-1 - vel / velocity_limit), -effort_limit)
+        applied    = clip(effort, min_effort, max_effort)
+    """
+    import numpy as np
+    sat = np.asarray(saturation_effort, dtype=np.float64)
+    vlim = np.asarray(velocity_limit, dtype=np.float64)
+    elim = np.asarray(effort_limit, dtype=np.float64)
+    vel_at = vlim * (1.0 + elim / sat)
+    vel = np.clip(np.asarray(joint_vel, dtype=np.float64), -vel_at, vel_at)
+    max_e = np.minimum(sat * (1.0 - vel / vlim), elim)
+    min_e = np.maximum(sat * (-1.0 - vel / vlim), -elim)
+    return np.minimum(np.maximum(np.asarray(effort, dtype=np.float64), min_e), max_e)
+
+
+def dc_motor_effort(q_target, q, qd, stiffness, damping, saturation_effort, velocity_limit, effort_limit):
+    """Isaac Lab IdealPDActuator.compute (목표 속도 0, 피드포워드 0) + DCMotor 자르기.
+
+    출처: IsaacLab actuator_pd.py IdealPDActuator.compute
+        computed = stiffness * (q_des - q) + damping * (qd_des - qd) + tau_ff
+    """
+    import numpy as np
+    computed = stiffness * (np.asarray(q_target) - np.asarray(q)) + damping * (0.0 - np.asarray(qd))
+    return dc_motor_clip(computed, qd, saturation_effort, velocity_limit, effort_limit)
