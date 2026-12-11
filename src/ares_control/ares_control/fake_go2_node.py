@@ -3,6 +3,7 @@
 구독: cmd_vel (geometry_msgs/Twist)
 발행: odom (nav_msgs/Odometry, frame odom → base_link, 기본 50 Hz)
       /tf  odom → base_link
+서비스: reset (std_srvs/Trigger) — 시작 위치(start_x/y/yaw)로 순간 이동, 속도 0 (테스트 초기화용)
 모델은 ares_control/fake_go2.py (tools/sim_follow.py 와 같은 1차 지연, tau 0.3 s).
 cmd_vel 이 cmd_timeout(0.5 s) 넘게 오지 않으면 정지한다.
 
@@ -16,6 +17,7 @@ from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
 from ares_control.fake_go2 import FakeGo2, FakeGo2Params
@@ -43,6 +45,7 @@ class FakeGo2Node(Node):
 
         self.odom_pub = self.create_publisher(Odometry, "odom", 10)
         self.create_subscription(Twist, "cmd_vel", self.on_cmd, 10)
+        self.create_service(Trigger, "reset", self.on_reset)
         self.last_t = self.now_s()
         self.was_active = False
         self.create_timer(1.0 / g("rate").value, self.on_timer)
@@ -52,6 +55,15 @@ class FakeGo2Node(Node):
 
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
+
+    def on_reset(self, _req, res):
+        g = self.get_parameter
+        self.robot = FakeGo2(g("start_x").value, g("start_y").value, g("start_yaw").value, self.robot.p)
+        self.was_active = False
+        self.publish(self.robot.x, self.robot.y, self.robot.yaw)
+        self.get_logger().info(f"reset: 시작 위치 ({self.robot.x:.2f}, {self.robot.y:.2f}) 로 이동")
+        res.success, res.message = True, "시작 위치로 이동"
+        return res
 
     def on_cmd(self, msg: Twist):
         self.robot.set_cmd(self.now_s(), msg.linear.x, msg.linear.y, msg.angular.z)

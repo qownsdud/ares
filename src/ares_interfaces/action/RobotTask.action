@@ -1,0 +1,18 @@
+# ②⑤⑥⑧⑩⑪ 로봇 작업: 로봇 관제 → 로봇 제어. 탐색 · 접근 · 지원 · 복귀 · 정지 명령과 거리/결과
+uint8 EXPLORE=0     # 탐색 지점으로 이동
+uint8 APPROACH=1    # 요구조자 쪽으로 접근
+uint8 SUPPORT=2     # 2호기 물자 지원 위치로 이동
+uint8 RETURN=3      # 기지 복귀
+uint8 STOP=4        # 그 자리 정지 (target 무시)
+string robot                            # robot1 / robot2
+uint8 task
+geometry_msgs/PoseStamped target        # map 좌표
+string label                            # 로그 표시용 (예: "탐색 2/5 병실 B")
+---
+bool success
+string message
+float32 distance_traveled               # 이번 작업에서 실제 이동한 거리 [m] (odom)
+float32 elapsed_s
+---
+float32 distance_remaining
+geometry_msgs/Pose current_pose

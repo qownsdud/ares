@@ -9,6 +9,9 @@
         PLANNING / NO_PATH / FOLLOWING / ARRIVED / FAILED (plan_status.py 참고)
         FOLLOWING · ARRIVED · FAILED 는 follow_status 를 받아 다시 낸다
       경로가 없으면 (NO_PATH) 빈 plan 을 보내 이전 경로 추종도 멈춘다
+재계획: 지도가 바뀌면 (map_topic 을 costmap 으로 주면 LiDAR 장애물이 실시간으로 들어온다)
+      남은 경로가 새 장애물에 막혔는지 보고, 막혔으면 같은 목표로 다시 계획한다 (replan_min_period 간격).
+      다시 계획할 경로가 없으면 NO_PATH, 진행 중인 navigate 액션은 바로 실패.
 액션: navigate (nav2_msgs/action/NavigateToPose)     ← 관제(mission_fsm)
       - 계획 실패 → 바로 abort
       - follow_status ARRIVED → succeed, FAILED → abort
@@ -67,6 +70,9 @@ class PathPlannerNode(Node):
         self.declare_parameter("map_yaml", "")              # 주면 /map 대신 파일에서 읽음 (테스트용)
         self.declare_parameter("map_topic", "/map")         # 지도는 로봇들이 같이 쓰므로 절대 이름
         self.declare_parameter("result_timeout", 300.0)     # 액션: 이 시간 안에 ARRIVED/FAILED 없으면 abort [s]
+        self.declare_parameter("replan_on_map_update", True)  # 지도(costmap) 갱신 때 막힌 경로 다시 계획
+        self.declare_parameter("replan_min_period", 1.0)      # 재계획 최소 간격 [s]
+        self.declare_parameter("replan_skip_ahead", 0.3)      # 로봇 바로 앞 이 거리 [m] 는 막힘 검사에서 뺀다
 
         self.lock = threading.Lock()
         self.grid = None
@@ -77,6 +83,11 @@ class PathPlannerNode(Node):
         self.last_status = None
         self.active_goal = None          # 진행 중인 액션 goal (새 목표가 오면 바뀜)
         self.relay = ps.FollowRelay()    # follow_status → plan_status
+        self.current_goal = None         # 따라가는 중인 경로의 목표 (재계획용, 도착·실패·중지 때 None)
+        self.plan_blocked0 = set()       # 계획할 때 이미 막혀 있던 경로 점 (목표 근처 등) — 재계획 판단에서 뺀다
+        self.last_replan = 0.0
+        self.replan_fail_seq = 0         # 재계획 실패 횟수 (진행 중인 액션이 보고 실패 처리)
+        self.map_updates = 0
 
         cb = ReentrantCallbackGroup()
         self.plan_pub = self.create_publisher(Path, "plan", 10)
@@ -140,10 +151,41 @@ class PathPlannerNode(Node):
         coarse = astar.CoarseGrid(grid, self.get_parameter("downsample").value)
         with self.lock:
             self.grid, self.coarse = grid, coarse
-        self.get_logger().info(
-            f"지도 준비 ({source}): {grid.width}×{grid.height}칸, {grid.resolution} m/칸, "
-            f"origin {tuple(round(v, 3) for v in grid.origin)}, "
-            f"부풀리기 {grid.inflation_radius} m ({(time.perf_counter() - t) * 1000:.0f} ms)")
+        self.map_updates += 1
+        if self.map_updates == 1:        # costmap 은 1초에 몇 번씩 오므로 처음만 알린다
+            self.get_logger().info(
+                f"지도 준비 ({source}): {grid.width}×{grid.height}칸, {grid.resolution} m/칸, "
+                f"origin {tuple(round(v, 3) for v in grid.origin)}, "
+                f"부풀리기 {grid.inflation_radius} m ({(time.perf_counter() - t) * 1000:.0f} ms)")
+        if self.get_parameter("replan_on_map_update").value:
+            self.replan_if_blocked()
+
+    def replan_if_blocked(self):
+        """남은 경로가 새로 막혔으면 같은 목표로 다시 계획한다."""
+        with self.lock:
+            pts, goal, grid, blocked0 = self.plan_pts, self.current_goal, self.grid, self.plan_blocked0
+        if not pts or goal is None or grid is None or self.pose is None:
+            return
+        now = time.monotonic()
+        if now - self.last_replan < self.get_parameter("replan_min_period").value:
+            return
+        x, y = self.pose[0], self.pose[1]
+        i0 = min(range(len(pts)), key=lambda i: (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2)
+        skip = self.get_parameter("replan_skip_ahead").value
+        step = self.get_parameter("resample_step").value
+        start = i0 + max(1, int(round(skip / step)))
+        hit = next((i for i in range(start, len(pts))
+                    if i not in blocked0 and not grid.is_free_xy(*pts[i])), None)
+        if hit is None:
+            return
+        self.last_replan = now
+        self.get_logger().info(f"경로가 새 장애물에 막힘 ({pts[hit][0]:.2f}, {pts[hit][1]:.2f}) → 다시 계획")
+        new_pts, why = self.plan_and_publish(goal)
+        if new_pts is None:
+            with self.lock:
+                self.replan_fail_seq += 1
+                self.current_goal = None
+            self.get_logger().warn(f"다시 계획 실패: {why}")
 
     # ------------------------------------------------------------------ 입력
     def on_odom(self, msg: Odometry):
@@ -155,6 +197,8 @@ class PathPlannerNode(Node):
             self.status_seq += 1
             self.last_status = msg.data
             relayed = self.relay.on_follow_status(msg.data)
+            if relayed in TERMINAL:
+                self.current_goal = None     # 도착·실패한 경로는 더 다시 계획하지 않는다
         if relayed:
             self.set_plan_status(relayed)
 
@@ -222,6 +266,8 @@ class PathPlannerNode(Node):
         ms = (time.perf_counter() - t) * 1000
         with self.lock:
             self.relay.arm()             # 이 경로의 follow_status 부터 plan_status 로 중계
+            self.current_goal = goal_msg
+            self.plan_blocked0 = {i for i, p in enumerate(pts) if not grid.is_free_xy(*p)}
         self.publish_plan(pts, goal_yaw)
         length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
         self.get_logger().info(f"경로 발행: ({gx:.2f}, {gy:.2f}) 까지 {length:.1f} m, "
@@ -250,6 +296,8 @@ class PathPlannerNode(Node):
 
     def stop_following(self):
         """빈 경로를 보내면 path_follower 가 추종을 멈춘다."""
+        with self.lock:
+            self.current_goal = None
         self.publish_plan([])
 
     # ------------------------------------------------------------------ 액션
@@ -274,6 +322,7 @@ class PathPlannerNode(Node):
             return finish(False, f"frame_id '{goal.header.frame_id}' 는 지원하지 않습니다")
         with self.lock:
             seq0 = self.status_seq       # 이 경로를 보낸 뒤에 온 follow_status 만 본다
+            fail0 = self.replan_fail_seq
         pts, why = self.plan_and_publish(goal)
         if pts is None:
             return finish(False, why, "NO_VALID_PATH")
@@ -291,6 +340,10 @@ class PathPlannerNode(Node):
                 return result
             with self.lock:
                 status = self.last_status if self.status_seq > seq0 else None
+                replan_failed = self.replan_fail_seq != fail0
+                pts = self.plan_pts or pts   # 다시 계획했으면 새 경로로 남은 거리 계산
+            if replan_failed:
+                return finish(False, "새 장애물로 막혀 다시 계획할 경로가 없습니다", "NO_VALID_PATH")
             if status == "ARRIVED":
                 return finish(True, "도착")
             if status == "FAILED":

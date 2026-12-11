@@ -3,7 +3,7 @@ from ares_ui import mission_states as ms
 
 def test_all_states_have_labels():
     assert set(ms.ALL_STATES) == set(ms.STATE_LABELS)
-    assert len(ms.ALL_STATES) == 9
+    assert len(ms.ALL_STATES) == 10
 
 
 def test_phases():
@@ -15,6 +15,7 @@ def test_phases():
     assert ms.phase_of(ms.RETURNING) == 4
     assert ms.phase_of(ms.DONE) == 4
     assert ms.phase_of(ms.IDLE) is None
+    assert ms.phase_of(ms.INITIALIZING) is None
     assert ms.phase_of(ms.ERROR) is None
     assert set(ms.STATE_PHASES.values()) == set(ms.PHASE_LABELS)
 

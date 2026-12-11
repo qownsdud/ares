@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { planStatusView } from '../config/planStatus'
+import { ROBOT_NAMES, robotStatusText } from '../config/robots'
 import { GOAL_MIN_DRAG_PX, GOAL_WARNING_MS, TOPICS } from '../config/rosNames'
 import {
   canvasToWorld, CELL_PROBLEM_TEXT, cellProblemAt, DEFAULT_MAP_INFO, fitView, goalFromDrag, zoomAt,
@@ -137,7 +137,6 @@ export function MapCanvas({ store, onGoal }: Props) {
     return () => window.clearTimeout(id)
   }, [warning])
 
-  const status = planStatusView(store.planStatus)
   const cursorProblem = cursor && store.map ? cellProblemAt(cursor.x, cursor.y, store.map.info, store.map.data) : null
 
   const local = (e: React.PointerEvent) => {
@@ -204,12 +203,21 @@ export function MapCanvas({ store, onGoal }: Props) {
         {!store.map && <div className="map-empty">지도 수신 대기 중 · 1 m 격자</div>}
         {warningOn && <div className="map-warning" role="alert">{warning.text}</div>}
 
-        <div className={`map-status tone-${status.tone}`} role="status"
-          title={`${TOPICS.robot1PlanStatus.name}: ${store.planStatus ?? '(아직 없음)'}`}>
-          <i className="state-dot" />
-          <span className="map-status-label">1호기</span>
-          <b>{status.label}</b>
-          {store.planStatus && <span className="code">{store.planStatus}</span>}
+        <div className="map-status-stack">
+          {([1, 2] as const).map((id) => {
+            const plan = id === 1 ? store.planStatus : store.planStatus2
+            const topic = id === 1 ? TOPICS.robot1PlanStatus.name : TOPICS.robot2PlanStatus.name
+            const st = robotStatusText(id, store.robotTask[id], store.robots[id].online, plan)
+            return (
+              <div key={id} className={`map-status tone-${st.tone}`} role="status"
+                title={`${topic}: ${plan ?? '(아직 없음)'}`}>
+                <i className={`state-dot r${id}`} />
+                <span className="map-status-label">{ROBOT_NAMES[id]}</span>
+                <b>{st.text}</b>
+                {plan && <span className="code">{plan}</span>}
+              </div>
+            )
+          })}
         </div>
 
         {goalMode ? (
@@ -218,8 +226,9 @@ export function MapCanvas({ store, onGoal }: Props) {
           </div>
         ) : (
           <div className="map-legend">
-            <span><i className="sw sw-r1" />1호기</span>
-            <span><i className="sw sw-r2" />2호기</span>
+            <span><i className="sw sw-r1" />정찰로봇</span>
+            <span><i className="sw sw-r2" />보급로봇</span>
+            <span><i className="sw sw-cand" />후보(판단 대기)</span>
             <span><i className="sw sw-victim" />요구조자</span>
             <span><i className="sw sw-goal" />목표</span>
             <span><i className="sw sw-trail" />지나온 길</span>
@@ -237,7 +246,7 @@ export function MapCanvas({ store, onGoal }: Props) {
 
         <div className="map-controls" role="group" aria-label="지도 보기">
           <button className={`goal ${goalMode ? 'on' : ''}`} aria-pressed={goalMode}
-            title={`1호기 목표 지정 (${TOPICS.robot1Goal.name}) · 단축키 G`}
+            title={`정찰로봇 목표 지정 (${TOPICS.robot1Goal.name}) · 단축키 G`}
             onClick={() => (goalMode ? cancelGoal() : setGoalMode(true))}>
             {goalMode ? '지정 취소' : '목표 지정'}
           </button>

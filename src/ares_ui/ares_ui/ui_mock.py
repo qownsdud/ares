@@ -3,7 +3,7 @@
 * /map (TRANSIENT_LOCAL) 병원 지도 발행 (ares_ui/hospital_map.py).
   rosbridge 가 ui_mock 보다 먼저 /map 을 VOLATILE 로 구독하면 한 번 발행한
   지도를 놓칠 수 있어 map_republish_sec(기본 5초)마다 다시 발행한다.
-* /mission/start, /mission/stop 서비스 서버
+* /start_mission, /mission/stop 서비스 서버
 * /robot1/goal_pose 구독: 1호기를 목표까지 직선 이동 (UI 확인용, 경로 계획 없음)
   follow_goal_pose:=false 면 구독하지 않는다. 실제 경로 계획 데모는
   ares_planning/launch/web_nav_demo.launch.py (ui_mock 없이 planner + follower + fake_go2) 를 쓴다.
@@ -35,7 +35,7 @@ TOPIC_DEFAULTS = {
     'robot1_trail_topic': '/robot1/trail',
     'victims_topic': '/victims',
     'mission_state_topic': '/mission/state',
-    'start_service': '/mission/start',
+    'start_service': '/start_mission',
     'stop_service': '/mission/stop',
     'robot1_goal_topic': '/robot1/goal_pose',
 }

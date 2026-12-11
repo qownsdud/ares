@@ -6,8 +6,8 @@ import { VictimTracker } from './ros/victimTracker'
 import { formatStamp } from './ros/time'
 
 describe('missionStates (mission_states.py 와 동일)', () => {
-  it('9개 상태와 이름', () => {
-    expect(MISSION_STATES).toEqual(['IDLE', 'DISPATCH_R1', 'SEARCHING', 'VICTIM_FOUND',
+  it('10개 상태와 이름', () => {
+    expect(MISSION_STATES).toEqual(['IDLE', 'INITIALIZING', 'DISPATCH_R1', 'SEARCHING', 'VICTIM_FOUND',
       'DISPATCH_R2', 'DELIVERING', 'RETURNING', 'DONE', 'ERROR'])
     expect(Object.keys(STATE_LABELS).sort()).toEqual([...MISSION_STATES].sort())
   })
