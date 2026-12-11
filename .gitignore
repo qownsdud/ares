@@ -17,6 +17,7 @@ venv/
 *.db3
 *.mcap
 *.csv
+isaacpjt/data/nova_carter_mapping/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt
