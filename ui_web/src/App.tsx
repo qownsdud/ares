@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { MapCanvas } from './components/MapCanvas'
-import { EventLog, MissionPanel, RobotsPanel, TopBar, VictimsPanel } from './components/Panels'
+import { CandidateAlert, CandidatesPanel, EventLog, MissionPanel, RobotsPanel, TopBar, VictimsPanel } from './components/Panels'
 import { resolveWsUrl, WS_STORAGE_KEY } from './config/wsUrl'
 import { RosClient } from './ros/rosClient'
 import { AresStore, useStore } from './ros/store'
@@ -26,12 +26,15 @@ export default function App() {
   return (
     <div className="app">
       <TopBar store={store} onConnect={reconnect} />
+      <CandidateAlert store={store} onDecide={(id, d) => client.confirmVictim(id, d)} />
       <main className="main">
         <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)} />
         <aside className="side">
           <MissionPanel store={store} onCall={(k) => client.callTrigger(k)} />
-          <RobotsPanel store={store} />
-          <VictimsPanel store={store} />
+          <RobotsPanel store={store} onCall={(k) => client.callTrigger(k)} />
+          <CandidatesPanel store={store} onDecide={(id, d) => client.confirmVictim(id, d)} />
+          {/* 예전 /victims (PoseArray) 입력이 들어올 때만 */}
+          {store.victims.length > 0 && <VictimsPanel store={store} />}
         </aside>
         <EventLog store={store} />
       </main>

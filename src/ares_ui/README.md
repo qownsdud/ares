@@ -6,7 +6,7 @@
 | 구성 | 역할 |
 |---|---|
 | `ares_ui/mission_states.py` | 임무 상태 상수. mission_fsm도 같은 파일을 사용합니다 (`ui_web/src/config/missionStates.ts`와 같은 값). |
-| `ui_mock` (실행 파일) | 가짜 데이터 노드: 병원 지도와 고정 시나리오, `/mission/start`·`/mission/stop` 서비스 서버 |
+| `ui_mock` (실행 파일) | 가짜 데이터 노드: 병원 지도와 고정 시나리오, `/start_mission`·`/mission/stop` 서비스 서버 |
 | `launch/ui_demo.launch.py` | `rosbridge_websocket`(9090)과 `ui_mock`을 함께 실행 |
 
 ## 실행
@@ -32,7 +32,7 @@ cd ui_web && npm install && npm run dev
 UI 없이 터미널에서 시나리오를 시작·정지할 수도 있습니다.
 
 ```bash
-ros2 service call /mission/start std_srvs/srv/Trigger
+ros2 service call /start_mission std_srvs/srv/Trigger
 ros2 service call /mission/stop  std_srvs/srv/Trigger
 ```
 
@@ -46,7 +46,7 @@ ros2 service call /mission/stop  std_srvs/srv/Trigger
 | `/robot1/trail` | nav_msgs/Path | ui_mock | 1호기가 지나온 길, 2 Hz |
 | `/victims` | geometry_msgs/PoseArray | ui_mock | 발견된 요구조자 전체 목록 (map 좌표), 2 Hz |
 | `/mission/state` | std_msgs/String | ui_mock (나중에 mission_fsm) | 상태가 바뀌면 즉시, 그 외 2 Hz |
-| `/mission/start` | std_srvs/Trigger | ui_mock 서버 | 출동 |
+| `/start_mission` | std_srvs/Trigger | ui_mock 서버 | 출동 |
 | `/mission/stop` | std_srvs/Trigger | ui_mock 서버 | 정지 |
 | `/robot1/goal_pose` | geometry_msgs/PoseStamped | 웹 UI → ui_mock 구독 | 지도에서 지정한 1호기 목표 (`frame_id: map`) |
 

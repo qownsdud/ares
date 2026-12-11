@@ -1,0 +1,8 @@
+# ④ 관제사 판단: 관제 UI → 로봇 관제
+uint8 SUPPORT=0     # 지원: 2호기를 후보 위치로 보낸다 (2호기가 바쁘면 대기열)
+uint8 CANCEL=1      # 취소: 지원하지 않는다 (오탐 등) → 기록만
+uint32 id
+uint8 decision
+---
+bool success
+string message

@@ -1,0 +1,48 @@
+# 테스트 지도(ares_planning/maps/test_hospital.yaml, 30 x 15 m) 용 데모 설정.
+# 실제 병원 지도는 config/mission.yaml 을 쓴다.
+mission_fsm:
+  ros__parameters:
+    time_limit_s: 240.0                   # 시험용 4분. 지나면 새 일은 받지 않고 두 로봇 모두 기지 복귀 → 도착하면 종료·저장
+    return_timeout_s: 120.0           # 제한 시간 뒤 기지 복귀 최대 대기 [s]. 넘으면 그 자리 정지 + 결과 저장
+    # 방 5개 가운데 (임무마다 순서를 섞는다). 방 영역은 아래 fake_victim_detector.rooms 와 같은 순서
+    explore_waypoints: [-10.0,  4.5, 0.0,     # 병실 A
+                          0.0,  4.5, 0.0,     # 병실 B
+                         10.0,  4.5, 0.0,     # 대기실
+                         -6.0, -4.5, 0.0,     # 병실 C (잔해 (-9, -4) 피함)
+                          7.5, -4.5, 0.0]     # 병실 D
+    explore_names: ['병실 A', '병실 B', '대기실', '병실 C', '병실 D']   # 위 좌표 순서 (로그 표시용)
+    explore_random: true                  # 임무마다 방 순서 랜덤
+    random_seed: -1                       # -1: 매번 다르게, 숫자: 같은 순서 재현
+    robot1_home: [-13.0, 0.7, 0.0]        # launch 의 r1_x, r1_y 와 같게
+    robot2_home: [-13.0, -0.7, 0.0]        # launch 의 r2_x, r2_y 와 같게
+    approach_distance: 0.8
+    max_retries: 1
+    log_dir: ~/ares_logs
+    reset_services: ['/robot1/reset', '/robot2/reset']   # 가짜 로봇 시작 위치 복귀 (출동·초기화 때 호출)
+    drop_service: ''                      # 물자 내려놓기 서비스가 생기면 이름을 넣는다
+    delivery_wait_s: 2.0
+    # ③④⑨⑩ 후보 → 관제 지원·취소 → 보고 → 탐색 재개
+    confirm_timeout_s: 15.0               # 판단이 없으면 이 시간 뒤 자동 처리 (0: 끝까지 기다림)
+    confirm_timeout_action: SUPPORT       # SUPPORT(자동 지원: 보급로봇 출동) / CANCEL(자동 취소)
+    pause_search_on_candidate: true       # 후보가 나오면 정찰로봇 탐색 정지 → 보고에 관제 UI 가 답하면 재개
+    report_timeout_s: 5.0                 # 관제 UI 가 /report_victim 에 답하지 않으면 이 시간 뒤 재개
+
+# 데모용 가짜 조난자 탐지: 정찰로봇이 같은 방에 들어가거나 3 m 안에 오면 발견
+fake_victim_detector:
+  ros__parameters:
+    # 방 영역 [x0, y0, x1, y1] (test_hospital 지도, 벽 안쪽)
+    rooms: [-14.8,  1.5,  -5.1,  7.2,     # 병실 A  (출발점에서 약 3~10 m → 생략)
+             -4.9,  1.5,   4.9,  7.2,     # 병실 B  (약 10~19 m → 위치에 따라 갈림)
+              5.1,  1.5,  14.8,  7.2,     # 대기실  (약 20~28 m → 지원)
+            -14.8, -7.2,  -0.1, -1.5,     # 병실 C  (약 3~14 m → 생략)
+              0.1, -7.2,  14.8, -1.5]     # 병실 D  (약 15~28 m → 지원)
+    random_victims: 2                     # 임무마다 서로 다른 방 2곳에 랜덤 배치 (0 이면 아래 고정 위치)
+    random_decoys: 1                      # 사람이 아닌 오탐 후보 (신뢰도 낮음) → '취소' 시험용
+    random_seed: -1
+    wall_margin: 1.0
+    victims: [11.0, 5.5,                  # random_victims: 0 일 때 쓰는 고정 위치
+              -6.0, -5.8]
+    # 비전 탐지: 정찰로봇이 요구조자가 있는 방 안에 들어가야 보인다 (복도 · 옆방에서는 못 봄). 벽 · 잔해 너머도 못 봄
+    view_range: 8.0                       # 카메라로 알아볼 수 있는 거리 [m]
+    enter_depth: 0.7                      # 방 안으로 이만큼 [m] 들어가야 본다 (문턱에서는 못 봄)
+    camera_fov_deg: 360.0                 # 카메라 시야각. 360 = 방 안을 둘러본다고 가정, 120 이면 앞쪽만

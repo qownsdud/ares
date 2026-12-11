@@ -20,6 +20,11 @@ export class VictimTracker {
     this.matchDist = matchDist
   }
 
+  /** 목록을 비운다 (임무 초기화). 번호는 1부터 다시 붙는다. */
+  clear(): void {
+    this.victims.length = 0
+  }
+
   /** 새로 발견된 요구조자 목록을 돌려준다. */
   update(positions: Point[], foundAt: string): Victim[] {
     const added: Victim[] = []

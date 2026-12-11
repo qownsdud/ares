@@ -1,5 +1,5 @@
 import type { AresStore, RobotId, RobotState } from '../ros/store'
-import type { Victim } from '../ros/victimTracker'
+import { ROBOT_NAMES, robotStatusText, type StatusTone } from '../config/robots'
 import { COLORS, ROBOT_COLORS } from '../theme'
 import {
   cellProblemAt, DEFAULT_MAP_INFO, worldBounds, worldToCanvas, type GoalPose, type MapInfo, type Point, type View,
@@ -45,7 +45,15 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     if (r.plan.length >= 2) drawPlan(ctx, r.plan.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
   }
   const pulse = (input.timeMs % 2000) / 2000
-  for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v, pulse)
+  for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v.id, pulse, COLORS.victim)
+  // ③ 후보: 판단 대기는 주황 깜빡임, 지원 빨강, 취소 · 판단 전 종료는 회색 (깜빡임 없음)
+  for (const c of store.candidates) {
+    const st = c.status
+    const off = st.endsWith('CANCELLED') || st === 'EXPIRED'
+    const color = st === 'PENDING' ? COLORS.warn : off ? COLORS.text3 : COLORS.victim
+    const live = !off
+    drawVictim(ctx, w2c(c.x, c.y), st === 'PENDING' ? `?${c.id}` : c.id, live ? pulse : null, color)
+  }
   if (store.goal) {
     drawGoal(ctx, store.goal, info, view, false, store.planStatus === 'NO_PATH' ? COLORS.err : COLORS.robot1)
   }
@@ -57,7 +65,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
   }
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]
-    if (r.hasPose) drawRobot(ctx, id, r, info, view)
+    if (!r.hasPose) continue
+    const st = robotStatusText(id, store.robotTask[id], r.online, id === 1 ? store.planStatus : store.planStatus2)
+    drawRobot(ctx, id, r, info, view, st)
   }
 
   drawScaleBar(ctx, info, view, height)
@@ -168,7 +178,14 @@ function drawGoal(ctx: CanvasRenderingContext2D, g: GoalPose, info: MapInfo, vie
   ctx.globalAlpha = 1
 }
 
-function drawRobot(ctx: CanvasRenderingContext2D, id: RobotId, r: RobotState, info: MapInfo, view: View) {
+const TONE_COLORS: Record<StatusTone, string> = {
+  active: COLORS.text, ok: COLORS.ok, warn: COLORS.warn, err: COLORS.err, neutral: COLORS.text2,
+}
+
+function drawRobot(
+  ctx: CanvasRenderingContext2D, id: RobotId, r: RobotState, info: MapInfo, view: View,
+  st: { text: string; tone: StatusTone },
+) {
   const c = worldToCanvas(r.x, r.y, info, view)
   // 방향: map 좌표에서 1 m 앞 점을 변환해 구한다 (y 반전·origin yaw 자동 반영)
   const tip = worldToCanvas(r.x + Math.cos(r.yaw), r.y + Math.sin(r.yaw), info, view)
@@ -207,32 +224,55 @@ function drawRobot(ctx: CanvasRenderingContext2D, id: RobotId, r: RobotState, in
   ctx.lineWidth = 1.5
   ctx.stroke()
 
-  // 이름표: 1호기는 위, 2호기는 아래 (붙어 있어도 안 겹치게)
-  const text = `${id}호기`
-  ctx.font = `600 11px ${FONT}`
-  ctx.textAlign = 'center'
+  // 이름표 "정찰로봇 · 탐색 중": 정찰로봇은 위, 보급로봇은 아래 (붙어 있어도 안 겹치게)
+  const name = ROBOT_NAMES[id]
+  const sep = '  ·  '
   ctx.textBaseline = 'middle'
-  const ty = id === 1 ? c.y - 24 : c.y + 24
-  const tw = ctx.measureText(text).width + 12
+  ctx.textAlign = 'left'
+  ctx.font = `700 11px ${FONT}`
+  const nw = ctx.measureText(name).width
+  ctx.font = `600 11px ${FONT}`
+  const sw = ctx.measureText(sep).width
+  const stw = ctx.measureText(st.text).width
+  const tw = nw + sw + stw + 14
+  const ty = id === 1 ? c.y - 25 : c.y + 25
+  const x0 = c.x - tw / 2
   ctx.beginPath()
-  ctx.roundRect(c.x - tw / 2, ty - 9, tw, 18, 5)
-  ctx.fillStyle = 'rgba(13,17,23,0.82)'
+  ctx.roundRect(x0, ty - 10, tw, 20, 6)
+  ctx.fillStyle = 'rgba(13,17,23,0.88)'
   ctx.fill()
+  if (st.tone === 'warn' || st.tone === 'err') {
+    ctx.strokeStyle = TONE_COLORS[st.tone]
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+  let x = x0 + 7
+  ctx.font = `700 11px ${FONT}`
   ctx.fillStyle = color
-  ctx.fillText(text, c.x, ty + 0.5)
+  ctx.fillText(name, x, ty + 0.5)
+  x += nw
+  ctx.font = `600 11px ${FONT}`
+  ctx.fillStyle = COLORS.text3
+  ctx.fillText(sep, x, ty + 0.5)
+  x += sw
+  ctx.fillStyle = TONE_COLORS[st.tone]
+  ctx.fillText(st.text, x, ty + 0.5)
 }
 
-function drawVictim(ctx: CanvasRenderingContext2D, c: Point, v: Victim, pulse: number) {
-  ctx.beginPath()
-  ctx.arc(c.x, c.y, 9 + 14 * pulse, 0, Math.PI * 2)
-  ctx.strokeStyle = COLORS.victim
-  ctx.globalAlpha = 0.6 * (1 - pulse)
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  ctx.globalAlpha = 1
+/** pulse 가 null 이면 퍼지는 원 없이 그린다 (취소된 후보) */
+function drawVictim(ctx: CanvasRenderingContext2D, c: Point, label: number | string, pulse: number | null, color: string) {
+  if (pulse != null) {
+    ctx.beginPath()
+    ctx.arc(c.x, c.y, 9 + 14 * pulse, 0, Math.PI * 2)
+    ctx.strokeStyle = color
+    ctx.globalAlpha = 0.6 * (1 - pulse)
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.globalAlpha = 1
+  }
   ctx.beginPath()
   ctx.arc(c.x, c.y, 9, 0, Math.PI * 2)
-  ctx.fillStyle = COLORS.victim
+  ctx.fillStyle = color
   ctx.fill()
   ctx.strokeStyle = COLORS.bg
   ctx.lineWidth = 1.5
@@ -241,7 +281,7 @@ function drawVictim(ctx: CanvasRenderingContext2D, c: Point, v: Victim, pulse: n
   ctx.font = `700 11px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(String(v.id), c.x, c.y + 0.5)
+  ctx.fillText(String(label), c.x, c.y + 0.5)
 }
 
 function drawScaleBar(ctx: CanvasRenderingContext2D, info: MapInfo, view: View, height: number) {
