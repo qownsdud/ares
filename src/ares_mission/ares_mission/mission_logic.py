@@ -83,6 +83,7 @@ class MissionConfig:
     confirm_timeout_action: str = SUPPORT   # 자동 처리: SUPPORT(자동 지원) 또는 CANCEL(자동 취소)
     pause_search_on_candidate: bool = True  # 후보가 나오면 정찰로봇 탐색을 멈추고 보고 후 재개 (⑩)
     return_timeout_s: float = 120.0      # 제한 시간 뒤 기지 복귀를 기다리는 최대 시간. 넘으면 그 자리 정지 + 저장
+    robot2_enabled: bool = True          # False: 보급로봇 없이 (정찰로봇 1대 시험). 지원 판단은 기록만, 출동 없음
 
 
 @dataclass
@@ -93,7 +94,7 @@ class Victim:
     path_distance: float
     decision: str
     found_at: float
-    result: str = 'PENDING'   # PENDING · DELIVERED · FAILED · CANCELLED(관제 취소) · EXPIRED(판단 전 임무 종료)
+    result: str = 'PENDING'   # PENDING · DELIVERED · FAILED · CANCELLED(관제 취소) · EXPIRED(판단 전 임무 종료) · NO_ROBOT2(보급로봇 없이 시험)
     confirm: str = None       # 관제 판단: SUPPORT · CANCELLED · AUTO_SUPPORT · AUTO_CANCELLED · EXPIRED (None: 판단 없이 지원)
     confidence: float = None
     decided_at: float = None
@@ -472,6 +473,11 @@ class MissionCore:
                                       result='CANCELLED', confirm=label, confidence=c.confidence,
                                       decided_at=now)
             support, reason = False, f'{who} → 지원 취소'
+        elif not self.cfg.robot2_enabled:
+            run.victims[cid] = Victim(cid, c.x, c.y, c.path_distance, SUPPORT, c.found_at,
+                                      result='NO_ROBOT2', confirm=label, confidence=c.confidence,
+                                      decided_at=now)
+            support, reason = False, f'{who} 지원 요청 → 보급로봇 없음 (기록만)'
         else:
             self._support(cid, c.x, c.y, c.path_distance, c.found_at, now, label, c.confidence)
             ahead = len(run.queue) - 1

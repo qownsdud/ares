@@ -117,7 +117,7 @@ class MissionFsmNode(Node):
         # 출동 조건: 지도, 로봇별 이동 서버(navigate)와 위치(odom), 초기화 서비스
         d('require_map', True)
         d('map_topic', '/map')
-        d('require_robot2', True)        # false: 보급로봇 없이도 출동 (탐색만)
+        d('require_robot2', True)        # false: 보급로봇 없이 출동 (탐색 · 판단만, 지원은 기록만)
         d('robot1_odom', '/robot1/odom')
         d('robot2_odom', '/robot2/odom')
         d('odom_timeout_s', 2.0)         # 이 시간 안에 odom 이 와야 '위치 수신'
@@ -134,6 +134,7 @@ class MissionFsmNode(Node):
             confirm_timeout_action=str(p('confirm_timeout_action')).upper(),
             pause_search_on_candidate=bool(p('pause_search_on_candidate')),
             return_timeout_s=float(p('return_timeout_s')),
+            robot2_enabled=bool(p('require_robot2')),
         ))
         if self.core.cfg.confirm_timeout_action not in ml.DECISIONS:
             raise ValueError('confirm_timeout_action 은 SUPPORT 또는 CANCEL')
@@ -148,6 +149,8 @@ class MissionFsmNode(Node):
         self.rng = random.Random(None if seed < 0 else seed)
         self.merge_radius = float(p('victim_merge_radius'))
         self.reset_names = [s for s in p('reset_services') if s]
+        if not bool(p('require_robot2')):      # 보급로봇 없이 시험: 보급로봇 초기화 서비스는 부르지 않는다
+            self.reset_names = [n for n in self.reset_names if not n.startswith('/robot2/')]
         self.reset_timeout_s = float(p('reset_timeout_s'))
         self.server_wait_s = float(p('server_wait_s'))
         self.delivery_wait_s = float(p('delivery_wait_s'))

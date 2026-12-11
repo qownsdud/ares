@@ -453,6 +453,19 @@ def test_support_near_and_cancel_records():
     assert vs[2]['confidence'] == 0.4
 
 
+def test_without_robot2_support_is_recorded_only():
+    """정찰로봇 1대 시험 (require_robot2: false): 지원을 골라도 보급로봇 출동 없이 기록만, 탐색은 이어 간다."""
+    core = make(robot2_enabled=False)
+    core.start(0.0, 'm1')
+    core.on_candidate(1, 3, 0, 0.8, 3.0, 1.0)
+    ok, msg, cmds = core.confirm(1, SUPPORT, 2.0)
+    assert ok and navs(cmds, ROBOT2) == [] and '보급로봇 없음' in msg
+    assert reports(cmds)[0]['support'] is False
+    assert navs(core.report_acked(1, 3.0), ROBOT1) == [WPS[0]]
+    v = core.record()['victims'][0]
+    assert (v['confirm'], v['result']) == ('SUPPORT', 'NO_ROBOT2')
+
+
 def test_support_while_robot2_busy_goes_to_queue():
     core = make()
     core.start(0.0, 'm1')

@@ -1,7 +1,7 @@
 # ARES 임무 설정 (mission_fsm). 좌표는 map 좌표 [m], 각도는 rad.
 mission_fsm:
   ros__parameters:
-    use_sim_time: true
+    use_sim_time: false     # Isaac 브리지는 /clock 을 내지 않는다 (실제 시계). launch 의 use_sim_time 이 덮어쓴다
 
     # 11. 시간 제한 (팀 합의: 3분)
     time_limit_s: 180.0     # 지나면 새 일은 받지 않고 두 로봇 모두 기지 복귀 → 도착하면 종료·저장
@@ -25,7 +25,7 @@ mission_fsm:
 
     # 1. 출동 조건: 하나라도 안 되면 /start_mission 이 바로 거절한다 (웹 '출동 조건' 에 표시)
     require_map: true               # /map 수신
-    require_robot2: true            # 보급로봇 이동 서버 · 위치. Isaac 에 Go2 가 1대뿐이면 false
+    require_robot2: true            # 보급로봇 사용. mission_real.launch.py 는 robots:=1/2 로 덮어쓴다 (1 이면 지원은 기록만)
     robot1_odom: /robot1/odom
     robot2_odom: /robot2/odom
     odom_timeout_s: 2.0             # 이 시간 안에 odom 이 와야 '위치 수신'
