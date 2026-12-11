@@ -238,6 +238,114 @@ GUI (불 켬), ROS_DOMAIN_ID 101: Go2 가 (-15.69, 3.85) 에서 끼어 약 3 분
   원본 스크립트도 같은 씬 USD 를 쓴다. Go2 에셋 쪽 문제로 보고 손대지 않았다.
 - 정책 학습 설정의 모터 토크 상한은 23.7 / 23.7 / 45.43 인데 원본 스크립트는 35 를 쓴다 (원본 그대로 둠).
 
+## 두 대 실행 (Isaac Go2 x 2, ROS_DOMAIN_ID 102)
+
+Isaac 한 씬에 Go2 두 대 (`/World/Go2_1`, `/World/Go2_2`) 를 띄우고, 로봇마다 `/robotN/cmd_vel` → RL 정책 → `/robotN/odom` · TF 를 낸다.
+한 대 브리지 (`run_go2_ros_bridge.py`) 는 그대로 두고 새 파일로 만들었다.
+**ROS_DOMAIN_ID 는 102** 를 쓴다 (같은 네트워크의 다른 로봇 PC 가 101 에서 `/robot1` 을 쓴다). 모든 터미널에서 `export ROS_DOMAIN_ID=102`.
+
+```text
+                         ┌─ /robot1/path_planner ─plan─▶ /robot1/path_follower ─cmd_vel─┐
+goal_pose (웹 / CLI) ────┤                                                              ├─▶ Isaac 두 대 브리지
+                         └─ /robot2/path_planner ─plan─▶ /robot2/path_follower ─cmd_vel─┘   (정책 1 개, (2, 235) 묶음 추론)
+/map (공용) ◀ map_server                                  /robotN/odom · TF robotN/odom → robotN/base_link ◀──┘
+TF: map → robot1/odom, map → robot2/odom (static, 항등: Isaac world = map)
+```
+
+### 파일
+
+| 파일 | 역할 |
+|---|---|
+| `isaacpjt/scripts/run_go2_multi_bridge.py` | N 대 브리지 (기본 2). 로봇별 높이 스캔 · 넘어짐 reset · 명령, 정책은 한 번 로드해 묶어서 추론, 성능 로그 |
+| `isaacpjt/scripts/run_multi_bridge.sh` | 위 스크립트를 `run_bridge.sh` 환경으로 실행 (기본 `ROS_DOMAIN_ID=102`) |
+| `isaacpjt/scripts/go2_multi_core.py` | Isaac 없이 테스트하는 부분 (spawn 파싱, 자기 몸 판정, frame 이름, 성능 로그) |
+| `src/ares_planning/launch/multi_robot_demo.launch.py` | 공용 `/map`, `map → robotN/odom`, 로봇별 planner · follower (+ `use_fake_go2`), rosbridge 9090 |
+| `src/ares_planning/tools/bench_cmd_vel.py` | 정한 로봇에만 cmd_vel 을 보내며 모든 로봇의 odom Hz · 이동 · GPU · CPU 를 잰다 |
+| `src/ares_planning/tools/multi_goal_check.py` | 로봇마다 다른 goal_pose 를 보내고 ARRIVED 까지 지켜본다 |
+
+브리지 옵션 (한 대 브리지와 같은 것은 생략: `--mode`, `--no-fire`, `--headless`, `--cmd-timeout`, `--reset-hold`, `--no-realtime`)
+
+| 옵션 | 기본값 | 뜻 |
+|---|---|---|
+| `--robots N` | `2` | 로봇 대수 |
+| `--spawns "x,y,yaw;x,y,yaw"` | `-4.8,4.0,0.0;-2.0,4.0,0.0` | 시작 위치 (spawn 주변 1.55 m 잔해는 모든 spawn 기준으로 치운다) |
+| `--odom-frame` / `--base-frame` | `{ns}/odom` / `{ns}/base_link` | TF frame 템플릿. 접두사 없이: `--odom-frame odom --base-frame base_link` |
+| `--trace 디렉터리` | `~/ares_logs/multi_trace_<시각>/` | 로봇별 `robotN.csv` |
+| `--perf-period` / `--perf-csv` | `10` s / `~/ares_logs/multi_perf_<시각>.csv` | 성능 로그 (아래 표의 구간별 ms) |
+| `--torch-threads` | `2` | 정책 추론 CPU 스레드. torch 기본값 (= 코어 수 24) 은 불 + 창에서 Kit 과 CPU 를 다퉈 크게 느려진다 |
+| `--spin-per-frame` | `max(2, N)` | 프레임당 rclpy `spin_once` 횟수 (한 번 약 0.3 ms) |
+
+- 높이 스캔 레이는 **자기 몸만** 뚫고 지나가고 다른 로봇은 장애물로 본다 (`/World/Go2_1` 자신과 그 아래만 비교. `"/World/Go2"` 접두사 비교는 두 로봇을 다 무시하므로 쓰지 않는다).
+- 넘어짐은 로봇별로 감지해 **그 로봇만** 자기 spawn 으로 되돌린다.
+- `--spawns` 값이 `-` 로 시작해도 된다 (`--spawns -3.0,10.0,0.0;...`).
+
+### 실행
+
+```bash
+# 터미널 1: 지도 + 로봇별 경로 계획 · 추종 + rosbridge (fake_go2 없이)
+cd ~/ares-multi && source /opt/ros/jazzy/setup.bash && source install/setup.bash && export ROS_DOMAIN_ID=102
+ros2 launch ares_planning multi_robot_demo.launch.py use_fake_go2:=false stuck_timeout:=60
+#   Isaac 없이 확인: use_fake_go2:=true (기본) 로 fake_go2 두 대
+
+# 터미널 2: Isaac Go2 두 대 (창 + 불. 가볍게: --no-fire --headless)
+cd ~/ares-multi && isaacpjt/scripts/run_multi_bridge.sh
+
+# 터미널 3: 확인
+source /opt/ros/jazzy/setup.bash && source ~/ares-multi/install/setup.bash && export ROS_DOMAIN_ID=102
+python3 src/ares_planning/tools/multi_goal_check.py --goal robot1=-14.0,10.0 --goal robot2=-10.0,4.0   # 다른 목표 → 둘 다 ARRIVED
+python3 src/ares_planning/tools/bench_cmd_vel.py --robots robot1,robot2 --cmd robot1=0.3 --duration 15  # robot1 만 움직이는지
+ros2 run tf2_tools view_frames                                                                         # TF 나무
+```
+
+`stuck_timeout:=60` 인 이유: `path_follower` 는 **목표까지 직선 거리**가 10 s 동안 줄지 않으면 FAILED 를 낸다.
+처음에 목표에서 멀어지는 우회 경로 (예: (-2, 4) → (-4.8, 10) 은 직선 6.6 m, 경로 26.5 m) 는 정상인데도 FAILED 가 된다 (노드는 고치지 않음).
+
+### 확인 결과 (2026-12-11, RTX 5080 Laptop 16 GB, Core Ultra 9 275HX 24 코어, 62 GB)
+
+성능: cmd_vel 0.3 m/s 30 s (두 대는 동시), spawn `-3.0,10.0,0.0;-6.0,10.0,3.1416` (y = 10 복도, 등을 맞댐). 실시간 맞추기 켬 (RTF 최대 1.0).
+`ms` 는 50 Hz 프레임 하나 (예산 20 ms) 의 평균. odom Hz 는 `bench_cmd_vel.py` 로 받은 값.
+
+| 조건 | RTF | odom Hz | 넘어짐 | GPU / VRAM | CPU 전체 / Isaac | 프레임 | PhysX | 렌더 · Kit | 높이 스캔 | 정책 | spin |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 한 대, 원래 브리지 (`run_bridge.sh`), headless 불 끔 | 1.00 | 50.0 | 0 | 26 % / 5.1 GB | 30 % / 6.9 코어 | — | — | — | — | — | — |
+| 한 대, headless 불 끔 | 1.00 | 50.0 | 0 | 26 % / 5.0 GB | 17 % / 3.6 코어 | 12.9 | 1.4 | 7.0 | 2.3 | 0.16 | 0.6 |
+| **두 대, headless 불 끔** | **1.00** | **50.0 / 50.0** | **0** | 27 % / 5.0 GB | 18 % / 4.1 코어 | 15.3~16.1 | 2.0~2.5 | 8.1 | 3.1 (1.7 + 1.4) | 0.18 | 0.5 |
+| 한 대, 창 + 불 | 1.00 | 50.0 | 0 | 37 % / 6.6 GB | 22 % / 5.2 코어 | 15.7 | 1.5 | 9.0 | 1.9 | 0.25 | 0.6 |
+| **두 대, 창 + 불** | **1.00** | **49.6~50.0** | **0** | 38 % / 6.6 GB | 24 % / 5.8 코어 | 18.4~19.2 | 1.8~2.4 | 10.6 | 2.9 (1.6 + 1.3) | 0.3 | 0.7 |
+| (참고) 두 대, 창 + 불, 고치기 전 (torch 24 스레드) | 0.62 | 31.9 | 0 | 26 % / 6.6 GB | 58 % / 13.7 코어 | 32.3 | 3.3 | 11.7 | 3.0 | **10.9** | 0.5 |
+| (참고) 두 대, headless, 고치기 전 (torch 24, spin 10 회) | 0.89~0.91 | 45.2 | 0 | 25 % / 4.9 GB | 41 % / 9.7 코어 | 22.0 | 4.1~4.8 | 8.6 | 3.0 | 1.4~1.9 | **2.8** |
+
+- 여유: 두 대 headless 를 `--no-realtime` 로 돌리면 RTF 1.23~1.25 (프레임 약 16 ms).
+- 병목 순서 (두 대, 창 + 불): 렌더 · Kit 10.6 ms > 높이 스캔 2.9 ms (로봇당 약 1.5 ms, 187 레이) > PhysX 2 ms. 정책 묶음 추론은 0.3 ms 로 대수에 거의 무관.
+- 두 대일 때만 약 20 s 마다 한 번 프레임이 180~210 ms 걸린다 (odom 최대 간격 0.18~0.23 s, 렌더 · Kit 구간). 원인은 아직 모른다. 한 대에서는 없다.
+
+동작 (두 대, 창 + 불, 같은 세션에서 차례로):
+
+| 시험 | robot1 | robot2 | 결과 |
+|---|---|---|---|
+| 60 s 정지 | 0.46 m 흔들림, 넘어짐 0 | 0.00 m, 넘어짐 0 | odom 50 Hz |
+| `/robot1/cmd_vel` 만 0.3 m/s 15 s | 2.31 m 이동 (브리지 수신 273) | 0.00 m (수신 0) | 섞임 없음 |
+| `/robot2/cmd_vel` 만 0.3 m/s 15 s | 0.09 m (수신 그대로 301) | 5.42 m 이동 (수신 301) | 섞임 없음 |
+| 두 대 동시 0.3 m/s 30 s | 넘어짐 0 | 넘어짐 0 | 49.6 / 49.7 Hz (둘 다 북쪽 벽에 닿아 이동은 적음) |
+
+목표 (headless 불 끔, `multi_goal_check.py`):
+
+| 로봇 · 시작 | 목표 | fake_go2 | Isaac |
+|---|---|---|---|
+| robot1 (-4.8, 4.0) | (8.0, 3.0) | ARRIVED 18.4 s, 0.195 m | FAILED: (0.9, 1.5) 에서 막힘. 무너진 I빔 `IBeam_01_Lobby_SouthEntry` (바닥 위 0.46 m) + 잔해 (0.2~0.34 m) 가 지도에 없다 |
+| robot2 (-2.0, 4.0) | (-4.8, 10.0) | ARRIVED 35.0 s, 0.229 m (`stuck_timeout:=60`) | FAILED: 같은 동쪽 통로로 가다 robot1 뒤 0.56 m 에서 막힘 (planner 는 다른 로봇을 모른다) |
+| robot1 (-6.0, 10.0, π) | (-14.0, 10.0) | — | **ARRIVED 15.0 s, 0.274 m** |
+| robot2 (-4.8, 4.0, π) | (-10.0, 4.0) | — | **ARRIVED 7.2 s, 0.293 m** |
+
+TF (`view_frames`, fake · Isaac 모두): `map → robot1/odom → robot1/base_link`, `map → robot2/odom → robot2/base_link` (odom → base_link 50.2 Hz).
+테스트: `isaacpjt/scripts/tests` 23 (새 `test_go2_multi_core.py` 15 포함), `ares_planning` 48, `ares_control` 14, `ares_ui` 43 통과.
+
+### 알려진 문제 (두 대)
+
+- 경로 계획은 지도만 본다. 두 로봇이 같은 통로를 지나면 서로 막힌다 (위 표). 다른 로봇 odom 을 지도에 얹거나 통로 예약이 필요하다.
+- 지도에 없는 잔해가 많다: y = 4 복도 x ≈ -0.6, y = 10 복도 x ≈ -0.8 (`Coal_01`, `Chunk_191`), 로비 남쪽 입구 I빔 · 잔해. 순수 vx 명령으로 걸어도 옆으로 휘어 (30 s 에 0.8~2 m) 벽에 닿는다.
+- 정지 명령에서도 몸이 조금 밀린다 (60 s 에 0~0.46 m).
+
 ## Git Guidelines
 
 * `build/`, `install/`, `log/`는 커밋하지 않습니다.
