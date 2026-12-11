@@ -59,7 +59,7 @@ npm run dev        # http://localhost:5173
 | `/robot1/odom`, `/robot2/odom` | nav_msgs/Odometry | `throttle_rate: 50`, `queue_length: 1` | 위치·방향·속도 (**map 좌표**로 가정). 지나온 길(옅은 실선)도 odom으로 그림 |
 | `/robot1/plan`, `/robot2/plan` | nav_msgs/Path | | 계획 경로 (점선) |
 | `/robot1/plan_status` | std_msgs/String | | 지도 오른쪽 위 상태 배지 (PLANNING · NO_PATH · FOLLOWING · ARRIVED · FAILED). NO_PATH·FAILED는 빨간색 |
-| `/robot1/goal_pose` | geometry_msgs/PoseStamped | | 현재 목표 마커 (웹·RViz·CLI 어디서 보냈든) |
+| `/robot1/goal_pose` | geometry_msgs/PoseStamped | `qos: volatile + best_effort` | 현재 목표 마커 (웹·RViz·CLI 어디서 보냈든). QoS를 정하지 않으면 rosbridge가 이 웹의 goal_pose 발행자(항상 TRANSIENT_LOCAL)를 보고 TRANSIENT_LOCAL로 구독해 RViz·CLI(VOLATILE) 목표를 못 받습니다 |
 | `/victims` | geometry_msgs/PoseArray | | 요구조자 (map 좌표) |
 | `/mission/state` | std_msgs/String | | 임무 상태 |
 

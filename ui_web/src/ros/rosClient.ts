@@ -31,6 +31,17 @@ interface PoseArrayMsg { header: Header; poses: Pose[] }
 interface StringMsg { data: string }
 interface TriggerResponse { success: boolean; message: string }
 
+/** rosbridge subscribe/advertise 요청의 qos 필드 (rosbridge_library qos_extraction 형식) */
+export interface RosbridgeQos {
+  reliability?: 'reliable' | 'best_effort'
+  durability?: 'volatile' | 'transient_local'
+  history?: 'keep_last' | 'keep_all'
+  depth?: number
+}
+
+/** VOLATILE + BEST_EFFORT 구독은 어떤 발행자 QoS 와도 연결된다. */
+export const GOAL_SUB_QOS: RosbridgeQos = { reliability: 'best_effort', durability: 'volatile', history: 'keep_last', depth: 5 }
+
 const toPoints = (poses: { pose: Pose }[]): Point[] =>
   poses.map((p) => ({ x: p.pose.position.x, y: p.pose.position.y }))
 
@@ -137,8 +148,14 @@ export class RosClient {
 
   // ---- 구독 -------------------------------------------------------------
   private sub<T>(ros: Ros, def: { name: string; type: string }, cb: (m: T) => void,
-    extra: { compression?: string; throttle_rate?: number; queue_length?: number } = {}): void {
+    extra: { compression?: string; throttle_rate?: number; queue_length?: number } = {},
+    qos?: RosbridgeQos): void {
     const topic = new Topic<T>({ ros, name: def.name, messageType: def.type, ...extra })
+    if (qos) {
+      // roslib 에는 qos 옵션이 없어 subscribe 요청에 직접 넣는다 (rosbridge 2.x 가 지원)
+      const send = topic.callForSubscribeAndAdvertise
+      topic.callForSubscribeAndAdvertise = (m) => send(m.op === 'subscribe' ? { ...m, qos } as typeof m : m)
+    }
     topic.subscribe(cb)
     this.topics.push(topic as Topic<unknown>)
   }
@@ -175,12 +192,15 @@ export class RosClient {
     this.sub<PathMsg>(ros, TOPICS.robot2Plan, plan(2))
     // 지나온 길은 odom 으로 직접 그린다 (/robot1/trail 같은 별도 토픽 없이 Nav2 와도 동작)
     this.sub<StringMsg>(ros, TOPICS.robot1PlanStatus, (m) => this.onPlanStatus(m.data.trim()))
-    // 목표 마커는 누가 보냈든 (웹 · RViz · CLI · 임무 FSM) 현재 목표를 보여 준다
+    // 목표 마커는 누가 보냈든 (웹 · RViz · CLI · 임무 FSM) 현재 목표를 보여 준다.
+    // QoS 를 정하지 않으면 rosbridge 는 "발행자가 모두 TRANSIENT_LOCAL 이면 TRANSIENT_LOCAL" 로
+    // 구독하는데, 이 웹이 advertise 한 goal_pose 발행자(rosbridge 발행자는 항상 TRANSIENT_LOCAL)
+    // 때문에 TRANSIENT_LOCAL 로 잡혀 RViz · CLI (VOLATILE) 목표를 못 받는다.
     this.sub<PoseStampedMsg>(ros, TOPICS.robot1Goal, (m) => {
       const p = m.pose
       s.goal = { x: p.position.x, y: p.position.y, yaw: yawFromQuaternion(p.orientation) }
       s.notify()
-    })
+    }, {}, GOAL_SUB_QOS)
     this.sub<PoseArrayMsg>(ros, TOPICS.victims, (m) => {
       const sec = stampToSec(m.header?.stamp)
       const when = sec != null && sec > 0 ? formatStamp(sec) : (s.simText() ?? '-')

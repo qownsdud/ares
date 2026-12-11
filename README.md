@@ -95,7 +95,7 @@ npm run dev        # http://localhost:5173  (다른 PC의 rosbridge: http://loca
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 ros2 topic echo /robot1/plan_status                      # 상태 보기 (따로 띄워 두기)
 
-# 목표 보내기
+# 목표 보내기 (--once 는 구독자 1개(planner)만 기다린다. 웹 화면의 목표 마커까지 바꾸려면 웹을 연 상태에서 -w 2)
 ros2 topic pub --once /robot1/goal_pose geometry_msgs/msg/PoseStamped \
   "{header: {frame_id: map}, pose: {position: {x: -14.0, y: 4.0}, orientation: {w: 1.0}}}"
 
@@ -121,6 +121,17 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 - 주기: `/robot1/odom` 50.0 Hz, `/robot1/cmd_vel` 20.0 Hz. TF `map → base_link` 정상.
 - 웹 UI(headless Chrome으로 확인): 지도 방향이 맞음(로봇이 planner와 같은 복도 위), 커서 좌표 표시, 미지 칸 클릭은 경고만 뜨고 발행 안 됨, (-14, 4) 클릭 → 이동 중 → 도착 배지, NO_PATH 빨간 배지.
 - 테스트: `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
+
+### 화면 (headless Chrome 캡처, 1600×900)
+
+| | |
+|---|---|
+| ![대기](docs/images/web_nav_demo/01_idle.png) | ![미지 칸 클릭 거부](docs/images/web_nav_demo/02_reject_unknown.png) |
+| **1. 접속 직후**: 지도 수신, 로봇 (-4.8, 4.0), 배지 "목표 대기". 커서 좌표는 왼쪽 아래 (미지 영역 위) | **2. 미지 칸 클릭**: 발행하지 않고 빨간 경고, 목표 지정 모드 유지 |
+| ![이동 중](docs/images/web_nav_demo/03_following.png) | ![도착](docs/images/web_nav_demo/04_arrived.png) |
+| **3. (-14, 4) 클릭 후 아래로 끌기 (yaw -90°)**: 계획 경로(점선), 배지 "이동 중" | **4. 도착** (13.2 s): 배지 "도착", 지나온 길(옅은 선) |
+| ![경로 없음](docs/images/web_nav_demo/05_no_path.png) | |
+| **5. CLI 로 (-12.5, 12.4) 전송**: 배지 "경로 없음" 빨간색, 그 목표 마커도 빨간색, 경로 지움 | |
 
 ## Git Guidelines
 
