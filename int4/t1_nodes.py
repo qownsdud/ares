@@ -55,6 +55,12 @@ elif kind == "planner":
                 self.prev = self._target; self.lap += 1; self._patrol_waypoints = [self._target]; self._patrol_idx = 0
             elif self._in_patrol_mode and self._target is None and self._patrol_waypoints: self.tried += self._patrol_waypoints; self._patrol_waypoints = []
 
+        def _build_cropped_cost_layers(self, m, rx, ry, now_sim):
+            """test1 장면은 먼 벽을 지워 남쪽 건물 밖이 빈 땅으로 보인다 → 그쪽 (y < -2.6) 으로 돌아가지 않게 막는다"""
+            L = super()._build_cropped_cost_layers(m, rx, ry, now_sim)
+            if L is not None and ry > -2.4: L[1][:max(0, int((self._y_bounds[0] - 0.4 - L[5]) / L[6]))] = True
+            return L
+
         # --- 카메라가 본 곳 기억: 라이다 지도는 금방 다 차지만 사람은 앞 카메라 (87도) 로 본 곳에서만 찾을 수 있다
         def _look(self):
             m, p = self._map_msg, self._get_robot_pose()

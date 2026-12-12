@@ -9,6 +9,7 @@
 2) /robot1/cmd_vel 은 여기서만 나간다: 탐색 → cmd_vel_explore, 이동 → cmd_vel_nav, 멈춤 → 0
 3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
    기준: 로봇과 떨어져 2번 이상 봄 + (4번 이상, 또는 신뢰도 0.5 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
+   /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 4) /map → /map_web (1 Hz): rosbridge · Nav2 · 관제용. /explorer_path → /robot1/plan (웹 경로 표시)
 """
 import argparse, json, math, threading, time
@@ -47,6 +48,8 @@ class Bridge(Node):
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
         ActionServer(self, NavigateToPose, "/robot1/navigate", execute_callback=self.execute, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb); self.set_mode("stop")
+        self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb); self.cur2 = None
+        ActionServer(self, NavigateToPose, "/robot2/navigate", execute_callback=self.execute2, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb)
 
     def set_mode(self, m):
         self.mode = m; self.zero = 0; self.en.publish(Bool(data=m == "explore"))
@@ -73,20 +76,43 @@ class Bridge(Node):
                 s = self.aside()
                 if s: self.get_logger().info(f"비켜설 자리를 보급로봇 길 밖으로: ({p.x:.1f}, {p.y:.1f}) → ({s[0]:.1f}, {s[1]:.1f})"); p.x, p.y = s
             self.set_mode("nav")
-            if self.nav.wait_for_server(timeout_sec=5.0):
-                f = self.nav.send_goal_async(h.request)
-                while not f.done(): time.sleep(0.02)
-                g = f.result()
-                if g.accepted:
-                    r = g.get_result_async()
-                    while alive() and not r.done() and rclpy.ok(): time.sleep(0.05)
-                    if r.done(): ok = r.result().status == GoalStatus.STATUS_SUCCEEDED
-                    else: g.cancel_goal_async()
+            ok = self.forward(self.nav, h, alive)
         if self.me is me and not (explore and ok and p.x > -50.5): self.set_mode("stop")          # 첫 탐색 목표는 바로 다음 목표로 이어진다
         if ok: h.succeed()
         elif h.is_cancel_requested: h.canceled()
         else: h.abort()
         return res
+
+    def forward(self, client, h, alive):
+        """Nav2 로 넘기고 끝날 때까지 기다린다. 성공하면 True"""
+        if not client.wait_for_server(timeout_sec=5.0): return False
+        f = client.send_goal_async(h.request)
+        while not f.done(): time.sleep(0.02)
+        g = f.result()
+        if not g.accepted: return False
+        r = g.get_result_async()
+        while alive() and not r.done() and rclpy.ok(): time.sleep(0.05)
+        if r.done(): return r.result().status == GoalStatus.STATUS_SUCCEEDED
+        g.cancel_goal_async(); return False
+
+    def execute2(self, h):
+        me = object(); self.cur2 = me; p = h.request.pose.pose.position; s = self.fit(p.x, p.y); res = NavigateToPose.Result()
+        if s:
+            v = min((math.dist(q, (p.x, p.y)), math.dist(q, s)) for _i, q in self.sent)[1] if self.sent else 0; self.get_logger().info(f"보급로봇 목표 ({p.x:.1f}, {p.y:.1f}) 는 몸이 안 들어가는 틈 → ({s[0]:.1f}, {s[1]:.1f}), 요구조자까지 {v:.1f} m"); p.x, p.y = s
+        ok = self.forward(self.nav2, h, lambda: self.cur2 is me and not h.is_cancel_requested)
+        h.succeed() if ok else h.canceled() if h.is_cancel_requested else h.abort(); return res
+
+    def fit(self, x, y, need=0.45):
+        """(x, y) 둘레 need [m] 가 비어 있지 않으면, 보급로봇이 갈 수 있는 곳 가운데 가장 가까운 넉넉한 자리 (2.5 m 안). 그대로 괜찮으면 None"""
+        g = self.grid
+        if g is None or not self.trail2: return None
+        i = g.info; k = 2; res = i.resolution * k; a = np.array(g.data, np.int8).reshape(i.height, i.width); ok = cv2.distanceTransform(((a >= 0) & (a < 90)).astype(np.uint8), cv2.DIST_L2, 5)[::k, ::k] * i.resolution
+        cell = lambda px, py: (int((py - i.origin.position.y) / res), int((px - i.origin.position.x) / res)); go = (ok > 0.33).astype(np.uint8); _n, L = cv2.connectedComponents(go, connectivity=4); s = cell(*self.trail2[-1][1:]); box = L[max(0, s[0]-4):s[0]+5, max(0, s[1]-4):s[1]+5]; ids = box[box > 0]
+        if not len(ids): return None
+        mine = L == np.bincount(ids).argmax(); t = cell(x, y)
+        if 0 <= t[0] < ok.shape[0] and 0 <= t[1] < ok.shape[1] and mine[t] and ok[t] >= need: return None
+        yy, xx = np.mgrid[:ok.shape[0], :ok.shape[1]]; X, Y = i.origin.position.x + xx * res, i.origin.position.y + yy * res; d = np.hypot(X - x, Y - y); d[~mine | (ok < need)] = 99; m = np.unravel_index(d.argmin(), d.shape)
+        return (float(X[m]), float(Y[m])) if d[m] < 2.5 else None
 
     def aside(self):
         """보급로봇이 갈 길에서 1 m 넘게 떨어진 가장 가까운 자리 (보급로봇을 지나치지 않고 갈 수 있는 곳만)"""
@@ -130,6 +156,6 @@ class Bridge(Node):
             self.sent.append((pid, (x, y))); self.cand.publish(m); self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")
 
 
-rclpy.init(args=ros); n = Bridge(); ex = MultiThreadedExecutor(8); ex.add_node(n)
+rclpy.init(args=ros); n = Bridge(); ex = MultiThreadedExecutor(12); ex.add_node(n)
 try: ex.spin()
 except KeyboardInterrupt: pass
