@@ -25,6 +25,7 @@ from isaacsim.core.utils.prims import define_prim
 from isaacsim.core.utils.rotations import quat_to_rot_matrix
 from isaacsim.core.utils.stage import add_reference_to_stage
 from isaacsim.core.utils.types import ArticulationAction
+from isaacsim.core.utils.viewports import set_camera_view
 from isaacsim.storage.native import get_assets_root_path
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
@@ -159,16 +160,15 @@ def main():
     while simulation_app.is_running():
         world.step(render=True)
         if world.is_playing():
-            t = world.current_time % 11.0
-            if t < 4.0:
-                base_command[:] = [0.6, 0.0, 0.0]
-                phase = "WALK (0.6 m/s)"
-            elif t < 8.0:
-                base_command[:] = [1.8, 0.0, 0.0]
-                phase = "RUN  (1.8 m/s)"
-            else:
-                base_command[:] = [0.6, 0.0, 0.8]
-                phase = "TURN (0.6 m/s, 0.8 rad/s)"
+            base_command[:] = [1.8, 0.0, 0.0]
+            phase = "RUN  (1.8 m/s)"
+
+            if not args.headless:
+                pos, _ = robot.get_world_pose()
+                set_camera_view(
+                    eye=np.array([pos[0] - 2.6, pos[1] - 1.8, pos[2] + 1.1]),
+                    target=np.array([pos[0] + 0.6, pos[1], pos[2] + 0.15]),
+                )
 
             if phase != last_phase:
                 pos, _ = robot.get_world_pose()

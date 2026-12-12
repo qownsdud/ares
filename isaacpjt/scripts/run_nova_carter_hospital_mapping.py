@@ -10,12 +10,16 @@ Run the simulation by itself with Isaac Sim's bundled Python:
 
 In GUI mode, the viewport follows Nova Carter from behind; --headless disables viewport tracking.
 The launcher starts the converter, SLAM Toolbox, and RViz automatically and waits for /map.
-RViz opens with Fixed Frame "map" and the /map and /nova_carter/lidar/scan displays enabled.
+RViz opens with Fixed Frame "map", the /map and /nova_carter/lidar/scan displays enabled,
+and a red Nova Carter position marker. SLAM's first scan anchors the starting point at map origin.
 
-ROS 2 sensor topics:
+ROS 2 sensor & control topics:
   /nova_carter/camera/image_raw
+  /nova_carter/camera/depth/image_raw
   /nova_carter/camera/camera_info
   /nova_carter/lidar/points
+  /odom
+  /cmd_vel  (subscribed in --nav2 mode)
   /clock
 """
 
@@ -28,6 +32,26 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--headless", action="store_true", help="Run without the GUI")
+parser.add_argument(
+    "--nav2",
+    action="store_true",
+    help="Drive Nova Carter via ROS 2 /cmd_vel (Nav2) instead of direct waypoint P-control",
+)
+parser.add_argument(
+    "--camera-avoid",
+    action="store_true",
+    help="Drive autonomously using lightweight front-camera Depth reactive obstacle avoidance (no Nav2)",
+)
+parser.add_argument(
+    "--lite-scene",
+    action="store_true",
+    help="Deactivate heavy Flow volumetric fire/smoke and distant hospital wings to save GPU",
+)
+parser.add_argument(
+    "--camera-hd",
+    action="store_true",
+    help="Publish FrontCamera RGB/Depth at 640x480 for high-detail RTAB-Map 3D mapping",
+)
 parser.add_argument("--output-dir", type=Path, help="Override the sensor output directory")
 args, _ = parser.parse_known_args()
 
@@ -49,7 +73,7 @@ from isaacsim.robot.wheeled_robots.robots import WheeledRobot
 from isaacsim.sensors.camera import Camera
 from isaacsim.sensors.rtx import LidarRtx
 from isaacsim.storage.native import get_assets_root_path
-from pxr import Usd, UsdGeom, UsdPhysics
+from pxr import Usd, UsdGeom, UsdLux, UsdPhysics
 
 from hospital_zone_data import build_hospital_patrol_route
 
@@ -103,10 +127,10 @@ OBSTACLE_COLLISION_HINTS = (
 )
 SPAWN_XY = np.array([4.6, -1.2], dtype=np.float32)
 WHEEL_RADIUS = 0.04295
+NAV2_WHEEL_RADIUS = 0.087
 WHEEL_BASE = 0.4132
-MAX_LINEAR_SPEED = 0.35
-MAX_ANGULAR_SPEED = 0.90
-LINEAR_HEADING_TOLERANCE = math.radians(15.0)
+MAX_LINEAR_SPEED = 0.30
+MAX_ANGULAR_SPEED = 0.45
 ARRIVAL_RADIUS = 0.40
 CONNECTOR_ARRIVAL_RADIUS = 0.18
 STUCK_TIMEOUT = 5.0
@@ -126,6 +150,55 @@ def uninstance_hierarchy(root) -> None:
             return
         for prim in instanceable_prims:
             prim.SetInstanceable(False)
+
+
+def prune_hospital_scene_for_lite_mode(
+    stage,
+    x_bounds: tuple[float, float] = (-22.0, 12.0),
+    y_bounds: tuple[float, float] = (-8.0, 12.0),
+) -> int:
+    """Deactivate heavy Flow volumetric simulation and distant hospital wings to reduce GPU load."""
+    deactivated = 0
+    keep_hints = ("floor", "ground", "light", "dome", "sky", "material", "look")
+
+    flow_prim = stage.GetPrimAtPath("/World/Disaster/FlowFire")
+    if flow_prim and flow_prim.IsValid() and flow_prim.IsActive():
+        flow_prim.SetActive(False)
+        deactivated += 1
+
+    bounds_cache = UsdGeom.BBoxCache(
+        Usd.TimeCode.Default(),
+        [UsdGeom.Tokens.default_, UsdGeom.Tokens.render],
+        useExtentsHint=True,
+    )
+    prune_roots = (
+        "/World/Hospital",
+        "/World/Disaster/AshCollapsePiles",
+        "/World/Disaster/HospitalFireDebris",
+        "/World/Disaster/EdgeProps",
+    )
+    for root_path in prune_roots:
+        root = stage.GetPrimAtPath(root_path)
+        if not root or not root.IsValid():
+            continue
+        for child in root.GetChildren():
+            if not child.IsActive():
+                continue
+            name_lower = child.GetName().lower()
+            if any(hint in name_lower for hint in keep_hints):
+                continue
+            bbox = bounds_cache.ComputeWorldBound(child).ComputeAlignedRange()
+            if bbox.IsEmpty():
+                continue
+            bmin = bbox.GetMin()
+            bmax = bbox.GetMax()
+            outside_x = bmax[0] < x_bounds[0] or bmin[0] > x_bounds[1]
+            outside_y = bmax[1] < y_bounds[0] or bmin[1] > y_bounds[1]
+            if outside_x or outside_y:
+                child.SetActive(False)
+                deactivated += 1
+
+    return deactivated
 
 
 def disable_added_obstacle_collisions(stage) -> int:
@@ -172,9 +245,13 @@ def create_ros2_sensor_graph(camera: Camera, lidar: LidarRtx) -> None:
                 ("OnPlaybackTick", "omni.graph.action.OnPlaybackTick"),
                 ("ROS2Context", "isaacsim.ros2.bridge.ROS2Context"),
                 ("CameraImage", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+                ("CameraDepth", "isaacsim.ros2.bridge.ROS2CameraHelper"),
                 ("CameraInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
                 ("LidarPointCloud", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"),
                 ("PublishTransformTree", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+                ("ComputeOdometry", "isaacsim.core.nodes.IsaacComputeOdometry"),
+                ("PublishOdometry", "isaacsim.ros2.bridge.ROS2PublishOdometry"),
+                ("SubscribeTwist", "isaacsim.ros2.bridge.ROS2SubscribeTwist"),
                 ("PublishClock", "isaacsim.ros2.bridge.ROS2PublishClock"),
                 ("ReadSimulationTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
             ],
@@ -183,11 +260,16 @@ def create_ros2_sensor_graph(camera: Camera, lidar: LidarRtx) -> None:
                 ("CameraImage.inputs:topicName", "/nova_carter/camera/image_raw"),
                 ("CameraImage.inputs:type", "rgb"),
                 ("CameraImage.inputs:frameId", "FrontCamera"),
-                ("CameraImage.inputs:frameSkipCount", 6),
+                ("CameraImage.inputs:frameSkipCount", 3 if args.camera_hd else 6),
+                ("CameraDepth.inputs:renderProductPath", camera_render_product),
+                ("CameraDepth.inputs:topicName", "/nova_carter/camera/depth/image_raw"),
+                ("CameraDepth.inputs:type", "depth"),
+                ("CameraDepth.inputs:frameId", "FrontCamera"),
+                ("CameraDepth.inputs:frameSkipCount", 3 if args.camera_hd else 6),
                 ("CameraInfo.inputs:renderProductPath", camera_render_product),
                 ("CameraInfo.inputs:topicName", "/nova_carter/camera/camera_info"),
                 ("CameraInfo.inputs:frameId", "FrontCamera"),
-                ("CameraInfo.inputs:frameSkipCount", 6),
+                ("CameraInfo.inputs:frameSkipCount", 3 if args.camera_hd else 6),
                 ("LidarPointCloud.inputs:renderProductPath", lidar_render_product),
                 ("LidarPointCloud.inputs:topicName", "/nova_carter/lidar/points"),
                 ("LidarPointCloud.inputs:type", "point_cloud"),
@@ -206,22 +288,51 @@ def create_ros2_sensor_graph(camera: Camera, lidar: LidarRtx) -> None:
                     ],
                 ),
                 ("PublishTransformTree.inputs:topicName", "/tf"),
+                (
+                    "ComputeOdometry.inputs:chassisPrim",
+                    [usdrt.Sdf.Path("/World/Carter/chassis_link")],
+                ),
+                ("PublishOdometry.inputs:topicName", "/odom"),
+                ("PublishOdometry.inputs:odomFrameId", "world"),
+                ("PublishOdometry.inputs:chassisFrameId", "chassis_link"),
+                ("SubscribeTwist.inputs:topicName", "/cmd_vel"),
                 ("PublishClock.inputs:topicName", "/clock"),
             ],
             keys.CONNECT: [
                 ("OnPlaybackTick.outputs:tick", "CameraImage.inputs:execIn"),
+                ("OnPlaybackTick.outputs:tick", "CameraDepth.inputs:execIn"),
                 ("OnPlaybackTick.outputs:tick", "CameraInfo.inputs:execIn"),
                 ("OnPlaybackTick.outputs:tick", "LidarPointCloud.inputs:execIn"),
                 ("OnPlaybackTick.outputs:tick", "PublishTransformTree.inputs:execIn"),
+                ("OnPlaybackTick.outputs:tick", "ComputeOdometry.inputs:execIn"),
+                ("ComputeOdometry.outputs:execOut", "PublishOdometry.inputs:execIn"),
+                ("OnPlaybackTick.outputs:tick", "SubscribeTwist.inputs:execIn"),
                 ("OnPlaybackTick.outputs:tick", "PublishClock.inputs:execIn"),
                 ("ROS2Context.outputs:context", "CameraImage.inputs:context"),
+                ("ROS2Context.outputs:context", "CameraDepth.inputs:context"),
                 ("ROS2Context.outputs:context", "CameraInfo.inputs:context"),
                 ("ROS2Context.outputs:context", "LidarPointCloud.inputs:context"),
                 ("ROS2Context.outputs:context", "PublishTransformTree.inputs:context"),
+                ("ROS2Context.outputs:context", "PublishOdometry.inputs:context"),
+                ("ROS2Context.outputs:context", "SubscribeTwist.inputs:context"),
                 ("ROS2Context.outputs:context", "PublishClock.inputs:context"),
+                ("ComputeOdometry.outputs:position", "PublishOdometry.inputs:position"),
+                ("ComputeOdometry.outputs:orientation", "PublishOdometry.inputs:orientation"),
+                (
+                    "ComputeOdometry.outputs:linearVelocity",
+                    "PublishOdometry.inputs:linearVelocity",
+                ),
+                (
+                    "ComputeOdometry.outputs:angularVelocity",
+                    "PublishOdometry.inputs:angularVelocity",
+                ),
                 (
                     "ReadSimulationTime.outputs:simulationTime",
                     "PublishTransformTree.inputs:timeStamp",
+                ),
+                (
+                    "ReadSimulationTime.outputs:simulationTime",
+                    "PublishOdometry.inputs:timeStamp",
                 ),
                 (
                     "ReadSimulationTime.outputs:simulationTime",
@@ -270,12 +381,9 @@ def get_drive_command(
 
     desired_yaw = math.atan2(float(delta[1]), float(delta[0]))
     yaw_error = math.atan2(math.sin(desired_yaw - yaw), math.cos(desired_yaw - yaw))
-    angular_speed = float(np.clip(1.6 * yaw_error, -MAX_ANGULAR_SPEED, MAX_ANGULAR_SPEED))
-    linear_speed = (
-        0.0
-        if abs(yaw_error) > LINEAR_HEADING_TOLERANCE
-        else min(MAX_LINEAR_SPEED, distance * 0.6)
-    )
+    angular_speed = float(np.clip(0.9 * yaw_error, -MAX_ANGULAR_SPEED, MAX_ANGULAR_SPEED))
+    alignment = max(0.0, math.cos(yaw_error))
+    linear_speed = min(MAX_LINEAR_SPEED, distance * 0.6) * alignment
     return linear_speed, angular_speed, distance, abs(yaw_error)
 
 
@@ -395,7 +503,8 @@ def main() -> None:
     if not HOSPITAL_USD.is_file():
         raise FileNotFoundError(f"Hospital scene not found: {HOSPITAL_USD}")
 
-    enable_extension("omni.flowusd")
+    if not args.lite_scene:
+        enable_extension("omni.flowusd")
     enable_extension("isaacsim.ros2.bridge")
     simulation_app.update()
 
@@ -418,6 +527,14 @@ def main() -> None:
     if stage is None:
         raise RuntimeError(f"Could not open hospital stage: {HOSPITAL_USD}")
 
+    if args.lite_scene:
+        pruned_count = prune_hospital_scene_for_lite_mode(stage)
+        print(
+            f"[LITE-SCENE] Deactivated {pruned_count} heavy/distant prims "
+            "(FlowFire + East/West/North wings removed; Lobby + Main Hall retained).",
+            flush=True,
+        )
+
     disabled_count = disable_added_obstacle_collisions(stage)
     print(
         f"[COLLISION] Disabled {disabled_count} obstacle colliders; "
@@ -436,17 +553,23 @@ def main() -> None:
             position=np.array([SPAWN_XY[0], SPAWN_XY[1], 0.5]),
         )
     )
+    camera_resolution = (640, 480) if args.camera_hd else (320, 240)
     camera = world.scene.add(
         Camera(
             prim_path="/World/Carter/chassis_link/FrontCamera",
             name="front_camera",
-            frequency=5,
-            resolution=(320, 240),
+            frequency=10 if args.camera_hd else 5,
+            resolution=camera_resolution,
             translation=np.array([0.35, 0.0, 0.28]),
             orientation=np.array([1.0, 0.0, 0.0, 0.0]),
             annotator_device="cpu",
         )
     )
+    camera.set_clipping_range(near_distance=0.05, far_distance=50.0)
+    if args.lite_scene:
+        headlight = UsdLux.SphereLight.Define(stage, "/World/Carter/chassis_link/FrontCamera/Headlight")
+        headlight.CreateRadiusAttr(0.08)
+        headlight.CreateIntensityAttr(15000.0)
     lidar = world.scene.add(
         LidarRtx(
             prim_path="/World/Carter/chassis_link/sensors/XT_32/PandarXT_32_10hz",
@@ -455,6 +578,8 @@ def main() -> None:
     )
 
     world.reset()
+    if args.camera_avoid:
+        camera.add_distance_to_image_plane_to_frame()
     lidar.attach_annotator(LIDAR_ANNOTATOR)
     lidar.enable_visualization()
     create_ros2_sensor_graph(camera, lidar)
@@ -475,6 +600,166 @@ def main() -> None:
         set_chase_camera(initial_position, get_yaw(initial_orientation))
 
     world.play()
+
+    if args.camera_avoid:
+        avoid_controller = DifferentialController(
+            name="nova_carter_camera_avoid_drive",
+            wheel_radius=NAV2_WHEEL_RADIUS,
+            wheel_base=WHEEL_BASE,
+            max_linear_speed=0.65,
+            max_angular_speed=0.90,
+        )
+        smooth_lin = 0.0
+        smooth_ang = 0.0
+        committed_turn = 0.0
+        commit_until = 0.0
+        last_status_time = world.current_time
+        last_depth_log = (0.0, 0.0, 0.0)
+        bounds_x = (-20.0, 10.5) if args.lite_scene else (-46.0, 24.0)
+        bounds_y = (-6.5, 10.5) if args.lite_scene else (-4.0, 33.0)
+        print(
+            "[CAM-AVOID] Driving Nova Carter with lightweight front-camera Depth "
+            "reactive obstacle avoidance (no Nav2).",
+            flush=True,
+        )
+
+        def zone_clearance(patch: np.ndarray) -> float:
+            vals = patch[np.isfinite(patch) & (patch >= 0.15) & (patch <= 12.0)]
+            if vals.size < 10:
+                return 0.0
+            return float(np.percentile(vals, 15))
+
+        while simulation_app.is_running():
+            world.step(render=True)
+            if not world.is_playing():
+                continue
+
+            position, orientation = carter.get_world_pose()
+            yaw = get_yaw(orientation)
+            if not args.headless:
+                set_chase_camera(position, yaw)
+
+            depth = camera.get_depth(device="cpu")
+            target_lin = 0.0
+            target_ang = 0.0
+
+            if depth is not None:
+                d = np.squeeze(np.asarray(depth, dtype=np.float32))
+                if d.ndim == 2 and d.shape[0] >= 10 and d.shape[1] >= 10:
+                    h, w = d.shape
+                    # Middle horizontal band (ignores floor below and ceiling above)
+                    band = d[int(h * 0.32) : int(h * 0.68), :]
+                    c1, c2 = w // 3, (2 * w) // 3
+                    d_left = zone_clearance(band[:, :c1])
+                    d_center = zone_clearance(band[:, c1:c2])
+                    d_right = zone_clearance(band[:, c2:])
+                    last_depth_log = (d_left, d_center, d_right)
+
+                    now = world.current_time
+                    out_of_bounds = (
+                        position[0] < bounds_x[0]
+                        or position[0] > bounds_x[1]
+                        or position[1] < bounds_y[0]
+                        or position[1] > bounds_y[1]
+                    )
+
+                    if out_of_bounds:
+                        cx = 0.5 * (bounds_x[0] + bounds_x[1])
+                        cy = 0.5 * (bounds_y[0] + bounds_y[1])
+                        desired = math.atan2(cy - float(position[1]), cx - float(position[0]))
+                        err = math.atan2(math.sin(desired - yaw), math.cos(desired - yaw))
+                        target_lin = 0.25 if abs(err) < 0.8 else 0.0
+                        target_ang = float(np.clip(0.8 * err, -0.60, 0.60))
+                    elif d_center < 0.85:
+                        # Too close to wall/obstacle: gently back up and commit to turning toward open side
+                        if now >= commit_until or committed_turn == 0.0:
+                            committed_turn = 1.0 if d_left >= d_right else -1.0
+                            commit_until = now + 1.4
+                        target_lin = -0.14
+                        target_ang = 0.62 * committed_turn
+                    elif d_center < 1.85 or min(d_left, d_right) < 0.70:
+                        # Obstacle ahead or close side wall: steer smoothly toward wider side
+                        if now >= commit_until or committed_turn == 0.0:
+                            committed_turn = 1.0 if d_left >= d_right else -1.0
+                            commit_until = now + 0.9
+                        target_lin = 0.20 if d_center > 1.15 else 0.05
+                        target_ang = 0.55 * committed_turn
+                    else:
+                        # Clear path ahead: glide smoothly with gentle corridor centering
+                        committed_turn = 0.0
+                        diff = float(np.clip(d_left - d_right, -2.0, 2.0))
+                        target_lin = 0.48
+                        target_ang = float(np.clip(0.22 * diff, -0.32, 0.32))
+
+            # Low-pass smooth velocity to eliminate left-right jitter
+            alpha = 0.20
+            smooth_lin = (1.0 - alpha) * smooth_lin + alpha * target_lin
+            smooth_ang = (1.0 - alpha) * smooth_ang + alpha * target_ang
+            carter.apply_wheel_actions(
+                avoid_controller.forward(command=[smooth_lin, smooth_ang])
+            )
+
+            if world.current_time - last_status_time >= 5.0:
+                print(
+                    f"[CAM-AVOID] pos={np.round(position[:2], 2)} "
+                    f"depth(L/C/R)=({last_depth_log[0]:.2f}/{last_depth_log[1]:.2f}/{last_depth_log[2]:.2f})m "
+                    f"cmd=(lin={smooth_lin:.2f}, ang={smooth_ang:.2f})",
+                    flush=True,
+                )
+                last_status_time = world.current_time
+
+        carter.apply_wheel_actions(avoid_controller.forward(command=[0.0, 0.0]))
+        world.stop()
+        return
+
+    if args.nav2:
+        nav2_controller = DifferentialController(
+            name="nova_carter_nav2_diff_drive",
+            wheel_radius=NAV2_WHEEL_RADIUS,
+            wheel_base=WHEEL_BASE,
+            max_linear_speed=0.80,
+            max_angular_speed=1.20,
+        )
+        lin_attr = og.Controller.attribute("/ROS2_Sensors/SubscribeTwist.outputs:linearVelocity")
+        ang_attr = og.Controller.attribute("/ROS2_Sensors/SubscribeTwist.outputs:angularVelocity")
+        last_status_time = world.current_time
+        print(
+            "[NAV2-SIM] Driving Nova Carter from ROS 2 /cmd_vel "
+            "(Nav2 + Depth Camera Costmap + SLAM).",
+            flush=True,
+        )
+        while simulation_app.is_running():
+            world.step(render=True)
+            if not world.is_playing():
+                continue
+            position, orientation = carter.get_world_pose()
+            yaw = get_yaw(orientation)
+            if not args.headless:
+                set_chase_camera(position, yaw)
+
+            lin_vec = og.Controller.get(lin_attr)
+            ang_vec = og.Controller.get(ang_attr)
+            lin_x = float(lin_vec[0]) if lin_vec is not None else 0.0
+            ang_z = float(ang_vec[2]) if ang_vec is not None else 0.0
+            if not math.isfinite(lin_x):
+                lin_x = 0.0
+            if not math.isfinite(ang_z):
+                ang_z = 0.0
+            lin_x = float(np.clip(lin_x, -0.80, 0.80))
+            ang_z = float(np.clip(ang_z, -1.20, 1.20))
+            carter.apply_wheel_actions(nav2_controller.forward(command=[lin_x, ang_z]))
+
+            if world.current_time - last_status_time >= 10.0:
+                print(
+                    f"[NAV2-SIM] position={np.round(position[:2], 2)} "
+                    f"yaw={math.degrees(yaw):.1f}deg cmd_vel=(lin={lin_x:.2f}, ang={ang_z:.2f})",
+                    flush=True,
+                )
+                last_status_time = world.current_time
+
+        carter.apply_wheel_actions(nav2_controller.forward(command=[0.0, 0.0]))
+        world.stop()
+        return
 
     route_index = 0
     capture_index = 0

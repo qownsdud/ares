@@ -1,0 +1,166 @@
+{
+ "task": "Isaac-Velocity-Rough-UnitreeGo2",
+ "checkpoint": "/home/ubuntu/strands-robots-isaac-test/isaaclab-extreme/runs/c4_go2_rough/logs/rsl_rl/unitree_go2_rough/2026-09-29_05-33-09_isaaclab-20260929-053304-229d959f49c7/model_1499.pt",
+ "episodes_requested": 12,
+ "frames": 500,
+ "overrides": [
+  "physics=isaacsim_physx"
+ ],
+ "cam": "chase",
+ "cam_name": "chase",
+ "res": [
+  320,
+  240
+ ],
+ "play_mode": true,
+ "seed": 7,
+ "cmd": "/home/ubuntu/strands-robots-isaac-test/isaaclab-research/.venv/bin/python examples/record_trained_policy.py --task Isaac-Velocity-Rough-UnitreeGo2 --checkpoint /home/ubuntu/strands-robots-isaac-test/isaaclab-extreme/runs/c4_go2_rough/logs/rsl_rl/unitree_go2_rough/2026-09-29_05-33-09_isaaclab-20260929-053304-229d959f49c7/model_1499.pt --episodes 12 --frames 500 --cam chase --override physics=isaacsim_physx --task_str walk over rough terrain following the commanded base velocity --robot_type unitree_go2 --root rec/go2-rough/ds --repo_id cagataydev/strands-isaaclab-go2-rough --attach Robot/base --eye 1.0,-1.5,0.45",
+ "actor_obs_groups": [
+  "policy"
+ ],
+ "joint_names": [
+  "FL_hip_joint",
+  "FR_hip_joint",
+  "RL_hip_joint",
+  "RR_hip_joint",
+  "FL_thigh_joint",
+  "FR_thigh_joint",
+  "RL_thigh_joint",
+  "RR_thigh_joint",
+  "FL_calf_joint",
+  "FR_calf_joint",
+  "RL_calf_joint",
+  "RR_calf_joint"
+ ],
+ "action_names": [
+  "joint_pos.FL_hip_joint",
+  "joint_pos.FR_hip_joint",
+  "joint_pos.RL_hip_joint",
+  "joint_pos.RR_hip_joint",
+  "joint_pos.FL_thigh_joint",
+  "joint_pos.FR_thigh_joint",
+  "joint_pos.RL_thigh_joint",
+  "joint_pos.RR_thigh_joint",
+  "joint_pos.FL_calf_joint",
+  "joint_pos.FR_calf_joint",
+  "joint_pos.RL_calf_joint",
+  "joint_pos.RR_calf_joint"
+ ],
+ "action_dim": 12,
+ "fps": 50,
+ "step_dt": 0.02,
+ "env_build_s": 355.1,
+ "policy_obs_dim": 235,
+ "jit_vs_rslrl_max_abs": 2.384185791015625e-07,
+ "debug": [
+  {
+   "f": 0,
+   "cam_pos_w0": [
+    -6.272574424743652,
+    -14.964688301086426,
+    0.4688292145729065
+   ],
+   "root_pos_w0": [
+    -15.978189468383789,
+    -16.188451766967773,
+    0.46000000834465027
+   ]
+  },
+  {
+   "f": 1,
+   "cam_pos_w0": [
+    -6.272574424743652,
+    -14.964688301086426,
+    0.4688292145729065
+   ],
+   "root_pos_w0": [
+    -15.967826843261719,
+    -16.182287216186523,
+    0.4612691104412079
+   ]
+  },
+  {
+   "f": 10,
+   "cam_pos_w0": [
+    -6.272574424743652,
+    -14.964688301086426,
+    0.4688292145729065
+   ],
+   "root_pos_w0": [
+    -15.874249458312988,
+    -16.132272720336914,
+    0.38767167925834656
+   ]
+  }
+ ],
+ "policy_ms_per_step_all_envs": 4.7,
+ "env_ms_per_step": 20.3,
+ "playback_envs": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "cam_mean": 188.27485496238424,
+ "record_s": 31.0,
+ "episodes_saved": 12,
+ "kept_envs": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11
+ ],
+ "episode_len": [
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500,
+  500
+ ],
+ "episode_return": [
+  19.656,
+  19.575,
+  19.284,
+  19.73,
+  19.649,
+  20.01,
+  19.446,
+  18.358,
+  17.881,
+  19.495,
+  20.59,
+  20.966
+ ],
+ "episode_end": [
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames",
+  "frames"
+ ],
+ "mean_return": 19.553,
+ "total_frames": 6000,
+ "total_wall_s": 415.1
+}

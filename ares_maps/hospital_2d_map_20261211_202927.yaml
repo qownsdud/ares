@@ -1,0 +1,7 @@
+image: hospital_2d_map_20261211_202927.pgm
+mode: trinary
+resolution: 0.050
+origin: [4.075, -3.025, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
