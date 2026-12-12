@@ -5,16 +5,18 @@
 덧붙인 것
   - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_enable (Bool) 이 false 면 쉰다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
-  - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽을 -5.5 → -2.2 로 좁혔다
+  - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
   - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
-import os, sys
+import json, os, sys
+import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
 kind = sys.argv.pop(1); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
-from std_msgs.msg import Bool  # noqa: E402
+from std_msgs.msg import Bool, String  # noqa: E402
+sys.path.insert(0, str(HERE)); from clean_map import clean  # noqa: E402
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
@@ -40,8 +42,8 @@ elif kind == "planner":
 
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
-            b = list(map(float, os.environ.get("INT4_BOUNDS", "-17.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
+            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.wait = 0; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -57,6 +59,7 @@ elif kind == "planner":
 
         def _build_cropped_cost_layers(self, m, rx, ry, now_sim):
             """test1 장면은 먼 벽을 지워 남쪽 건물 밖이 빈 땅으로 보인다 → 그쪽 (y < -2.6) 으로 돌아가지 않게 막는다"""
+            if m is not self.cleaned: self.cleaned = clean(m)
             L = super()._build_cropped_cost_layers(m, rx, ry, now_sim)
             if L is not None and ry > -2.4: L[1][:max(0, int((self._y_bounds[0] - 0.4 - L[5]) / L[6]))] = True
             return L
@@ -74,6 +77,9 @@ elif kind == "planner":
         def _extract_patrol_points(self, grid, blocked, ox, oy, res):
             """안 본 빈칸이 많이 남은 곳을 실제 길이 가까운 순으로. 없으면 탐색 끝."""
             np = M.np; i = self._map_msg.info; x0, y0 = round((ox - i.origin.position.x) / res), round((oy - i.origin.position.y) / res); h, w = grid.shape; rx, ry, _ = self._get_robot_pose()
+            for p in self.ppl:          # 두세 번만 본 사람: 그 둘레를 '안 본 곳' 으로 되돌려 한 번 더 보러 간다
+                if p["hits"] < 4 and p["id"] not in self.again_seen:
+                    self.again_seen.add(p["id"]); a, b_ = round((p["map_x"] - i.origin.position.x) / res), round((p["map_y"] - i.origin.position.y) / res); cv2.circle(self.eye.view(np.uint8), (a, b_), int(1.2 / res), 0, -1); self.get_logger().info(f"사람 같은 것 ({p['map_x']:.1f}, {p['map_y']:.1f}) 을 {p['hits']}번만 봄 → 다시 보러")
             eye = self.eye[y0:y0 + h, x0:x0 + w]; yy, xx = np.mgrid[:h, :w]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res; b, c = self._x_bounds, self._y_bounds
             inside = (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); safe = (grid == 0) & ~blocked; reach = np.zeros_like(safe); far = np.full(safe.shape, 1e9, np.float32); q = M.deque(); s = (int((ry - oy) / res), int((rx - ox) / res)); near = np.argwhere(safe[max(0, s[0]-12):s[0]+13, max(0, s[1]-12):s[1]+13])
             for v in near[:400]: v = (v[0] + max(0, s[0]-12), v[1] + max(0, s[1]-12)); reach[v] = True; far[v] = 0; q.append(v)
@@ -92,7 +98,9 @@ elif kind == "planner":
                 zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); t = (float(X[n, o]), float(Y[n, o])); (out.append(t) if M.math.hypot(t[0] - rx, t[1] - ry) >= 1.5 else None)      # 원본은 1.5 m 안의 지점을 건너뛴다
             rest = (reach & ~eye).sum() * res * res; self.get_logger().info(f"카메라로 안 본 곳 {rest:.1f} / {reach.sum() * res * res:.0f} m2, 갈 곳 {len(out)}")
             if not out and self.tried and not self.again and rest > 5: self.again = True; self.tried = []; self.get_logger().info("못 간 곳을 한 번 더"); return self._extract_patrol_points(grid, blocked, ox, oy, res)
-            if not out and not self.said and reach.sum() * res * res > 30: self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 (작은 구석 · 길을 못 찾은 곳)"); self.done.publish(Bool(data=True))
+            area = float(reach.sum() * res * res); self.big = max(self.big, area)
+            if not out and not self.said and area < 0.6 * self.big and self.wait < 40: self.wait += 1; return super()._extract_patrol_points(grid, blocked, ox, oy, res)      # 갈 수 있는 곳이 갑자기 줄었다 = 문이 잠깐 막힘 (상대 로봇 · 잡음). 끝내지 않고 기다린다
+            if not out and not self.said and area > 30: self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 (작은 구석 · 길을 못 찾은 곳)"); self.done.publish(Bool(data=True))
             return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
 elif kind == "controller":

@@ -8,14 +8,15 @@
    - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
 2) /robot1/cmd_vel 은 여기서만 나간다: 탐색 → cmd_vel_explore, 이동 → cmd_vel_nav, 멈춤 → 0
 3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
-   기준: 로봇과 떨어져 2번 이상 봄 + (4번 이상, 또는 신뢰도 0.5 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
+   기준: 로봇과 떨어져 3번 이상 봄 + (4번 이상, 또는 신뢰도 0.6 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 4) /map → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
-import argparse, json, math, threading, time
+import argparse, json, math, os, threading, time
 from collections import deque
 import cv2, numpy as np, rclpy
 from action_msgs.msg import GoalStatus
+from clean_map import clean
 from ares_interfaces.msg import VictimCandidate
 from geometry_msgs.msg import Twist
 from nav2_msgs.action import NavigateToPose
@@ -28,20 +29,21 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, String
 
+BOX = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(",")))
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.5); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=1.5)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
+ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.6); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=2.0)
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--stuck", type=float, default=10.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
     def __init__(self):
         super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
-        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []
+        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []; self.esc = 0.0; self.moves = 0; self.still = None; self.yaw = 0.0
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.uip = self.create_publisher(OccupancyGrid, "/map_ui", LATCH); self.ui = None; self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
-        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and self.cmd.publish(m))
-        sub(Odometry, "/robot1/odom", lambda m: setattr(self, "xy", (m.pose.pose.position.x, m.pose.pose.position.y)), Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
+        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and not self.esc and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and not self.esc and self.cmd.publish(m))
+        sub(Odometry, "/robot1/odom", self.on_odom1, Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
@@ -52,15 +54,31 @@ class Bridge(Node):
         ActionServer(self, NavigateToPose, "/robot2/navigate", execute_callback=self.execute2, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb)
 
     def set_mode(self, m):
-        self.mode = m; self.zero = 0; self.en.publish(Bool(data=m == "explore"))
+        self.mode = m; self.zero = 0; self.esc = 0.0; self.still = None; self.en.publish(Bool(data=m == "explore"))
         if m == "stop": self.cmd.publish(Twist())
 
     def tick(self):
         if self.mode == "stop" and self.zero < 10: self.zero += 1; self.cmd.publish(Twist())       # 멈춘 뒤 1 초 동안 0 을 확실히
 
+        if self.mode != "stop" and self.xy: self.unstick()
+
+    def on_odom1(self, m):
+        q = m.pose.pose.orientation; self.xy = (m.pose.pose.position.x, m.pose.pose.position.y); self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+
+    def unstick(self):
+        """이동 중인데 A.stuck 초 동안 0.25 m 안에 머물고 돌지도 못하면 잔해에 걸린 것 → 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다"""
+        t = self.get_clock().now().nanoseconds / 1e9
+        if self.esc:
+            if t < self.esc: v = Twist(); v.linear.x, v.linear.y = ((-0.8, 0.0), (-0.6, 0.6), (-0.6, -0.6), (0.8, 0.0))[self.moves % 4]; self.cmd.publish(v); return
+            self.esc = 0.0; self.moves += 1; self.still = None; self.cmd.publish(Twist())
+        if self.still is None or math.dist(self.xy, self.still[1]) > 0.25: self.still = (t, self.xy, self.yaw); return
+        turned = abs(math.atan2(math.sin(self.yaw - self.still[2]), math.cos(self.yaw - self.still[2])))
+        if turned > 0.6: self.still = (t, self.still[1], self.yaw); return
+        if t - self.still[0] > A.stuck: self.esc = t + 2.5; self.get_logger().warn(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {A.stuck:.0f}초 못 움직임 → 몸 빼기 {self.moves % 4 + 1}")
+
     def relay_map(self):
         if self.map is not None:
-            m, self.map = self.map, None; self.grid = m; self.mapp.publish(m); a = np.array(m.data, np.int8) >= 0; t = time.time()
+            m, self.map = clean(self.map), None; self.grid = m; self.mapp.publish(m); a = np.array(m.data, np.int8) >= 0; t = time.time()
             # 웹용 (/map_ui): 5초에 한 번, 본 넓이가 1 m2 넘게 바뀌었을 때만 (웹이 받을 때마다 이벤트 한 줄을 남긴다). 웹은 map_load_time 이 같으면 같은 지도로 보고 다시 그리지 않는다
             if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)): self.ui = (t, a); m.info.map_load_time = self.get_clock().now().to_msg(); self.uip.publish(m)
 
@@ -151,7 +169,8 @@ class Bridge(Node):
         if self.state in ("", "IDLE", "INITIALIZING", "DONE", "ERROR", "RETURNING"): return
         for pid, e in list(self.seen.items()):
             p = e["p"]; x, y, c = p["map_x"], p["map_y"], p["confidence"]
-            if e["good"] < 2 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
+            if not (BOX[0] - 0.4 < x < BOX[1] + 0.8 and BOX[2] - 0.3 < y < BOX[3] + 0.8): continue          # 건물 밖 (깊이가 사람을 지나 벽 너머로 잡힌 것)
+            if e["good"] < 3 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
             m = VictimCandidate(); m.id = int(pid); m.pose.header.frame_id = "map"; m.pose.header.stamp = self.get_clock().now().to_msg(); m.pose.pose.position.x = x; m.pose.pose.position.y = y; m.pose.pose.orientation.w = 1.0
             m.confidence = float(c); m.source = "rgb+depth"; ph = e["photo"]
             if ph is not None:

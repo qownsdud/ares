@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """지도에 다른 로봇이 벽으로 찍히지 않게: robot1 라이다 · 깊이에서 robot2 둘레 --radius 안의 점을 지워 매퍼에만 준다.
 /robot1/scan → /robot1/scan_map,  /robot1/camera/depth/image_raw → /robot1/depth_map   (주행용 DWA 는 원래 값을 써서 robot2 를 피한다)
+걸을 때 몸이 3도만 기울어도 라이다가 9 m 앞 바닥을 맞혀 긴 가짜 벽이 생긴다 → 점마다 실제 높이를 계산해 바닥 점을 뺀다 (지도 · Nav2 둘 다).
 지운 점은 라이다 0.0 (매퍼가 벽도 빈칸도 아니라고 본다), 깊이 NaN.
 또 /robotN/scan → /robotN/scan_nav: RPLIDAR 는 '안 맞음' 을 -1 로 낸다 → Nav2 가 빈 공간으로 알도록 inf 로."""
 import argparse, math
@@ -10,7 +11,7 @@ from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data as Q
 from sensor_msgs.msg import CameraInfo, Image, LaserScan
 
-ap = argparse.ArgumentParser(); ap.add_argument("--radius", type=float, default=0.5); a, ros = ap.parse_known_args()
+ap = argparse.ArgumentParser(); ap.add_argument("--radius", type=float, default=0.5); ap.add_argument("--floor", type=float, default=0.3, help="라이다 점의 실제 높이가 이보다 낮으면 바닥 · 낮은 잔해 → 벽으로 쓰지 않는다 [m]"); ap.add_argument("--flat", nargs="*", default=[], help="늘 수평인 가상 라이다를 쓰는 로봇"); a, ros = ap.parse_known_args()
 rclpy.init(args=ros); n = rclpy.create_node("robot_filter"); P = {"robot1": deque(maxlen=60), "robot2": deque(maxlen=60)}; K = []
 sec = lambda s: s.sec + s.nanosec * 1e-9  # noqa: E731
 A = math.radians(18); C_B = np.array([[0, -math.sin(A), math.cos(A)], [-1, 0, 0], [0, -math.cos(A), -math.sin(A)]], np.float32)     # 카메라 광학 → 몸 (아래로 18도)
@@ -22,12 +23,14 @@ def odom(ns, m): p = m.pose.pose.position; P[ns].append((sec(m.header.stamp), np
 
 
 def scan(ns, m):
-    r = np.asarray(m.ranges, np.float32); nav = r.copy(); nav[~np.isfinite(nav) | (nav < 0)] = np.inf; m.ranges = nav.tolist(); pub[ns].publish(m)
+    r = np.array(m.ranges, np.float32); t = sec(m.header.stamp); me = at(ns, t); ang = m.angle_min + np.arange(len(r)) * m.angle_increment; hit = np.isfinite(r) & (r > 0); h = np.where(hit, r, 99.0); floor = np.zeros(len(r), bool); w = None
+    if me:
+        w = me[2] @ np.vstack((h * np.cos(ang), h * np.sin(ang), np.full(len(r), 0.14))) + me[1][:, None]; floor = hit & (w[2] < a.floor) if ns not in a.flat else floor
+    nav = r.copy(); nav[~np.isfinite(nav) | (nav < 0)] = np.inf; nav[floor] = np.nan; m.ranges = nav.tolist(); pub[ns].publish(m)
     if ns != "robot1": return
-    t = sec(m.header.stamp); me, ot = at("robot1", t), at("robot2", t)
+    ot = at("robot2", t); r[floor] = 0.0
     if me and ot:
-        ang = m.angle_min + np.arange(len(r)) * m.angle_increment; h = np.where(np.isfinite(r) & (r > 0), r, 99.0)
-        w = me[2] @ np.vstack((h * np.cos(ang), h * np.sin(ang), np.full(len(r), 0.14))); d = np.hypot(w[0] + me[1][0] - ot[1][0], w[1] + me[1][1] - ot[1][1]); r = r.copy(); r[d < a.radius] = 0.0
+        r[np.hypot(w[0] - ot[1][0], w[1] - ot[1][1]) < a.radius] = 0.0
     m.ranges = r.tolist(); mp.publish(m)
 
 
