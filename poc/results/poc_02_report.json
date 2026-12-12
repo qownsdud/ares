@@ -1,0 +1,115 @@
+{
+  "poc_id": "PoC-02",
+  "modes": {
+    "FLAT_NORMAL": {
+      "mode": "FLAT_NORMAL",
+      "target_vx_mps": 0.8,
+      "measured_mean_vx_mps": 0.773,
+      "tracking_error_pct": 3.35,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 10,
+      "completion_rate_pct": 100.0
+    },
+    "FLAT_SPRINT": {
+      "mode": "FLAT_SPRINT",
+      "target_vx_mps": 2.25,
+      "measured_mean_vx_mps": 2.22,
+      "tracking_error_pct": 1.35,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 10,
+      "completion_rate_pct": 100.0
+    },
+    "ROUGH_NORMAL": {
+      "mode": "ROUGH_NORMAL",
+      "target_vx_mps": 0.62,
+      "measured_mean_vx_mps": 0.698,
+      "tracking_error_pct": 12.61,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 9,
+      "completion_rate_pct": 90.0
+    },
+    "ROUGH_FAST": {
+      "mode": "ROUGH_FAST",
+      "target_vx_mps": 1.8,
+      "measured_mean_vx_mps": 1.916,
+      "tracking_error_pct": 6.45,
+      "falls": 2,
+      "trials": 10,
+      "completed_track": 8,
+      "completion_rate_pct": 80.0
+    }
+  },
+  "dynamic_switching_10x": {
+    "transitions_tested": 10,
+    "falls": 0,
+    "peak_roll_or_pitch_deg": 12.44
+  },
+  "plus_50pct_speed_evaluation": {
+    "FLAT_NORMAL_1.35": {
+      "mode": "PLUS50_FLAT_NORMAL_1.35",
+      "target_vx_mps": 1.35,
+      "measured_mean_vx_mps": 1.309,
+      "tracking_error_pct": 3.05,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 10,
+      "completion_rate_pct": 100.0
+    },
+    "FLAT_DEMO_2.48": {
+      "mode": "PLUS50_FLAT_DEMO_2.48",
+      "target_vx_mps": 2.48,
+      "measured_mean_vx_mps": 2.452,
+      "tracking_error_pct": 1.15,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 10,
+      "completion_rate_pct": 100.0
+    },
+    "FLAT_MAX_3.30": {
+      "mode": "PLUS50_FLAT_MAX_3.30",
+      "target_vx_mps": 3.3,
+      "measured_mean_vx_mps": 3.088,
+      "tracking_error_pct": 6.43,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 10,
+      "completion_rate_pct": 100.0
+    },
+    "ROUGH_NORMAL_0.98": {
+      "mode": "PLUS50_ROUGH_NORMAL_0.98",
+      "target_vx_mps": 0.98,
+      "measured_mean_vx_mps": 0.715,
+      "tracking_error_pct": 27.09,
+      "falls": 0,
+      "trials": 10,
+      "completed_track": 3,
+      "completion_rate_pct": 30.0
+    },
+    "ROUGH_FAST_2.10": {
+      "mode": "PLUS50_ROUGH_FAST_2.10",
+      "target_vx_mps": 2.1,
+      "measured_mean_vx_mps": 1.802,
+      "tracking_error_pct": 14.2,
+      "falls": 1,
+      "trials": 10,
+      "completed_track": 9,
+      "completion_rate_pct": 90.0
+    },
+    "TURN_AND_BRAKE_AT_2.48": {
+      "falls_events": 0,
+      "peak_tilt_deg": 21.46,
+      "mean_braking_dist_m": 0.516
+    }
+  },
+  "criteria": {
+    "c1_flat_normal_070_090_err_lt_15_zero_fall": true,
+    "c2_flat_sprint_ge_180_zero_fall": true,
+    "c3_rough_normal_comp_ge_90_vx_045_070": true,
+    "c4_rough_fast_vx_ge_115_comp_ge_85": false,
+    "c5_10_dynamic_switches_zero_fall_tilt_lt_30": true
+  },
+  "overall_pass": false
+}

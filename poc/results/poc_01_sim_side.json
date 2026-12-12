@@ -1,0 +1,32 @@
+{
+  "sim_elapsed_s": 60.18,
+  "mean_rtf": 2.169,
+  "patch_info": {
+    "ground_plane": "/World/GroundColliderPlane",
+    "uninstanced_furniture": 17,
+    "patched_collision_meshes": 25,
+    "patch_ms": 35.9,
+    "removed_spine_mid_blockers": 157,
+    "sample": [
+      "/World/Disaster/Collapse/IBeam_11_Corr_Central5",
+      "/World/Disaster/Collapse/Slab_Room_CS6",
+      "/World/Disaster/Collapse/Slab_Room_CS7",
+      "/World/Disaster/OverturnedProps/Prop_005_Lobby_Center",
+      "/World/Disaster/OverturnedProps/Prop_009_Lobby_ReceptionW",
+      "/World/Disaster/OverturnedProps/Prop_010_Lobby_ReceptionW",
+      "/World/Disaster/OverturnedProps/Prop_011_Lobby_ReceptionE",
+      "/World/Disaster/OverturnedProps/Prop_012_Lobby_ReceptionE"
+    ]
+  },
+  "cleared_near_spawn": 2,
+  "robots": {
+    "go2_1": {
+      "falls": 0,
+      "min_z_m": 0.3634
+    },
+    "go2_2": {
+      "falls": 0,
+      "min_z_m": 0.3638
+    }
+  }
+}

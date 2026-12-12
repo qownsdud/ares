@@ -1,0 +1,9 @@
+{
+  "mode": "rough_pivot",
+  "obs_dim": 235,
+  "num_envs": 1024,
+  "warm_start": "/home/qownsdud/ares/poc/results/rsl_rl_rough/model_179.pt",
+  "iterations": 135,
+  "train_elapsed_s": 263.82,
+  "exported_pt": "/home/qownsdud/ares/poc/policies/policy_rough_pivot.pt"
+}

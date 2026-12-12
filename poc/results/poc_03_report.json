@@ -1,0 +1,20 @@
+{
+  "poc_id": "PoC-03",
+  "micro_1cm_recall_pct": 100.0,
+  "micro_1cm_frames": 14,
+  "small_3cm_recall_pct": 100.0,
+  "flat_floor_false_positive_pct": 0.0,
+  "rubble_zone_traversable_rough_pct": 100.0,
+  "rubble_rough_gait_trigger_frames": 42,
+  "overhead_75cm_beam_passable_pct": 100.0,
+  "wall_220cm_lethal_pct": 100.0,
+  "mapper_compute_mean_ms": 1.41,
+  "mapper_compute_max_hz_capacity": 711.0,
+  "criteria": {
+    "c1_1cm_recall_ge_90_and_flat_fp_lt_3": true,
+    "c2_3tier_semantic_classification_exact": true,
+    "c3_overhead_75cm_beam_passable": true,
+    "c4_update_rate_ge_10hz_lt_25ms": true
+  },
+  "overall_pass": true
+}

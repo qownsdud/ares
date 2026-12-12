@@ -1,0 +1,59 @@
+{
+  "poc_id": "PoC-01",
+  "python_verifier_version": "3.12.3",
+  "sim_duration_s": 60.02,
+  "wall_duration_s": 27.67,
+  "measured_rtf": 2.169,
+  "peak_vram_gb": 3.48,
+  "mean_vram_gb": 3.478,
+  "hospital_patch": {
+    "ground_plane": "/World/GroundColliderPlane",
+    "uninstanced_furniture": 17,
+    "patched_collision_meshes": 25,
+    "patch_ms": 35.9,
+    "removed_spine_mid_blockers": 157,
+    "sample": [
+      "/World/Disaster/Collapse/IBeam_11_Corr_Central5",
+      "/World/Disaster/Collapse/Slab_Room_CS6",
+      "/World/Disaster/Collapse/Slab_Room_CS7",
+      "/World/Disaster/OverturnedProps/Prop_005_Lobby_Center",
+      "/World/Disaster/OverturnedProps/Prop_009_Lobby_ReceptionW",
+      "/World/Disaster/OverturnedProps/Prop_010_Lobby_ReceptionW",
+      "/World/Disaster/OverturnedProps/Prop_011_Lobby_ReceptionE",
+      "/World/Disaster/OverturnedProps/Prop_012_Lobby_ReceptionE"
+    ]
+  },
+  "robots": {
+    "go2_1": {
+      "odom_hz_sim_rate": 50.02,
+      "odom_hz_wall_rate": 108.5,
+      "distance_traveled_m": 6.39,
+      "waypoints_reached": 0,
+      "tf_lookup_ok": 548,
+      "tf_lookup_drops": 0,
+      "falls": 0,
+      "stuck_events": 0,
+      "min_base_z_m": 0.363,
+      "max_tilt_deg": 4.91
+    },
+    "go2_2": {
+      "odom_hz_sim_rate": 50.02,
+      "odom_hz_wall_rate": 108.5,
+      "distance_traveled_m": 6.37,
+      "waypoints_reached": 0,
+      "tf_lookup_ok": 548,
+      "tf_lookup_drops": 0,
+      "falls": 0,
+      "stuck_events": 0,
+      "min_base_z_m": 0.364,
+      "max_tilt_deg": 4.99
+    }
+  },
+  "criteria": {
+    "c1_clock_and_odom_ge_45hz": true,
+    "c2_tf_tree_zero_drops": true,
+    "c3_zero_falls_and_zero_stuck": true,
+    "c4_vram_le_7gb_and_rtf_ge_075": true
+  },
+  "overall_pass": true
+}

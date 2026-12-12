@@ -1,0 +1,32 @@
+{
+  "poc_id": "PoC-07",
+  "victim_A_gt_8m": {
+    "raw_odom_m": 30.633,
+    "net_effective_m": 8.0,
+    "error_pct": 0.0,
+    "branch": "SKIPPED_SHORT_DIST"
+  },
+  "victim_B_gt_18m": {
+    "raw_odom_m": 53.433,
+    "net_effective_m": 17.573,
+    "error_pct": 2.6,
+    "support_path_waypoints": 172,
+    "branch": "DELIVERED"
+  },
+  "victim_C_interrupted_at_180s": {
+    "net_effective_m": 23.573,
+    "branch": "EN_ROUTE_INTERRUPTED_180S"
+  },
+  "single_frame_noise_ignored": true,
+  "duplicate_revisit_rejected_frames": 5,
+  "global_180s_stop_latency_ms": 0.73,
+  "csv_saved_path": "/home/qownsdud/ares/poc/results/poc07_logs/mission_poc07_verify.csv",
+  "csv_columns_valid": true,
+  "criteria": {
+    "c1_net_distance_err_le_5pct_under_heavy_detour": true,
+    "c2_victim_a_short_dist_8B_skip_and_resume": true,
+    "c3_victim_b_long_dist_8A_dispatch_deliver_and_resume": true,
+    "c4_180s_interrupt_stop_le_015s_and_csv_100pct_valid": true
+  },
+  "overall_pass": true
+}

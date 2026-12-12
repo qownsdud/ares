@@ -1,0 +1,29 @@
+{
+  "poc_id": "PoC-05",
+  "micro_1cm_detour_trials_passed": "5/5",
+  "micro_1cm_min_clearances_m": [
+    0.529,
+    0.6,
+    0.535,
+    0.585,
+    0.589
+  ],
+  "full_rubble_rough_traversal_passed": "5/5",
+  "fire_zone_intrusion_time_s": 0.0,
+  "utrap_escape_time_s": 0.0,
+  "sequential_5_goals_reached": "5/5",
+  "goal_arrival_errors_m": [
+    0.275,
+    0.269,
+    0.279,
+    0.272,
+    0.277
+  ],
+  "criteria": {
+    "c1_1cm_micro_detour_5_of_5_clearance_ge_015m": true,
+    "c2_full_rubble_auto_rough_traversal_5_of_5": true,
+    "c3_fire_radius_120m_intrusion_zero_s": true,
+    "c4_utrap_escape_le_4s_and_5_of_5_goals_reached": true
+  },
+  "overall_pass": true
+}

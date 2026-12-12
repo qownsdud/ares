@@ -1,0 +1,9 @@
+{
+  "mode": "flat",
+  "obs_dim": 48,
+  "num_envs": 1536,
+  "resumed_pretrained": true,
+  "iterations": 180,
+  "train_elapsed_s": 87.88,
+  "exported_pt": "/home/qownsdud/ares/poc/policies/policy_flat_sprint.pt"
+}

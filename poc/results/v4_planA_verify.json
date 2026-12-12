@@ -1,0 +1,29 @@
+{
+  "sim_t": 22.02,
+  "go2_1_pos": [
+    -9.186,
+    13.941,
+    0.461
+  ],
+  "go2_2_pos": [
+    5.001,
+    10.823,
+    0.32
+  ],
+  "go2_1_recoveries": 0,
+  "go2_2_recoveries": 0,
+  "reachable_free_m2": 169.25,
+  "visited_rooms": [
+    "Room_CN5",
+    "Room_CS7"
+  ],
+  "confirmed_blocked_rooms": [
+    "Room_CN6",
+    "Room_CN8",
+    "Room_CS6",
+    "Room_CS8"
+  ],
+  "candidate_frontiers_remaining": 15,
+  "doorway_yield_events": 0,
+  "explorer_completed": false
+}

@@ -1,0 +1,33 @@
+{
+  "sim_time_s": 389.26,
+  "reachable_free_m2": 762.65,
+  "visited_rooms": [
+    "Room_CN1",
+    "Room_CN8",
+    "Room_CS5",
+    "Room_CS8",
+    "Room_EE1",
+    "Room_EE3",
+    "Room_EE5",
+    "Room_EE7",
+    "Room_EW1",
+    "Room_SE1"
+  ],
+  "visited_rooms_count": 10,
+  "confirmed_blocked_rooms": [
+    "Room_CN2",
+    "Room_CN5",
+    "Room_CN7",
+    "Room_CS1",
+    "Room_CS6",
+    "Room_EE2",
+    "Room_EE4",
+    "Room_EE6",
+    "Room_EE8",
+    "Room_EW2",
+    "Room_EW4",
+    "Room_EW5",
+    "Room_SE2"
+  ],
+  "confirmed_blocked_count": 13
+}

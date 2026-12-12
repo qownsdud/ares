@@ -1,0 +1,23 @@
+{
+  "poc_id": "PoC-04",
+  "loop_completed_36m": true,
+  "sim_duration_s": 35.08,
+  "wall_duration_s": 23.49,
+  "max_body_tilt_oscillation_deg": 28.58,
+  "raw_drifted_odom_end_error_m": 0.287,
+  "slam_icp_ate_rmse_m": 0.217,
+  "wall_angular_distortion_deg": 0.0,
+  "rubble_false_occupied_pct": 0.0,
+  "map_publish_hz_sim": 2.0,
+  "occupancy_grid_states": [
+    -1,
+    0,
+    100
+  ],
+  "criteria": {
+    "c1_rubble_false_wall_lt_2pct": true,
+    "c2_loop_closed_wall_angle_lt_3deg_and_ate_le_030m": true,
+    "c3_realtime_map_pub_ge_1hz_and_3states": true
+  },
+  "overall_pass": true
+}

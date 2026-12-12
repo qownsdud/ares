@@ -1,0 +1,9 @@
+{
+  "mode": "rough",
+  "obs_dim": 235,
+  "num_envs": 1024,
+  "resumed_pretrained": true,
+  "iterations": 180,
+  "train_elapsed_s": 356.36,
+  "exported_pt": "/home/qownsdud/ares/poc/policies/policy_rough_fast.pt"
+}
