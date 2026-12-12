@@ -43,7 +43,7 @@ class Robot:
     def __init__(self, i, spawn):
         self.ns, self.path = f"robot{i}", f"/World/Go2_{i}"; x, y, yaw = spawn; self.spawn = (x, y, math.radians(yaw))
         self.cmd = np.zeros(3, np.float32); self.want = np.zeros(3, np.float32); self.cmd_t = -9.0
-        self.falls = 0; self.trail = []; self.last_fall = -9.0; self.first = True; self.step = 0
+        self.falls = 0; self.trail = []; self.last_fall = -9.0; self.first = True; self.step = 0; self.calm = 99
 
     def build(self, stage, world, usd):
         T1.add_reference_to_stage(usd, self.path)
@@ -80,7 +80,9 @@ class Robot:
         if self.step % 4 == 0:
             pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
             if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
-            if np.all(np.abs(self.cmd) < 0.04): self.act[:] = 0; self.target = self.q0.copy()
+            # 원본은 명령이 0 이 되는 즉시 정책을 끄고 서 있는 자세로 고정한다 → 걷던 중이면 앞으로 넘어진다. 몸이 멈출 때까지는 정책이 걷게 둔다
+            still = np.all(np.abs(self.cmd) < 0.04); v = float(np.linalg.norm(self.art.get_linear_velocity()[:2])); self.calm = self.calm + 1 if still and v < 0.15 else (0 if not still or v > 0.3 else self.calm)
+            if still and self.calm >= 15: self.act[:] = 0; self.target = self.q0.copy()
             else:
                 w = (quat_to_rot_matrix(quat).T @ self.art.get_angular_velocity()).astype(np.float32)
                 o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)

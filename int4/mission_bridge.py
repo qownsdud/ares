@@ -7,10 +7,12 @@
    - 그 밖의 목표 (기지 복귀, 길 비켜서기) → robot1 의 Nav2 (/robot1/nav2_navigate) 로 넘긴다.
    - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
 2) /robot1/cmd_vel 은 여기서만 나간다: 탐색 → cmd_vel_explore, 이동 → cmd_vel_nav, 멈춤 → 0
-3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 사진은 YOLO 가 그린 화면.
+3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
+   기준: 로봇과 떨어져 2번 이상 봄 + (4번 이상, 또는 신뢰도 0.5 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
 4) /map → /map_web (1 Hz): rosbridge · Nav2 · 관제용. /explorer_path → /robot1/plan (웹 경로 표시)
 """
 import argparse, json, math, threading, time
+from collections import deque
 import cv2, numpy as np, rclpy
 from action_msgs.msg import GoalStatus
 from ares_interfaces.msg import VictimCandidate
@@ -27,18 +29,19 @@ from std_msgs.msg import Bool, String
 
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.5); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=1.5)
-ap.add_argument("--map-hz", type=float, default=1.0); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
     def __init__(self):
         super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
-        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0
+        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400)
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
         sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", lambda m: setattr(self, "xy", (m.pose.pose.position.x, m.pose.pose.position.y)), Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
+        sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
@@ -86,16 +89,22 @@ class Bridge(Node):
         self.state = m.data
 
     def on_people(self, m):
+        """사람마다: 처음 본 시각, 마지막 값, 보급로봇과 떨어져 있을 때 본 횟수, 가장 잘 보인 사진 (YOLO 가 로봇을 사람으로 보는 일이 있다)"""
         t = time.time()
-        for p in json.loads(m.data): self.seen[p["id"]] = (self.seen[p["id"]][0] if p["id"] in self.seen else t, p)
+        for p in json.loads(m.data):
+            e = self.seen.setdefault(p["id"], dict(t=t, p=None, good=0, photo=None, conf=0.0)); old = e["p"]; new = p["hits"] - (old["hits"] if old else 0); e["p"] = p
+            if new > 0:
+                near = any(math.dist((p["map_x"], p["map_y"]), q[1:]) < A.robot_radius for q in self.trail2 if t - q[0] < 4.0)
+                if not near: e["good"] += new
+                if p["confidence"] > e["conf"] or e["photo"] is None: e["conf"], e["photo"] = p["confidence"], self.photo
 
     def send_people(self):
         if self.state in ("", "IDLE", "INITIALIZING", "DONE", "ERROR", "RETURNING"): return
-        for pid, (t0, p) in list(self.seen.items()):
-            x, y, c = p["map_x"], p["map_y"], p["confidence"]
-            if c < A.min_conf or p["hits"] < A.min_hits and time.time() - t0 < 2.5 or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
+        for pid, e in list(self.seen.items()):
+            p = e["p"]; x, y, c = p["map_x"], p["map_y"], p["confidence"]
+            if e["good"] < 2 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
             m = VictimCandidate(); m.id = int(pid); m.pose.header.frame_id = "map"; m.pose.header.stamp = self.get_clock().now().to_msg(); m.pose.pose.position.x = x; m.pose.pose.position.y = y; m.pose.pose.orientation.w = 1.0
-            m.confidence = float(c); m.source = "rgb+depth"; ph = self.photo
+            m.confidence = float(c); m.source = "rgb+depth"; ph = e["photo"]
             if ph is not None:
                 ok, j = cv2.imencode(".jpg", np.frombuffer(ph.data, np.uint8).reshape(ph.height, ph.width, 3), [cv2.IMWRITE_JPEG_QUALITY, 80]); m.snapshot.format = "jpeg"; m.snapshot.data = j.tobytes()
             self.sent.append((pid, (x, y))); self.cand.publish(m); self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")

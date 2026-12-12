@@ -6,7 +6,7 @@
   - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_enable (Bool) 이 false 면 쉰다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
   - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽을 -5.5 → -2.2 로 좁혔다
-  - planner: 모든 경계를 지도로 만들고 순찰 지점을 한 바퀴 돌면 /planner/explore_done 을 낸다
+  - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
 import os, sys
 from pathlib import Path
@@ -39,7 +39,7 @@ elif kind == "planner":
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-17.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -48,10 +48,43 @@ elif kind == "planner":
 
         def _plan_tick(self):
             if not self.enabled: return
-            super()._plan_tick()
-            if self._in_patrol_mode and self._target not in (None, self.prev):
-                self.prev = self._target; self.lap += 1; n = len(self._patrol_waypoints)
-                if self.lap == n + 1: self.get_logger().info(f"탐색 끝: 순찰 {n} 곳 한 바퀴"); self.done.publish(Bool(data=True))
+            self._look(); super()._plan_tick()
+            if self._in_patrol_mode and self._target not in (None, self.prev):      # 순찰 지점 하나를 고를 때마다 목록을 새로 (방금 본 곳은 빠지게)
+                self.prev = self._target; self.lap += 1; self._patrol_waypoints = [self._target]; self._patrol_idx = 0
+            elif self._in_patrol_mode and self._target is None and self._patrol_waypoints: self.tried += self._patrol_waypoints; self._patrol_waypoints = []
+
+        # --- 카메라가 본 곳 기억: 라이다 지도는 금방 다 차지만 사람은 앞 카메라 (87도) 로 본 곳에서만 찾을 수 있다
+        def _look(self):
+            m, p = self._map_msg, self._get_robot_pose()
+            if m is None or p is None: return
+            i = m.info; g = M.np.asarray(m.data, M.np.int8).reshape(i.height, i.width)
+            if self.eye is None: self.eye = M.np.zeros(g.shape, bool)
+            x, y, a = p; th = a + M.np.deg2rad(M.np.linspace(-40, 40, 81)); r = M.np.arange(0.3, 4.5, 0.05)[:, None]
+            gx = ((x + r * M.np.cos(th) - i.origin.position.x) / i.resolution).astype(int).clip(0, i.width - 1); gy = ((y + r * M.np.sin(th) - i.origin.position.y) / i.resolution).astype(int).clip(0, i.height - 1)
+            open_ = M.np.cumsum(g[gy, gx] >= 90, axis=0) == 0; self.eye[gy[open_], gx[open_]] = True
+
+        def _extract_patrol_points(self, grid, blocked, ox, oy, res):
+            """안 본 빈칸이 많이 남은 곳을 가까운 순으로. 없으면 탐색 끝."""
+            np = M.np; i = self._map_msg.info; x0, y0 = round((ox - i.origin.position.x) / res), round((oy - i.origin.position.y) / res); h, w = grid.shape; rx, ry, _ = self._get_robot_pose()
+            eye = self.eye[y0:y0 + h, x0:x0 + w]; yy, xx = np.mgrid[:h, :w]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res; b, c = self._x_bounds, self._y_bounds
+            safe = (grid == 0) & ~blocked & (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); reach = np.zeros_like(safe); q = M.deque(); s = (int((ry - oy) / res), int((rx - ox) / res)); near = np.argwhere(safe[max(0, s[0]-12):s[0]+13, max(0, s[1]-12):s[1]+13])
+            for v in near[:400]: v = (v[0] + max(0, s[0]-12), v[1] + max(0, s[1]-12)); reach[v] = True; q.append(v)
+            while q:
+                u, v = q.popleft()
+                for d, e in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    n, o = u + d, v + e
+                    if 0 <= n < h and 0 <= o < w and safe[n, o] and not reach[n, o]: reach[n, o] = True; q.append((n, o))
+            left = reach & ~eye; out = []; k = int(2.0 / res)
+            for _ in range(8):
+                if left.sum() * res * res < 1.0: break
+                d = np.where(left, np.hypot(X - rx, Y - ry), 1e9); n, o = np.unravel_index(d.argmin(), d.shape); px, py = X[n, o], Y[n, o]; area = left[max(0, n-k):n+k, max(0, o-k):o+k].sum() * res * res
+                left[np.hypot(X - px, Y - py) < 1.5] = False
+                if area < 1.0 or any(M.math.hypot(px - a, py - b_) < 1.5 for a, b_ in self.tried): continue
+                # 안 본 덩어리의 가운데를 목표로 (가장자리까지 가면 안쪽을 보게)
+                zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); out.append((float(X[n, o]), float(Y[n, o])))
+            rest = (reach & ~eye).sum() * res * res; self.get_logger().info(f"카메라로 안 본 곳 {rest:.1f} m2, 갈 곳 {len(out)}")
+            if not out and not self.said: self.said = True; self.get_logger().info("탐색 끝: 갈 수 있는 곳을 카메라로 모두 봄"); self.done.publish(Bool(data=True))
+            return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
 elif kind == "controller":
     import go2_local_controller as M
