@@ -26,7 +26,7 @@ def _setup(context):
     sim = {"use_sim_time": True}
     return [
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.realpath(NAV2)), launch_arguments={
-            "robots": "robot1,robot2", "rosbridge": "true", **{k: lc(k) for k in PASS}}.items()),
+            "robots": "robot1,robot2", "rosbridge": "true", "retreat_robots": "robot2", **{k: lc(k) for k in PASS}}.items()),
         Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen",
              parameters=[os.path.expanduser(lc("config")), {**sim, "require_robot2": True}]),
         Node(package="ares_mission", executable="robot_task_server", name="robot_task_server", output="screen", parameters=[sim]),

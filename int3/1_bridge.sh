@@ -6,7 +6,7 @@
 set -e; source "$(dirname "$0")/env.sh"
 [ -f "$ARES_POLICY" ] || { echo "정책 파일이 없습니다: $ARES_POLICY  (RUN_INT3.md 의 준비물 2 참고)" >&2; exit 1; }
 VIEW=(--follow-cams --only-follow-cams --cam-res 640x360 --cam-res-first 640x360); [ "${HEADLESS:-0}" = 1 ] && VIEW=(--headless)
-EXTRA=(); [ "${CAMERA:-0}" = 1 ] && EXTRA+=(--person-cam --person-cam-rate 5 --person-cam-res 320x240)
+EXTRA=(); [ "${CAMERA:-0}" = 1 ] && EXTRA+=(--person-cam --person-cam-rate 5 --person-cam-res 320x240 --person-cam-robots robot1)
 [ "${VICTIMS:-0}" = 1 ] && EXTRA+=(--victims "$REPO/isaacpjt/config/victims.yaml" --victims-truth "$LOG/victims_truth.yaml")
 T=$(date +%m%d_%H%M%S)
 ARES_ROS_DOMAIN_ID=$ROS_DOMAIN_ID exec "$REPO/isaacpjt/scripts/run_multi_bridge.sh" \

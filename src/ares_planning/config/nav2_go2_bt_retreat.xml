@@ -1,0 +1,25 @@
+<!-- 보급 로봇용: 출발할 때 먼저 뒤로 1 m 물러난다 (제자리 회전을 못 해 원을 그리므로, 사람 바로 앞에서 돌면 부딪힌다). 그 다음은 nav2_go2_bt.xml 과 같다 -->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="RetreatThenGo">
+      <ForceSuccess><BackUp backup_dist="1.0" backup_speed="0.43" time_allowance="6.0"/></ForceSuccess>
+      <RecoveryNode number_of_retries="5" name="NavigateRecovery">
+        <PipelineSequence name="NavigateWithReplanning">
+          <RateController hz="1.0">
+            <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </RecoveryNode>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath" error_code_id="{follow_path_error_code}"/>
+        </PipelineSequence>
+        <Sequence name="Recovery">
+          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
+          <Wait wait_duration="1.0"/>
+          <ForceSuccess><BackUp backup_dist="0.6" backup_speed="0.43" time_allowance="5.0"/></ForceSuccess>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>

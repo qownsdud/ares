@@ -23,9 +23,10 @@ _PKG = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))      # 저�
 CONFIG, TOOLS = os.path.join(_PKG, "config"), os.path.join(_PKG, "tools")
 
 
-def _robot(ns, text, sim, map_tf):
+def _robot(ns, text, sim, map_tf, retreat=False):
     """로봇 하나의 TF (map → odom) · Nav2 노드 · 웹 연결 노드"""
     tmp = tempfile.NamedTemporaryFile("w", prefix=f"nav2_{ns}_", suffix=".yaml", delete=False, encoding="utf-8")
+    text = text.replace("{bt_xml}", os.path.join(CONFIG, "nav2_go2_bt_retreat.xml" if retreat else "nav2_go2_bt.xml"))
     with tmp:
         yaml.dump({ns: yaml.safe_load(text.replace("{ns}", ns))}, tmp, Dumper=_NoAlias, allow_unicode=True)
     # 액션 이름 바꾸기: 액션 하나는 서비스 3개 + 토픽 2개. goal_pose 는 nav2_goal_relay 가 받으므로 bt_navigator 것은 비켜 둔다
@@ -58,7 +59,7 @@ def _setup(context):
             raise RuntimeError(f"파일이 없습니다: {path}")
     camera = lc("front_camera").lower() in ("1", "true")
     with open(params, encoding="utf-8") as fh:
-        text = (fh.read().replace("{bt_xml}", os.path.join(CONFIG, "nav2_go2_bt.xml"))
+        text = (fh.read()
                 .replace("{cam_layer}", '"cam_layer", ' if camera else "").replace("{scan_topic}", lc("scan_topic")).replace("{map_topic}", lc("map_topic")))
     sim = {"use_sim_time": True}
     out = [LogInfo(msg=f"[nav2_go2] 로봇 {robots} 지도={map_yaml} 설정={params} "
@@ -70,7 +71,7 @@ def _setup(context):
                      output="screen", parameters=[{**sim, "autostart": True, "node_names": ["map_server"]}])]
     tf_for = robots if lc("map_tf_robots") == "all" else [r.strip() for r in lc("map_tf_robots").split(",")]
     for ns in robots:
-        out += _robot(ns, text, sim, ns in tf_for)
+        out += _robot(ns, text, sim, ns in tf_for, ns in lc("retreat_robots").split(","))
     if lc("rosbridge").lower() in ("1", "true"):        # 관제 웹
         out.append(IncludeLaunchDescription(AnyLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare("rosbridge_server"), "launch", "rosbridge_websocket_launch.xml"])),
@@ -93,6 +94,8 @@ def generate_launch_description():
         DeclareLaunchArgument("map_topic", default_value="/map", description="Nav2 가 쓸 지도 토픽"),
         DeclareLaunchArgument("map_tf_robots", default_value="all",
                               description="map → <ns>/odom 고정 변환을 낼 로봇. all, 쉼표 목록 (예: robot2), none"),
+        DeclareLaunchArgument("retreat_robots", default_value="",
+                              description="출발할 때마다 먼저 뒤로 1 m 물러날 로봇 (쉼표). 사람 앞에 섰다가 돌아 나오는 보급 로봇용"),
         DeclareLaunchArgument("front_camera", default_value="false",
                               description="앞쪽 카메라 깊이도 장애물로 (브리지 --front-cam 필요)"),
         DeclareLaunchArgument("scan_topic", default_value="scan",

@@ -111,6 +111,7 @@ def parse_args():
     ap.add_argument("--person-cam", action="store_true",
                     help="로봇마다 사람 탐지용 앞 카메라 (컬러, person_cam.py) → /<ns>/camera/image_raw + camera_info. 기본 끔")
     ap.add_argument("--person-cam-rate", type=float, default=5.0, help="탐지용 카메라 주기 [Hz] (기본 5, 최대 6.2)")
+    ap.add_argument("--person-cam-robots", default="", help="탐지용 카메라를 달 로봇 (쉼표). 비우면 모두")
     ap.add_argument("--person-cam-res", default="640x480", help="탐지용 카메라 해상도 (기본 640x480, 가로 화각 90도)")
     ap.add_argument("--victims", default="", help="생존자 배치 설정 (예 isaacpjt/config/victims.yaml). 비우면 놓지 않음")
     ap.add_argument("--victims-truth", default="~/ares_logs/victims_truth.yaml",
@@ -1574,9 +1575,11 @@ def main():
               f"{ARGS.front_cam_band[0]:.2f}~{ARGS.front_cam_band[1]:.2f} m → /<ns>/front_camera/(image, depth, camera_info, scan)", flush=True)
     if ARGS.person_cam and not ARGS.no_ros:
         every = max(front_cam.READ_AFTER + 2, round(1.0 / rendering_dt / ARGS.person_cam_rate))
-        front_cams += [person_cam.PersonCam(stage, ros.node, u, parse_res(ARGS.person_cam_res), every, k * every // n)
-                       for k, u in enumerate(units)]
-        print(f"[Multi] 탐지용 앞 카메라 {[u.ns for u in units]} {ARGS.person_cam_res} {1 / rendering_dt / every:.1f} Hz, "
+        want = [r.strip() for r in ARGS.person_cam_robots.split(",") if r.strip()]
+        eyes = [u for u in units if not want or u.ns in want]
+        front_cams += [person_cam.PersonCam(stage, ros.node, u, parse_res(ARGS.person_cam_res), every, k * every // max(1, len(eyes)))
+                       for k, u in enumerate(eyes)]
+        print(f"[Multi] 탐지용 앞 카메라 {[u.ns for u in eyes]} {ARGS.person_cam_res} {1 / rendering_dt / every:.1f} Hz, "
               f"base 기준 {person_cam.MOUNT} → /<ns>/camera/image_raw, camera_info", flush=True)
     render_frame = 0
     rt_base, rt_frames = time.monotonic(), 0
