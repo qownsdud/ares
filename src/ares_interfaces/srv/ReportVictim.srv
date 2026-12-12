@@ -1,0 +1,12 @@
+# ⑨ 최종 보고: 로봇 관제 → 관제 UI. UI 가 기록하고 ok 로 답하면 ⑩ 탐색 재개.
+uint32 id
+geometry_msgs/Point position            # map 좌표
+float32 path_distance                   # 출발점 기준 거리 [m] (참고용)
+string decision                         # SUPPORT / CANCELLED / AUTO_SUPPORT / AUTO_CANCELLED
+bool support                            # 2호기 지원 여부
+string support_reason                   # 예: "관제 지원 요청 → 2호기 출동"
+builtin_interfaces/Time found_at        # 탐지 시각
+builtin_interfaces/Time decided_at      # 판단 시각
+---
+bool ok
+string message

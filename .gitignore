@@ -39,3 +39,9 @@ Collected_*/
 .DS_Store
 *.swp
 *~
+
+# Web UI (ui_web, from main)
+node_modules/
+dist/
+*.local
+sim_plan_follow.png
