@@ -1,0 +1,26 @@
+<!-- 출발할 때 장애물 기억을 지우고 (지나간 robot1 이 벽으로 남지 않게), 뒤로 0.4 m 물러난 뒤 간다. 막히면 지우고 후진 -->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="RetreatThenGo">
+      <ClearEntireCostmap name="ForgetGlobal" service_name="global_costmap/clear_entirely_global_costmap"/>
+      <ForceSuccess><BackUp backup_dist="0.4" backup_speed="0.35" time_allowance="3.0"/></ForceSuccess>
+      <RecoveryNode number_of_retries="5" name="NavigateRecovery">
+        <PipelineSequence name="NavigateWithReplanning">
+          <RateController hz="1.0">
+            <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </RecoveryNode>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath" error_code_id="{follow_path_error_code}"/>
+        </PipelineSequence>
+        <Sequence name="Recovery">
+          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
+          <Wait wait_duration="1.0"/>
+          <ForceSuccess><BackUp backup_dist="0.6" backup_speed="0.35" time_allowance="5.0"/></ForceSuccess>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>

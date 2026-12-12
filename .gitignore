@@ -45,3 +45,6 @@ node_modules/
 dist/
 *.local
 sim_plan_follow.png
+
+# int4 실행 결과
+int4/out/

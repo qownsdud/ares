@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""관제 ↔ test1 탐색을 잇는 어댑터 하나.
+
+1) /robot1/navigate (NavigateToPose) 액션 서버
+   - '탐색' 목표 (x < -40, config/mission_int4.yaml 의 표시용 좌표) → 자율 탐색기를 켜고 그 cmd_vel 을 통과시킨다.
+     첫 번째 (-50) 는 1 m 움직이면 성공 (웹이 '탐색 중' 으로 바뀐다), 두 번째 (-51) 는 탐색기가 다 돌았다고 하면 성공.
+   - 그 밖의 목표 (기지 복귀, 길 비켜서기) → robot1 의 Nav2 (/robot1/nav2_navigate) 로 넘긴다.
+   - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
+2) /robot1/cmd_vel 은 여기서만 나간다: 탐색 → cmd_vel_explore, 이동 → cmd_vel_nav, 멈춤 → 0
+3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 사진은 YOLO 가 그린 화면.
+4) /map → /map_web (1 Hz): rosbridge · Nav2 · 관제용. /explorer_path → /robot1/plan (웹 경로 표시)
+"""
+import argparse, json, math, threading, time
+import cv2, numpy as np, rclpy
+from action_msgs.msg import GoalStatus
+from ares_interfaces.msg import VictimCandidate
+from geometry_msgs.msg import Twist
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from rclpy.action import ActionClient, ActionServer, CancelResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
+from sensor_msgs.msg import Image
+from std_msgs.msg import Bool, String
+
+LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.5); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=1.5)
+ap.add_argument("--map-hz", type=float, default=1.0); A, ros = ap.parse_known_args()
+
+
+class Bridge(Node):
+    def __init__(self):
+        super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
+        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0
+        self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
+        self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
+        sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
+        sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and self.cmd.publish(m))
+        sub(Odometry, "/robot1/odom", lambda m: setattr(self, "xy", (m.pose.pose.position.x, m.pose.pose.position.y)), Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
+        sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
+        sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
+        self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
+        ActionServer(self, NavigateToPose, "/robot1/navigate", execute_callback=self.execute, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb); self.set_mode("stop")
+
+    def set_mode(self, m):
+        self.mode = m; self.zero = 0; self.en.publish(Bool(data=m == "explore"))
+        if m == "stop": self.cmd.publish(Twist())
+
+    def tick(self):
+        if self.mode == "stop" and self.zero < 10: self.zero += 1; self.cmd.publish(Twist())       # 멈춘 뒤 1 초 동안 0 을 확실히
+
+    def relay_map(self):
+        if self.map is not None: m, self.map = self.map, None; self.mapp.publish(m)
+
+    def execute(self, h):
+        me = object(); self.me = me; p = h.request.pose.pose.position; res = NavigateToPose.Result(); alive = lambda: self.me is me and not h.is_cancel_requested  # noqa: E731
+        explore = p.x < -40; self.get_logger().info(f"목표 ({p.x:.1f}, {p.y:.1f}) → " + ("자율 탐색" if explore else "Nav2")); ok = False
+        if explore:
+            start = self.xy; self.set_mode("explore")
+            while alive() and rclpy.ok():
+                time.sleep(0.1)
+                if p.x > -50.5: ok = bool(start and self.xy and math.dist(start, self.xy) > 1.0)
+                else: ok = self.explored
+                if ok: break
+        else:
+            self.set_mode("nav")
+            if self.nav.wait_for_server(timeout_sec=5.0):
+                f = self.nav.send_goal_async(h.request)
+                while not f.done(): time.sleep(0.02)
+                g = f.result()
+                if g.accepted:
+                    r = g.get_result_async()
+                    while alive() and not r.done() and rclpy.ok(): time.sleep(0.05)
+                    if r.done(): ok = r.result().status == GoalStatus.STATUS_SUCCEEDED
+                    else: g.cancel_goal_async()
+        if self.me is me and not (explore and ok and p.x > -50.5): self.set_mode("stop")          # 첫 탐색 목표는 바로 다음 목표로 이어진다
+        if ok: h.succeed()
+        elif h.is_cancel_requested: h.canceled()
+        else: h.abort()
+        return res
+
+    def on_state(self, m):
+        if m.data in ("IDLE", "INITIALIZING"): self.sent.clear(); self.explored = False
+        self.state = m.data
+
+    def on_people(self, m):
+        t = time.time()
+        for p in json.loads(m.data): self.seen[p["id"]] = (self.seen[p["id"]][0] if p["id"] in self.seen else t, p)
+
+    def send_people(self):
+        if self.state in ("", "IDLE", "INITIALIZING", "DONE", "ERROR", "RETURNING"): return
+        for pid, (t0, p) in list(self.seen.items()):
+            x, y, c = p["map_x"], p["map_y"], p["confidence"]
+            if c < A.min_conf or p["hits"] < A.min_hits and time.time() - t0 < 2.5 or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent): continue
+            m = VictimCandidate(); m.id = int(pid); m.pose.header.frame_id = "map"; m.pose.header.stamp = self.get_clock().now().to_msg(); m.pose.pose.position.x = x; m.pose.pose.position.y = y; m.pose.pose.orientation.w = 1.0
+            m.confidence = float(c); m.source = "rgb+depth"; ph = self.photo
+            if ph is not None:
+                ok, j = cv2.imencode(".jpg", np.frombuffer(ph.data, np.uint8).reshape(ph.height, ph.width, 3), [cv2.IMWRITE_JPEG_QUALITY, 80]); m.snapshot.format = "jpeg"; m.snapshot.data = j.tobytes()
+            self.sent.append((pid, (x, y))); self.cand.publish(m); self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")
+
+
+rclpy.init(args=ros); n = Bridge(); ex = MultiThreadedExecutor(8); ex.add_node(n)
+try: ex.spin()
+except KeyboardInterrupt: pass

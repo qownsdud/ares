@@ -1,0 +1,246 @@
+"""test1 의 병원 시뮬레이션 (run_go2_hospital_mapping.py) 을 로봇 2대로. 원본은 고치지 않고 불러와서 장면 정리 · 정책 · 센서 설정을 그대로 쓴다.
+
+/World/Go2_1 = robot1 (정찰: RGB + 깊이 + 360° RTX 라이다), /World/Go2_2 = robot2 (보급: 라이다만. rtx 또는 가벼운 ray)
+발행  /clock  /robotN/odom (map 좌표)  /robotN/scan  /robot1/camera/{image_raw,depth/image_raw,camera_info}
+TF    robotN/odom → robotN/base → robotN/lidar, robot1/FrontCamera   (map → robot1/odom 은 매퍼, map → robot2/odom 은 nav launch)
+구독  /robotN/cmd_vel (0.5 s 동안 안 오면 정지)
+로봇마다 mixed_74k 정책 하나씩 (안에 기록이 있어 공유하지 않는다). torch 스레드 2개.
+"""
+import argparse, csv, math, os, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacpjt" / "scripts"
+ap = argparse.ArgumentParser()
+ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
+ap.add_argument("--spawns", default="3.4,1.25,176;6.6,0.6,180", help="robot1;robot2 의 x,y,yaw[도]")
+ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
+ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
+ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
+ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, auto (robot2 가 움직이면 robot2)")
+ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
+A = ap.parse_args()
+sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
+import isaacsim                                        # noqa: E402
+_App = isaacsim.SimulationApp
+W, H = map(int, A.view_res.split("x"))
+isaacsim.SimulationApp = lambda cfg: _App({**cfg, "width": W, "height": H})
+import run_go2_hospital_mapping as T1                  # noqa: E402  (여기서 Isaac 이 켜진다)
+import viewport_recorder                               # noqa: E402
+import numpy as np, omni.usd, omni.kit.commands, torch, omni.graph.core as og  # noqa: E401,E402
+import omni.replicator.core as rep                     # noqa: E402
+from pxr import Gf, UsdLux, UsdPhysics                 # noqa: E402
+from isaacsim.core.api import World                    # noqa: E402
+from isaacsim.core.prims import SingleArticulation     # noqa: E402
+from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
+from isaacsim.core.utils.types import ArticulationAction      # noqa: E402
+from isaacsim.core.utils.viewports import set_camera_view     # noqa: E402
+
+app = T1.simulation_app; REC = viewport_recorder.attach(app); torch.set_num_threads(2)
+KP, KD, CMD_SCALE = 25.0, 0.5, np.array([0.5, 1, 1], np.float32)      # 원본 main() 의 mixed_74k 값
+
+
+class Robot:
+    def __init__(self, i, spawn):
+        self.ns, self.path = f"robot{i}", f"/World/Go2_{i}"; x, y, yaw = spawn; self.spawn = (x, y, math.radians(yaw))
+        self.cmd = np.zeros(3, np.float32); self.want = np.zeros(3, np.float32); self.cmd_t = -9.0
+        self.falls = 0; self.trail = []; self.last_fall = -9.0; self.first = True; self.step = 0
+
+    def build(self, stage, world, usd):
+        T1.add_reference_to_stage(usd, self.path)
+        for p in stage.Traverse():
+            if str(p.GetPath()).startswith(self.path + "/") and p.IsA(UsdPhysics.RevoluteJoint):
+                d = UsdPhysics.DriveAPI.Get(p, "angular")
+                if d: d.CreateTypeAttr("force"); d.CreateStiffnessAttr(0.0); d.CreateDampingAttr(0.0)
+        self.art = world.scene.add(SingleArticulation(prim_path=self.path, name=self.ns, position=np.array([*self.spawn[:2], 0.42]), orientation=self.quat(self.spawn[2])))
+
+    @staticmethod
+    def quat(yaw): return np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)], np.float32)
+
+    def ready(self):
+        n = list(self.art.dof_names); self.s2m = np.array([n.index(j) for j in T1.MODEL_JOINT_NAMES]); self.m2s = np.array([T1.MODEL_JOINT_NAMES.index(j) for j in n])
+        self.q0 = T1.MOE_DEFAULT_POS[self.m2s]; self.lim = T1.MOE_EFFORT_LIMITS[self.m2s]
+
+    def put(self, x, y, yaw):
+        c = self.art.get_articulation_controller(); c.set_gains(kps=np.zeros(12, np.float32), kds=np.zeros(12, np.float32)); c.set_max_efforts(self.lim)
+        self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
+        self.art.set_world_pose(position=np.array([x, y, 0.42]), orientation=self.quat(yaw)); z = np.zeros(3, np.float32)
+        self.art.set_linear_velocity(z); self.art.set_angular_velocity(z); self.art.set_joint_positions(self.q0); self.art.set_joint_velocities(np.zeros(12, np.float32))
+        self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0
+
+    def fell(self, pos, yaw):
+        t = sim_t(); self.falls += 1; again = t - self.last_fall < 6.0; self.last_fall = t
+        to = (float(pos[0]), float(pos[1]), yaw)
+        if A.fall_reset == "spawn": to = self.spawn
+        elif again and self.trail: to = self.trail[0]             # 금방 또 넘어지면 조금 전 지나온 자리로
+        print(f"[FALL] {self.ns} #{self.falls} t={t:.1f} ({pos[0]:.2f},{pos[1]:.2f}) → ({to[0]:.2f},{to[1]:.2f})", flush=True); self.put(*to)
+
+    def physics(self):                                            # 원본 on_physics_step 과 같은 계산
+        if self.first: self.put(*self.spawn); self.first = False
+        q = self.art.get_joint_positions().astype(np.float32); qd = self.art.get_joint_velocities().astype(np.float32)
+        if self.step % 4 == 0:
+            pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
+            if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
+            if np.all(np.abs(self.cmd) < 0.04): self.act[:] = 0; self.target = self.q0.copy()
+            else:
+                w = (quat_to_rot_matrix(quat).T @ self.art.get_angular_velocity()).astype(np.float32)
+                o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
+                with torch.no_grad(): self.act = np.clip(self.policy(torch.from_numpy(o)[None])[0].numpy(), -10, 10).astype(np.float32)
+                self.target = (T1.MOE_DEFAULT_POS + self.act * 0.25)[self.m2s]
+        self.art.apply_action(ArticulationAction(joint_efforts=np.clip(KP * (self.target - q) - KD * qd, -self.lim, self.lim))); self.step += 1
+
+    yaw = 0.0
+
+    def read(self):
+        self.pos, self.q = self.art.get_world_pose(); self.R = quat_to_rot_matrix(self.q); self.yaw = math.atan2(self.R[1, 0], self.R[0, 0])
+        self.v = self.R.T @ self.art.get_linear_velocity(); self.w = self.R.T @ self.art.get_angular_velocity()
+
+
+def ray_scan(sq, r, n=360, z=0.30, rmax=12.0):
+    """robot2 용 가벼운 2D 라이다: 몸 높이 0.30 m 수평. 자기 몸은 통과한다."""
+    out = np.full(n, np.inf, np.float32); a = -math.pi + np.arange(n) * 2 * math.pi / n; c, s = np.cos(a + r.yaw), np.sin(a + r.yaw)
+    for i in range(n):
+        d = 0.18
+        for _ in range(6):
+            h = sq.raycast_closest((r.pos[0] + c[i] * d, r.pos[1] + s[i] * d, z), (float(c[i]), float(s[i]), 0.0), rmax - d)
+            if not h["hit"]: break
+            d += h["distance"]
+            if not str(h["collision"]).startswith(r.path + "/"): out[i] = d; break
+            d += 0.02
+    return out
+
+
+def sim_t():
+    try: return float(og.Controller.get(og.Controller.attribute("/Int4/T.outputs:simulationTime")))
+    except Exception: return 0.0
+
+
+def graph(cam, lidars):
+    K = og.Controller.Keys; P = "isaacsim.ros2.bridge."
+    nodes = [("Tick", "omni.graph.action.OnPlaybackTick"), ("Ctx", P + "ROS2Context"), ("T", "isaacsim.core.nodes.IsaacReadSimulationTime"), ("Clock", P + "ROS2PublishClock")]
+    vals = [("Clock.inputs:topicName", "/clock")]; con = [("Tick.outputs:tick", "Clock.inputs:execIn"), ("Ctx.outputs:context", "Clock.inputs:context"), ("T.outputs:simulationTime", "Clock.inputs:timeStamp")]
+
+    def add(name, kind, **kw):
+        nodes.append((name, P + kind)); vals.extend((f"{name}.inputs:{k}", v) for k, v in kw.items())
+        con.extend([("Tick.outputs:tick", f"{name}.inputs:execIn"), ("Ctx.outputs:context", f"{name}.inputs:context")])
+    rp, f = cam.get_render_product_path(), "robot1/FrontCamera"; c = "/robot1/camera/"      # 주기는 원본과 같다 (깊이 3, RGB 6 프레임 건너뜀)
+    add("Depth", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "depth/image_raw", type="depth", frameId=f, frameSkipCount=3)
+    add("Info", "ROS2CameraInfoHelper", renderProductPath=rp, topicName=c + "camera_info", frameId=f, frameSkipCount=3)
+    if not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
+    for ns, path in lidars.items():
+        add("Scan_" + ns, "ROS2RtxLidarHelper", renderProductPath=path, topicName=f"/{ns}/scan", type="laser_scan", frameId=f"{ns}/lidar", resetSimulationTimeOnStop=True, useSystemTime=False)
+    og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
+
+
+class Ros:
+    def __init__(self, robots):
+        import rclpy
+        from builtin_interfaces.msg import Time
+        from geometry_msgs.msg import TransformStamped, Twist
+        from nav_msgs.msg import Odometry
+        from sensor_msgs.msg import LaserScan
+        from tf2_msgs.msg import TFMessage
+        from rclpy.executors import SingleThreadedExecutor
+        from rclpy.qos import QoSProfile, DurabilityPolicy
+        self.Time, self.TF, self.Odom, self.Scan, self.TFM = Time, TransformStamped, Odometry, LaserScan, TFMessage; rclpy.init(); n = self.n = rclpy.create_node("int4_sim")
+        self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
+        self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None
+        for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
+        st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
+        a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
+        st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.tfs.publish(TFMessage(transforms=st))
+
+    @staticmethod
+    def mul(a, b):
+        w, x, y, z = a; W_, X, Y, Z = b
+        return (w*W_-x*X-y*Y-z*Z, w*X+x*W_+y*Z-z*Y, w*Y-x*Z+y*W_+z*X, w*Z+x*Y-y*X+z*W_)
+
+    def on_cmd(self, r, m): r.want[:] = np.clip(np.nan_to_num([m.linear.x, m.linear.y, m.angular.z]), [-0.8, -0.6, -1.2], [2.0, 0.6, 1.2]); r.cmd_t = sim_t()
+
+    def stamp(self, t): return self.Time(sec=int(t), nanosec=int((t - int(t)) * 1e9))
+
+    def tf(self, parent, child, p, q, t):
+        m = self.TF(); m.header.stamp = self.stamp(t); m.header.frame_id = parent; m.child_frame_id = child; v, o = m.transform.translation, m.transform.rotation
+        v.x, v.y, v.z = map(float, p); o.w, o.x, o.y, o.z = map(float, q); return m
+
+    def publish(self, t):
+        self.tfp.publish(self.TFM(transforms=[self.tf(f"{r.ns}/odom", f"{r.ns}/base", r.pos, r.q, t) for r in self.robots]))
+        for r in self.robots:
+            m = self.Odom(); m.header.stamp = self.stamp(t); m.header.frame_id = f"{r.ns}/odom"; m.child_frame_id = f"{r.ns}/base"; p = m.pose.pose
+            p.position.x, p.position.y, p.position.z = map(float, r.pos); p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z = map(float, r.q)
+            m.twist.twist.linear.x, m.twist.twist.linear.y = float(r.v[0]), float(r.v[1]); m.twist.twist.angular.z = float(r.w[2]); self.odom[r.ns].publish(m)
+        for _ in range(4): self.ex.spin_once(timeout_sec=0)
+
+    def send_scan(self, t, rng):
+        m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = "robot2/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
+        m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist(); self.scan.publish(m)
+
+
+def main():
+    T1.enable_extension("isaacsim.ros2.bridge"); T1.enable_extension("isaacsim.sensors.rtx"); app.update()
+    root = T1.get_assets_root_path(); ctx = omni.usd.get_context(); ctx.open_stage(T1.HOSPITAL_USD)
+    for _ in range(5): app.update()
+    stage = ctx.get_stage(); print(f"[SCENE] {T1.prune_hospital_scene(stage)} 개 끔 (원본과 같은 정리)", flush=True)
+    if not A.no_people:
+        if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
+        print("[PEOPLE]", T1.spawn_hospital_people(stage, root), [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
+    world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
+    robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
+    for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
+    r1, r2 = robots; a = math.radians(18) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
+    cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
+                                    orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
+    cam.set_clipping_range(0.05, 50.0)
+    for k, v in (("focalLength", 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
+    L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
+    lid = {}
+    for r in robots:
+        if r is r2 and A.lidar2 == "ray": continue
+        _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
+        lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
+    world.reset(); graph(cam, lid)
+    for r in robots: r.ready()
+    world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
+    for r in robots: r.read()
+    ros = Ros(robots); sq = None
+    if A.lidar2 == "ray":
+        from omni.physx import get_physx_scene_query_interface
+        sq = get_physx_scene_query_interface()
+    tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
+    if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
+    print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
+    while app.is_running():
+        world.step(render=True); k += 1
+        if not world.is_playing(): continue
+        t = sim_t(); now = world.current_time
+        for r in robots:
+            r.read()
+            if t - r.cmd_t > 0.5: r.want[:] = 0
+            r.cmd[:] = 0.65 * r.cmd + 0.35 * r.want                # 원본과 같은 부드럽게 하기
+            if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
+            if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
+        ros.publish(t)
+        if sq and k % 5 == 0: ros.send_scan(t, ray_scan(sq, r2))
+        # 보기용 카메라: 뒤에서 부드럽게 따라간다
+        view = A.view
+        if view == "auto":
+            if np.abs(r2.cmd).max() > 0.05: who = r2; keep = t
+            elif t - keep > 3: who = r1
+        elif view != "both": who = r1 if view == "robot1" else r2
+        if view == "both":
+            mid = (r1.pos + r2.pos) / 2; d = max(3.0, 1.0 * float(np.linalg.norm(r1.pos - r2.pos)) + 1.5); e = mid + np.array([0.75 * d, -0.35 * d, 0.65 * d]); tg = mid
+        else: f = np.array([math.cos(who.yaw), math.sin(who.yaw), 0]); e = who.pos - 2.4 * f + [0, 0, 1.4]; tg = who.pos + 0.8 * f
+        al = 1.0 if eye is None or np.linalg.norm(e - eye[0]) > 5 else 0.06
+        eye = (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1])); set_camera_view(eye=eye[0], target=eye[1])
+        if now - log_t > 5:
+            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots), flush=True); log_t = now; last_w, last_s = wt, now
+        if not A.no_cap:
+            late = (now - s0) - (time.time() - w0)
+            if late > 0: time.sleep(min(late, 0.05))
+            elif late < -0.2: w0, s0 = time.time(), now            # 밀린 시간은 따라잡지 않는다
+
+
+try: main()
+except Exception:
+    import traceback; traceback.print_exc(); raise
+finally: app.close()
