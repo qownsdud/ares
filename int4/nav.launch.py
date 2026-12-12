@@ -30,8 +30,8 @@ def setup(ctx):
     if lc("mission") == "true":
         out += [Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen", parameters=[lc("config"), {**SIM, "map_topic": "/map_web", "time_limit_s": float(lc("time_limit"))}]),
                 Node(package="ares_mission", executable="robot_task_server", name="robot_task_server", output="screen", parameters=[SIM])]
-    if lc("rosbridge") == "true":       # 웹은 /map 을 구독한다 → 이 묶음에서만 1 Hz 지도로 바꿔 준다 (웹 코드는 그대로)
-        out.append(GroupAction([SetRemap("/map", "/map_web"), IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(share("rosbridge_server"), "launch", "rosbridge_websocket_launch.xml")), launch_arguments={"port": lc("port"), "use_sim_time": "true"}.items())]))
+    if lc("rosbridge") == "true":       # 웹은 /map 을 구독한다 → 이 묶음에서만 천천히 오는 지도 (/map_ui) 로 바꿔 준다 (웹 코드는 그대로)
+        out.append(GroupAction([SetRemap("/map", "/map_ui"), IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(share("rosbridge_server"), "launch", "rosbridge_websocket_launch.xml")), launch_arguments={"port": lc("port"), "use_sim_time": "true"}.items())]))
     return out
 
 
