@@ -1,0 +1,34 @@
+{
+  "sim_t": 44.0,
+  "go2_1_pos": [
+    -2.187,
+    9.995,
+    0.42
+  ],
+  "go2_2_pos": [
+    4.122,
+    9.528,
+    0.45
+  ],
+  "go2_1_recoveries": 0,
+  "go2_2_recoveries": 0,
+  "reachable_free_m2": 191.66,
+  "visited_rooms": [],
+  "confirmed_blocked_rooms": [
+    "Room_CN6",
+    "Room_CN7"
+  ],
+  "candidate_frontiers_remaining": 13,
+  "doorway_yield_events": 453,
+  "explorer_completed": false,
+  "reported_victims": [
+    {
+      "id": 1,
+      "x": 2.36,
+      "y": 14.66,
+      "conf": 0.89,
+      "path_distance_m": 11.48,
+      "delivered": true
+    }
+  ]
+}

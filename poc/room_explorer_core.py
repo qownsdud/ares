@@ -310,12 +310,15 @@ def apply_balanced_room_and_corridor_layout(
             else:
                 fx_new, fy_new = fx, fy
 
-            # Never let a fire zone sit inside or right in front of an open 1.26m enterable room doorway!
+            # Never let a fire zone sit inside/in front of an open 1.26m room doorway OR on top of lobby robot spawns!
             encroaches_open_room = any(
                 math.hypot(fx_new - dfx, fy_new - dfy) < 1.95
                 or math.hypot(fx_new - rx, fy_new - ry) < 2.15
                 or point_to_segment_dist(fx_new, fy_new, cx, cy, rx, ry) < 1.65
                 for (dfx, dfy, rx, ry, cx, cy) in enterable_specs
+            ) or any(
+                math.hypot(fx_new - float(sp[0]), fy_new - float(sp[1])) < 2.25
+                for sp in spawn_positions
             )
             em_prim = stage.GetPrimAtPath(f"/World/Disaster/FlowFire/Fire_{tag}")
             emb_prim = stage.GetPrimAtPath(f"/World/Disaster/Embers/{tag}")
@@ -591,6 +594,7 @@ def plan_astar_doorway_aware(
     goal_xy: Tuple[float, float],
     max_expansions: int = 180000,
     snap_to_reachable: bool = False,
+    use_static_only: bool = False,
 ) -> Tuple[List[Tuple[float, float]], Tuple[float, float], bool]:
     """Full-building (80m x 46m) doorway-centered A* (< 12 ms even on 70m+ cross-hospital goals, zero straight-line wall cuts)."""
     ch, cw, cres = pgrid["ch"], pgrid["cw"], pgrid["cres"]
@@ -598,7 +602,7 @@ def plan_astar_doorway_aware(
     sr, sc = xy_to_cell(pgrid, start_xy)
     gr, gc = xy_to_cell(pgrid, safe_goal)
 
-    blocked = pgrid["blocked_nav"].copy()
+    blocked = (pgrid["blocked_static"] if use_static_only else pgrid.get("blocked_nav", pgrid["blocked_static"])).copy()
     # Restrict navigation to explored free/rough space + immediate 1.2m frontier buffer (NEVER route through
     # hundreds of thousands of unknown void cells outside hospital walls — makes 70m A* 25x faster < 30ms
     # and guarantees paths stay strictly inside mapped corridors & doorways!)
@@ -754,6 +758,7 @@ class RoomAwareFrontierExplorer:
         self.stall_timeout_s = float(stall_timeout_s)
 
         self.blacklist: List[Tuple[float, float]] = []
+        self._blacklist_ts: List[float] = []
         self.visited_rooms: Set[str] = set()
         self.confirmed_blocked_rooms: Set[str] = set()
         self.room_entry_targets: Dict[str, Tuple[float, float]] = {}
@@ -765,9 +770,28 @@ class RoomAwareFrontierExplorer:
 
         self._anchor_dist: float = 1e9
         self._anchor_sim_t: float = 0.0
-        self._retry_used: bool = False
+        self._last_retry_clear_t: float = -20.0
         self._zero_ticks: int = 0
         self.completed: bool = False
+
+    def add_blacklist(self, x: float, y: float, sim_t: float = 0.0) -> None:
+        self.blacklist.append((float(x), float(y)))
+        self._blacklist_ts.append(float(sim_t))
+
+    def prune_expired_blacklist(self, sim_t: float, ttl_s: float = 28.0) -> None:
+        if not self.blacklist:
+            self._blacklist_ts.clear()
+            return
+        while len(self._blacklist_ts) < len(self.blacklist):
+            self._blacklist_ts.append(sim_t)
+        kept_xy: List[Tuple[float, float]] = []
+        kept_ts: List[float] = []
+        for xy, ts in zip(self.blacklist, self._blacklist_ts):
+            if (sim_t - ts) <= ttl_s:
+                kept_xy.append(xy)
+                kept_ts.append(ts)
+        self.blacklist = kept_xy
+        self._blacklist_ts = kept_ts
 
     def is_blacklisted(self, x: float, y: float, radius: float = 0.95) -> bool:
         return any(math.hypot(x - bx, y - by) < radius for bx, by in self.blacklist)
@@ -821,6 +845,7 @@ class RoomAwareFrontierExplorer:
 
         Returns (target_xy or None if complete, target_kind, newly_entered_room_or_None).
         """
+        self.prune_expired_blacklist(sim_t, ttl_s=28.0)
         reach, bfs_dist = compute_reachable_bfs(pgrid, pos_xy, use_static_only=True)
         cres = pgrid["cres"]
         ch, cw = pgrid["ch"], pgrid["cw"]
@@ -849,14 +874,14 @@ class RoomAwareFrontierExplorer:
                 self.current_target = None
             elif not np.isfinite(bfs_dist[tr, tc]):
                 # Newly discovered obstacle/fire cut off this target -> blacklist & immediately pick next
-                self.blacklist.append((tx, ty))
+                self.add_blacklist(tx, ty, sim_t)
                 self.current_target = None
             else:
                 if d_cur < self._anchor_dist - 0.30:
                     self._anchor_dist = d_cur
                     self._anchor_sim_t = sim_t
                 elif sim_t - self._anchor_sim_t > self.stall_timeout_s:
-                    self.blacklist.append((tx, ty))
+                    self.add_blacklist(tx, ty, sim_t)
                     self.current_target = None
 
                 # Keep driving smoothly toward valid active target unless a newly opened adjacent room (< 5.5m) beckons!
@@ -984,15 +1009,19 @@ class RoomAwareFrontierExplorer:
             self._anchor_sim_t = sim_t
             return self.current_target, self.current_target_kind, newly_entered
 
-        # Zero candidates left: run 1 blacklist retry pass before declaring 100% completion!
-        if self.blacklist and not self._retry_used and self.reachable_free_m2 > 15.0:
-            self._retry_used = True
+        # Zero candidates left: clear temporary blacklist on cooldown so transient doorway traffic NEVER halts exploration!
+        if self.blacklist and (sim_t - self._last_retry_clear_t >= 6.0):
+            self._last_retry_clear_t = sim_t
             self.blacklist.clear()
+            self._blacklist_ts.clear()
             self._zero_ticks = 0
             return self.step_explorer(pgrid, pos_xy, yaw, sim_t)
 
-        self._zero_ticks += 1
-        if self._zero_ticks >= 3 and self.reachable_free_m2 > 15.0:
+        # True full-hospital completion requires empty blacklist + 6 consecutive zero-candidate checks + >=480 m^2 mapped
+        # (full reachable hospital is ~762 m^2; 300s fallback covers custom small-arena smoke maps).
+        if not self.blacklist:
+            self._zero_ticks += 1
+        if self._zero_ticks >= 6 and (self.reachable_free_m2 >= 480.0 or sim_t >= 300.0):
             self.completed = True
             self.current_target = None
             self.current_target_kind = "EXPLORATION_COMPLETE"
@@ -1026,8 +1055,8 @@ def resolve_doorway_traffic_yield(
     if sep > 2.45:
         return None, None, -1
 
-    active1 = mode1 in ("RVIZ_GOAL", "EXPLORE", "PATROL")
-    active2 = mode2 in ("RVIZ_GOAL", "EXPLORE", "PATROL")
+    active1 = mode1 in ("RVIZ_GOAL", "EXPLORE", "PATROL", "SUPPLY_DISPATCH", "SUPPLY_CLEAR")
+    active2 = mode2 in ("RVIZ_GOAL", "EXPLORE", "PATROL", "SUPPLY_DISPATCH", "SUPPLY_CLEAR")
     if not (active1 or active2):
         return None, None, -1
 
@@ -1058,14 +1087,22 @@ def resolve_doorway_traffic_yield(
         return None, None, -1
 
     # Strict asymmetric priority order (guarantees zero symmetric deadlock):
-    # 1. Robot ALREADY deep inside a doorway throat (edt < 0.64m) clears the doorway first!
+    # 0. An idle/STANDBY robot NEVER blocks an actively navigating robot!
+    # 1. Supply dispatch / explicit user RViz goal takes priority over background exploration.
+    # 2. Between two equally active robots, the one ALREADY inside a doorway throat (edt < 0.64m) clears it first!
     in_door1 = edt1 < 0.64
     in_door2 = edt2 < 0.64
-    if in_door1 and not in_door2:
+    if active1 and not active2:
+        yielding_idx = 1
+    elif active2 and not active1:
+        yielding_idx = 0
+    elif mode2 in ("SUPPLY_DISPATCH", "RVIZ_GOAL") and mode1 not in ("SUPPLY_DISPATCH", "RVIZ_GOAL"):
+        yielding_idx = 0
+    elif mode1 in ("SUPPLY_DISPATCH", "RVIZ_GOAL") and mode2 not in ("SUPPLY_DISPATCH", "RVIZ_GOAL"):
+        yielding_idx = 1
+    elif in_door1 and not in_door2:
         yielding_idx = 1
     elif in_door2 and not in_door1:
-        yielding_idx = 0
-    elif mode2 == "RVIZ_GOAL" and mode1 != "RVIZ_GOAL":
         yielding_idx = 0
     else:
         yielding_idx = 1

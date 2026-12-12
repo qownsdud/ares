@@ -55,6 +55,15 @@ ap.add_argument("--no-auto-explore", action="store_true", help="Start Go2_1 in S
 ap.add_argument("--speed-scale", type=float, default=1.50, help="Speed multiplier over baseline (1.50 = +50%% straight boost)")
 ap.add_argument("--verify-json", default="", help="Optional JSON output path for automated verification metrics")
 ap.add_argument("--test-doorway-meet", action="store_true", help="Dispatch Go2_2 into same room doorway as Go2_1 during smoke test")
+ap.add_argument("--no-people", action="store_true", help="Do not spawn default sample NVIDIA Medical Staff character assets")
+ap.add_argument("--people", default="", help="Custom medical staff spawns 'x,y,yaw_deg;...' (empty = 4 default medical staff)")
+ap.add_argument(
+    "--yolo-weights",
+    default=str(POC_DIR / "weights" / "yolo11n.torchscript"),
+    help="YOLO11n TorchScript weights path (COCO class 0 'person' only)",
+)
+ap.add_argument("--yolo-conf", type=float, default=0.38, help="YOLO person confidence threshold")
+ap.add_argument("--enable-yolo-headless", action="store_true", help="Enable camera render products & YOLO in headless test mode")
 ARGS, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -75,6 +84,7 @@ from isaacsim.core.prims import SingleArticulation  # noqa: E402
 from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
 from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
 from isaacsim.core.utils.stage import add_reference_to_stage  # noqa: E402
+from isaacsim.storage.native import get_assets_root_path  # noqa: E402
 from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
 from scipy.ndimage import binary_dilation, distance_transform_edt  # noqa: E402
 
@@ -84,13 +94,14 @@ enable_extension("isaacsim.ros2.bridge")
 simulation_app.update()
 
 import rclpy  # noqa: E402
-from geometry_msgs.msg import Point, PointStamped, PoseStamped, TransformStamped, Twist  # noqa: E402
+from geometry_msgs.msg import Point, PointStamped, Pose, PoseArray, PoseStamped, TransformStamped, Twist  # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath  # noqa: E402
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from rosgraph_msgs.msg import Clock  # noqa: E402
 from sensor_msgs.msg import Image as RosImage, LaserScan  # noqa: E402
-from std_msgs.msg import Bool  # noqa: E402
+from std_msgs.msg import Bool, String  # noqa: E402
+from std_srvs.srv import Trigger  # noqa: E402
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster  # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray  # noqa: E402
 
@@ -98,6 +109,7 @@ import friction_utils  # noqa: E402
 import hospital_patch  # noqa: E402
 import physx_match  # noqa: E402
 import room_explorer_core as rec  # noqa: E402
+import yolo_rescue_core as yrc  # noqa: E402
 from go2_bridge_core import CmdVelHolder  # noqa: E402
 from go2_multi_core import (  # noqa: E402
     FollowCamSmoother,
@@ -133,12 +145,12 @@ ACTION_SCALE = 0.25
 GX = np.round(np.arange(-0.8, 0.8001, 0.1), 4)
 GY = np.round(np.arange(-0.5, 0.5001, 0.1), 4)
 
-# Start Go2_1 & Go2_2 at east entrance of Central Ward Corridor (y = 10.85m) facing 16 alternating open & blocked
-# patient/exam rooms (CS1..8 on South, CN1..8 on North) + connected to Lobby, East Wing, and West Wing!
-SPAWN_1_POS = np.array([2.2, 10.85, 0.44], dtype=np.float32)
-SPAWN_1_YAW = math.radians(180.0)
-SPAWN_2_POS = np.array([4.8, 10.85, 0.44], dtype=np.float32)
-SPAWN_2_YAW = math.radians(180.0)
+# Start Go2_1 & Go2_2 in the spacious Central Hospital Main Lobby Plaza (~7m wide open hall, EDT 2.5~3.4m)
+# connecting directly to the Reception Atrium, Central Ward Corridors, and East Wing!
+SPAWN_1_POS = np.array([7.40, 7.60, 0.44], dtype=np.float32)
+SPAWN_1_YAW = math.radians(150.0)
+SPAWN_2_POS = np.array([8.90, 6.40, 0.44], dtype=np.float32)
+SPAWN_2_YAW = math.radians(150.0)
 
 # Overhead-separated volumetric heights:
 #   - BODY_OBS_Z_LAYERS (0.18, 0.34, 0.50 m above local floor): Go2's true 0.42m body envelope -> catches boxes,
@@ -612,42 +624,78 @@ class ActivePanTiltController:
         confirmed_blocked_rooms: set,
         sim_t: float,
         dt_s: float,
+        locked_target_xyz: Optional[Tuple[float, float, float]] = None,
+        locked_label: str = "",
     ) -> Tuple[float, float, str]:
         rx, ry = float(pos[0]), float(pos[1])
         head_z = float(pos[2]) + 0.16
+
+        # 0. HIGHEST PRIORITY — Person Detection Gaze Lock (Item 3: STOP sweeping/rotating camera while estimating & reporting!)
+        if locked_target_xyz is not None:
+            lx, ly, lz = float(locked_target_xyz[0]), float(locked_target_xyz[1]), float(locked_target_xyz[2])
+            d_xy = max(0.25, math.hypot(lx - rx, ly - ry))
+            bear_l = math.atan2(ly - ry, lx - rx)
+            rel_l = math.atan2(math.sin(bear_l - body_yaw), math.cos(bear_l - body_yaw))
+            tgt_pan = float(np.clip(rel_l, -math.radians(95.0), math.radians(95.0)))
+            pitch_l = math.atan2((lz + 0.35) - head_z, d_xy)
+            tgt_tilt = float(np.clip(pitch_l, -math.radians(30.0), -math.radians(6.0)))
+
+            # Freeze rotation completely inside +-2.5 deg deadband so camera stays rock-steady on detected person!
+            err_p = tgt_pan - self.pan
+            err_t = tgt_tilt - self.tilt
+            if abs(err_p) > math.radians(2.5):
+                self.pan = float(np.clip(self.pan + np.clip(err_p * 0.45, -1.10 * dt_s, 1.10 * dt_s), -math.radians(95.0), math.radians(95.0)))
+            if abs(err_t) > math.radians(2.5):
+                self.tilt = float(np.clip(self.tilt + np.clip(err_t * 0.45, -0.90 * dt_s, 0.90 * dt_s), -math.radians(32.0), -math.radians(6.0)))
+            self.mode = locked_label or "LOCK_PERSON"
+            return self.pan, self.tilt, self.mode
+
         tgt_pan = 0.0
         tgt_tilt = -0.24
         tgt_mode = "SCAN_FWD"
         picked = False
 
-        # 1. Doorway Peeking (look inside adjacent room doorways from the hallway without entering!)
+        # 1. Room-Interior Panoramic Search (when physically inside a room, sweep +-62 deg -> 196 deg total FoV so
+        #    people/medical staff placed in ANY corner of the room are reliably spotted, then Priority 0 locks gaze!)
+        for rname, _dp, _dfx, _dfy, room_x, room_y, _cx, _cy, _odeg, is_ent in rec.HOSPITAL_DOOR_SPECS:
+            if not is_ent:
+                continue
+            if math.hypot(rx - room_x, ry - room_y) < 2.05:
+                tgt_pan = math.radians(62.0) * math.sin(2.6 * sim_t + self.phase_offset)
+                tgt_tilt = -math.radians(11.0)
+                tgt_mode = f"SCAN_ROOM:{rname}"
+                picked = True
+                break
+
+        # 2. Doorway Peeking (look inside adjacent room doorways from the hallway without entering!)
         best_door_d = 3.65
-        for rname, _dp, dfx, dfy, room_x, room_y, _cx, _cy, _odeg, _is_ent in rec.HOSPITAL_DOOR_SPECS:
-            if rname in visited_rooms:
-                continue
-            d_door = math.hypot(dfx - rx, dfy - ry)
-            max_d = 2.35 if (rname in confirmed_blocked_rooms) else 3.60
-            if d_door > max_d or d_door < 0.55 or d_door >= best_door_d:
-                continue
-            # Aim gaze 0.70m inside the doorway toward room interior
-            look_x = 0.58 * dfx + 0.42 * room_x
-            look_y = 0.58 * dfy + 0.42 * room_y
-            bear = math.atan2(look_y - ry, look_x - rx)
-            rel = math.atan2(math.sin(bear - body_yaw), math.cos(bear - body_yaw))
-            if abs(rel) < math.radians(16.0) or abs(rel) > math.radians(102.0):
-                continue
-            # Quick LOS check to doorframe so robot doesn't stare at a solid wall from the wrong corridor
-            ux, uy = (dfx - rx) / d_door, (dfy - ry) / d_door
-            h_los = sq.raycast_closest((rx, ry, max(1.25, head_z)), (ux, uy, 0.0), max(0.3, d_door - 0.28))
-            if h_los["hit"]:
-                col_l = h_los.get("collision", "")
-                if (not is_any_go2(col_l)) and (not is_overhead_collapse(col_l)) and ("Barricade_" not in col_l):
+        if not picked:
+            for rname, _dp, dfx, dfy, room_x, room_y, _cx, _cy, _odeg, _is_ent in rec.HOSPITAL_DOOR_SPECS:
+                if rname in visited_rooms:
                     continue
-            best_door_d = d_door
-            tgt_pan = float(np.clip(rel, -math.radians(95.0), math.radians(95.0)))
-            tgt_tilt = -math.radians(12.0)
-            tgt_mode = f"PEEK:{rname}"
-            picked = True
+                d_door = math.hypot(dfx - rx, dfy - ry)
+                max_d = 2.35 if (rname in confirmed_blocked_rooms) else 3.60
+                if d_door > max_d or d_door < 0.55 or d_door >= best_door_d:
+                    continue
+                # Aim gaze 0.70m inside the doorway toward room interior
+                look_x = 0.58 * dfx + 0.42 * room_x
+                look_y = 0.58 * dfy + 0.42 * room_y
+                bear = math.atan2(look_y - ry, look_x - rx)
+                rel = math.atan2(math.sin(bear - body_yaw), math.cos(bear - body_yaw))
+                if abs(rel) < math.radians(16.0) or abs(rel) > math.radians(102.0):
+                    continue
+                # Quick LOS check to doorframe so robot doesn't stare at a solid wall from the wrong corridor
+                ux, uy = (dfx - rx) / d_door, (dfy - ry) / d_door
+                h_los = sq.raycast_closest((rx, ry, max(1.25, head_z)), (ux, uy, 0.0), max(0.3, d_door - 0.28))
+                if h_los["hit"]:
+                    col_l = h_los.get("collision", "")
+                    if (not is_any_go2(col_l)) and (not is_overhead_collapse(col_l)) and ("Barricade_" not in col_l):
+                        continue
+                best_door_d = d_door
+                tgt_pan = float(np.clip(rel, -math.radians(95.0), math.radians(95.0)))
+                tgt_tilt = -math.radians(12.0)
+                tgt_mode = f"PEEK:{rname}"
+                picked = True
 
         # 2. Look-Before-Turn Corner & Floor Preview (lead upcoming path curvature & tilt down at floor!)
         if (not picked) and nav_mode in ("EXPLORE", "RVIZ_GOAL") and len(path_pts) > path_idx + 1:
@@ -1099,6 +1147,20 @@ def main() -> None:
                 elif child.GetName().startswith("EmergencyRed_"):
                     emergency_lights.append((inten_attr, base_val, idx * 0.9))
 
+        if not ARGS.no_people:
+            assets_root = get_assets_root_path() or ""
+            spawned_medics = yrc.spawn_hospital_medical_staff(stage, assets_root, custom_spec=ARGS.people)
+            print(f"[VISUAL v4] Spawned {len(spawned_medics)} posed Hospital Survivors (Scout->Supply flow): {spawned_medics}", flush=True)
+
+    yolo_detector = None
+    yolo_w_path = Path(ARGS.yolo_weights)
+    if yolo_w_path.exists():
+        yolo_detector = yrc.Yolo11PersonDetector(yolo_w_path, imgsz=416, conf_thresh=ARGS.yolo_conf, use_cuda=True)
+        print(f"[YOLO11n] Loaded person-only detector ({yolo_w_path.name}, conf>={ARGS.yolo_conf:.2f}, device={yolo_detector.device})", flush=True)
+    else:
+        print(f"[YOLO11n WARN] Weights not found at {yolo_w_path}; running without YOLO.", flush=True)
+    victim_mgr = yrc.GazeLockVictimManager(merge_radius_m=1.85, confirm_hits=4, min_lock_s=0.95, post_report_hold_s=1.0)
+
     world = World(stage_units_in_meters=1.0, physics_dt=1.0 / 200.0, rendering_dt=1.0 / 50.0)
     robots: List[Dict] = []
     specs = [
@@ -1225,13 +1287,23 @@ def main() -> None:
         hcam.CreateHorizontalApertureAttr(20.955)
         hcam.CreateClippingRangeAttr(Gf.Vec2f(0.08, 45.0))
         r["head_cam_op"] = hcam.AddTransformOp()
-        if not ARGS.headless:
+        r["cam_pose_basis"] = (
+            np.array([float(r["spawn_pos"][0]), float(r["spawn_pos"][1]), 0.60], dtype=np.float64),
+            np.array([0.0, -1.0, 0.0], dtype=np.float64),
+            np.array([0.0, 0.0, 1.0], dtype=np.float64),
+            np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        )
+        if (not ARGS.headless) or ARGS.enable_yolo_headless:
             rp_head = replicator.create.render_product(hcam_path, (HEAD_CAM_W, HEAD_CAM_H))
             ann_rgb = replicator.AnnotatorRegistry.get_annotator("rgb")
+            ann_depth = replicator.AnnotatorRegistry.get_annotator("distance_to_image_plane")
             ann_rgb.attach([rp_head])
+            ann_depth.attach([rp_head])
             r["head_rgb_annot"] = ann_rgb
+            r["head_depth_annot"] = ann_depth
         else:
             r["head_rgb_annot"] = None
+            r["head_depth_annot"] = None
 
     cam_paths = {
         "go2_1": "/World/FollowCam_Go2_1",
@@ -1274,9 +1346,12 @@ def main() -> None:
             cp, sp = math.cos(gaze_pitch), math.sin(gaze_pitch)
             cy_g, sy_g = math.cos(gaze_yaw), math.sin(gaze_yaw)
             fwd = np.array([cy_g * cp, sy_g * cp, sp], dtype=np.float64)
+            right_u = np.array([sy_g, -cy_g, 0.0], dtype=np.float64)
+            up_u = np.array([-cy_g * sp, -sy_g * sp, cp], dtype=np.float64)
             eye_c = mount_w + 0.075 * fwd
             tgt_c = eye_c + 2.0 * fwd
             set_cam_lookat(r["head_cam_op"], eye_c, tgt_c)
+            r["cam_pose_basis"] = (eye_c, right_u, up_u, fwd)
 
     def update_dead_center_follow_cams(p1, yaw1, p2, yaw2, dt_s: float, sq_ref=None):
         az = 1.0 - math.exp(-max(0.0, dt_s) / 0.20)
@@ -1400,12 +1475,67 @@ def main() -> None:
     pub_gaze_markers = node.create_publisher(MarkerArray, "/ares/gaze_markers", 10)
     pub_explore_done = node.create_publisher(Bool, "/go2_1/explore_done", latched_qos)
 
-    for r in robots:
+    # ARES Control UI (ares_ui / ui_web / ares_mission) live dashboard topics & services!
+    pub_victims = node.create_publisher(PoseArray, "/victims", latched_qos)
+    pub_mission_state = node.create_publisher(String, "/mission/state", 10)
+    pub_mission_candidates = node.create_publisher(String, "/mission/candidates", 10)
+    pub_mission_events = node.create_publisher(String, "/mission/events", 50)
+    pub_robot_status = node.create_publisher(String, "/mission/robot_status", 10)
+    pub_readiness = node.create_publisher(String, "/mission/readiness", 10)
+    mission_ui_state = {"state": "SEARCHING"}
+
+    def publish_ui_event(robot_tag: str, kind: str, text: str):
+        pub_mission_events.publish(
+            String(data=json.dumps({"robot": robot_tag, "kind": kind, "text": text}, ensure_ascii=False))
+        )
+
+    def publish_ui_dashboard_state(stamp_msg):
+        pa = PoseArray()
+        pa.header.stamp = stamp_msg
+        pa.header.frame_id = "map"
+        cand_json = []
+        for vc in victim_mgr.reported_victims():
+            p = Pose()
+            p.position.x = vc.x
+            p.position.y = vc.y
+            p.position.z = 0.0
+            p.orientation.w = 1.0
+            pa.poses.append(p)
+            cand_json.append({
+                "id": vc.cid,
+                "x": round(vc.x, 2),
+                "y": round(vc.y, 2),
+                "confidence": round(vc.max_conf, 2),
+                "path_distance": round(vc.path_distance_m, 2),
+                "status": "SUPPORT",
+                "decision": "SUPPORT",
+                "result": "DELIVERED" if vc.delivered else "PENDING",
+                "reported": True,
+            })
+        pub_victims.publish(pa)
+        pub_mission_candidates.publish(String(data=json.dumps(cand_json, ensure_ascii=False)))
+        pub_mission_state.publish(String(data=mission_ui_state["state"]))
+        r_stat = {
+            "robot1": {"task": robots[0]["nav"]["mode"], "paused": robots[0]["nav"]["mode"] == "STANDBY"},
+            "robot2": {"task": robots[1]["nav"]["mode"], "paused": False, "queue": len(victim_mgr.dispatch_queue)},
+        }
+        pub_robot_status.publish(String(data=json.dumps(r_stat, ensure_ascii=False)))
+        pub_readiness.publish(String(data=json.dumps({
+            "ready": True,
+            "items": [{"name": "map", "ok": True}, {"name": "robot1", "ok": True}, {"name": "robot2", "ok": True}],
+            "last_error": None,
+        })))
+
+    for idx_r, r in enumerate(robots):
         ns = r["ns"]
+        ui_ns = f"robot{idx_r + 1}"
         r["pub_odom"] = node.create_publisher(Odometry, f"/{ns}/odom", 10)
+        r["pub_ui_odom"] = node.create_publisher(Odometry, f"/{ui_ns}/odom", 10)
         r["pub_scan"] = node.create_publisher(LaserScan, f"/{ns}/scan", 10)
         r["pub_costmap"] = node.create_publisher(OccupancyGrid, f"/{ns}/local_costmap", 10)
         r["pub_plan"] = node.create_publisher(RosPath, f"/{ns}/plan", 10)
+        r["pub_ui_plan"] = node.create_publisher(RosPath, f"/{ui_ns}/plan", 10)
+        r["pub_ui_plan_status"] = node.create_publisher(String, f"/{ui_ns}/plan_status", 10)
         r["pub_head_img"] = node.create_publisher(RosImage, f"/{ns}/head_camera/image_raw", 5)
 
     tf_broadcaster = TransformBroadcaster(node)
@@ -1426,6 +1556,7 @@ def main() -> None:
 
     def assign_robot_goal(robot_idx: int, gx: float, gy: float, src: str):
         r = robots[robot_idx]
+        p_now = r["art"].get_world_pose()[0]
         r["nav"]["mode"] = "RVIZ_GOAL"
         r["nav"]["raw_goal"] = np.array([gx, gy], dtype=np.float32)
         r["nav"]["goal"] = np.array([gx, gy], dtype=np.float32)
@@ -1433,12 +1564,49 @@ def main() -> None:
         r["nav"]["backup_timer"] = 0.0
         r["nav"]["pivoting"] = False
         r["nav"]["pivot_dir"] = 0.0
+        r["nav"]["stuck_anchor_xy"] = (float(p_now[0]), float(p_now[1]))
+        r["nav"]["stuck_anchor_t"] = sim_t
+        r["nav"]["escape_until_t"] = 0.0
         print(f"[NAV GOAL -> {r['ns'].upper()}] via {src}: target=({gx:.2f}, {gy:.2f})", flush=True)
 
     node.create_subscription(
         PoseStamped, "/go2_1/goal_pose",
         lambda m: assign_robot_goal(0, float(m.pose.position.x), float(m.pose.position.y), "/go2_1/goal_pose"), 10
     )
+    node.create_subscription(
+        PoseStamped, "/robot1/goal_pose",
+        lambda m: assign_robot_goal(0, float(m.pose.position.x), float(m.pose.position.y), "/robot1/goal_pose"), 10
+    )
+    node.create_subscription(
+        PoseStamped, "/robot2/goal_pose",
+        lambda m: assign_robot_goal(1, float(m.pose.position.x), float(m.pose.position.y), "/robot2/goal_pose"), 10
+    )
+
+    def _on_ui_start(_req, res):
+        explorer.completed = False
+        explorer.blacklist.clear()
+        explorer._blacklist_ts.clear()
+        explorer._zero_ticks = 0
+        robots[0]["nav"]["mode"] = "EXPLORE"
+        robots[0]["nav"]["replan_needed"] = True
+        mission_ui_state["state"] = "SEARCHING"
+        publish_ui_event("robot1", "state", "관제 출동 명령 수신 — 자율 정찰 시작")
+        res.success, res.message = True, "SEARCHING"
+        return res
+
+    def _on_ui_stop(_req, res):
+        for rb in robots:
+            rb["nav"]["mode"] = "STANDBY"
+            rb["nav"]["goal"] = None
+            rb["nav"]["path_pts"] = []
+        mission_ui_state["state"] = "IDLE"
+        publish_ui_event("", "warn", "관제 정지 명령 수신 — 전 로봇 대기")
+        res.success, res.message = True, "STOPPED"
+        return res
+
+    node.create_service(Trigger, "/start_mission", _on_ui_start)
+    node.create_service(Trigger, "/mission/start", _on_ui_start)
+    node.create_service(Trigger, "/mission/stop", _on_ui_stop)
     node.create_subscription(
         PoseStamped, "/goal_pose",
         lambda m: assign_robot_goal(0, float(m.pose.position.x), float(m.pose.position.y), "/goal_pose"), 10
@@ -1574,7 +1742,50 @@ def main() -> None:
                 rm.text = f"BLOCKED: {rname}"
             ma.markers.append(rm)
 
-        # 5. Exploration HUD banner above hospital center
+        # 5. Detected & Reported Medical-Staff / Survivors (3D markers + support delivery status!)
+        for vc in victim_mgr.reported_victims():
+            vm = Marker()
+            vm.header.stamp = stamp_msg
+            vm.header.frame_id = "map"
+            vm.ns = "victims_3d"
+            vm.id = vc.cid * 2
+            vm.type = Marker.CYLINDER
+            vm.action = Marker.ADD
+            vm.pose.position.x = vc.x
+            vm.pose.position.y = vc.y
+            vm.pose.position.z = 0.45
+            vm.pose.orientation.w = 1.0
+            vm.scale.x = vm.scale.y = 0.52
+            vm.scale.z = 0.90
+            if vc.delivered:
+                vm.color.r, vm.color.g, vm.color.b, vm.color.a = 0.15, 1.0, 0.45, 0.88
+            else:
+                vm.color.r, vm.color.g, vm.color.b, vm.color.a = 1.0, 0.78, 0.10, 0.90
+            ma.markers.append(vm)
+
+            vt = Marker()
+            vt.header.stamp = stamp_msg
+            vt.header.frame_id = "map"
+            vt.ns = "victims_3d"
+            vt.id = vc.cid * 2 + 1
+            vt.type = Marker.TEXT_VIEW_FACING
+            vt.action = Marker.ADD
+            vt.pose.position.x = vc.x
+            vt.pose.position.y = vc.y
+            vt.pose.position.z = 1.18
+            vt.pose.orientation.w = 1.0
+            vt.scale.z = 0.38
+            if vc.delivered:
+                vt.color.r, vt.color.g, vt.color.b, vt.color.a = 0.22, 1.0, 0.50, 1.0
+                vt.text = f"PERSON #{vc.cid} [SUPPLIED] ({vc.path_distance_m:.1f}m)"
+            else:
+                vt.color.r, vt.color.g, vt.color.b, vt.color.a = 1.0, 0.86, 0.18, 1.0
+                vt.text = f"PERSON #{vc.cid} [GO2_2 EN ROUTE] ({vc.path_distance_m:.1f}m)"
+            ma.markers.append(vt)
+
+        # 6. Exploration & Rescue HUD banner above Go2_1
+        n_rep = len(victim_mgr.reported_victims())
+        n_sup = sum(1 for v in victim_mgr.reported_victims() if v.delivered)
         hud = Marker()
         hud.header.stamp = stamp_msg
         hud.header.frame_id = "map"
@@ -1591,13 +1802,13 @@ def main() -> None:
             hud.color.r, hud.color.g, hud.color.b, hud.color.a = 1.0, 0.88, 0.15, 1.0
             hud.text = (
                 f"MAP COMPLETE! Free={explorer.reachable_free_m2:.0f}m2 | "
-                f"Rooms Entered={len(explorer.visited_rooms)} | Blocked={len(explorer.confirmed_blocked_rooms)}"
+                f"Persons={n_rep}(Supplied={n_sup}) | Rooms={len(explorer.visited_rooms)}"
             )
         else:
             hud.color.r, hud.color.g, hud.color.b, hud.color.a = 0.75, 1.0, 0.85, 1.0
             hud.text = (
                 f"EXPLORE [{explorer.current_target_kind}] {explorer.reachable_free_m2:.0f}m2 | "
-                f"Rooms In/Out={len(explorer.visited_rooms)} | Blocked={len(explorer.confirmed_blocked_rooms)}"
+                f"Persons={n_rep}(Supplied={n_sup}) | Rooms In/Out={len(explorer.visited_rooms)}"
             )
         ma.markers.append(hud)
 
@@ -1687,8 +1898,42 @@ def main() -> None:
 
         pub_gaze_markers.publish(gma)
 
-    def publish_head_camera_image(idx_cam: int, stamp_msg):
-        """Publish 320x200 10Hz gimbal-stabilized 1st-person RGB view with HUD banner to RViz2!"""
+    def dispatch_go2_2_next_victim(cur_sim_t: float):
+        """Dispatch Go2_2 automatically to the next reported person's safe standoff coordinate!"""
+        r2 = robots[1]
+        if r2["nav"]["mode"] in ("RVIZ_GOAL", "SUPPLY_DISPATCH", "SUPPLY_DELIVER") or victim_mgr.active_delivery is not None:
+            return
+        if not victim_mgr.dispatch_queue:
+            return
+        vc = victim_mgr.dispatch_queue.popleft()
+        if cached_pgrid[1] is not None:
+            p2_now = r2["art"].get_world_pose()[0]
+            vc.standoff_xy = yrc.compute_safe_victim_standoff_goal(
+                cached_pgrid[1], (vc.x, vc.y), (float(p2_now[0]), float(p2_now[1])), standoff_m=0.85
+            )
+        victim_mgr.active_delivery = vc
+        gx, gy = vc.standoff_xy
+        r2["nav"]["mode"] = "SUPPLY_DISPATCH"
+        r2["nav"]["raw_goal"] = np.array([gx, gy], dtype=np.float32)
+        r2["nav"]["goal"] = np.array([gx, gy], dtype=np.float32)
+        r2["nav"]["replan_needed"] = True
+        r2["nav"]["backup_timer"] = 0.0
+        r2["nav"]["pivoting"] = False
+        r2["nav"]["pivot_dir"] = 0.0
+        p2_cur = r2["art"].get_world_pose()[0]
+        r2["nav"]["stuck_anchor_xy"] = (float(p2_cur[0]), float(p2_cur[1]))
+        r2["nav"]["stuck_anchor_t"] = cur_sim_t
+        r2["nav"]["escape_until_t"] = 0.0
+        mission_ui_state["state"] = "DISPATCH_R2"
+        msg_txt = (
+            f"보급로봇(Go2_2) 출동 -> 요구조자 #{vc.cid} 위치=({vc.x:.2f},{vc.y:.2f}) "
+            f"전달점=({gx:.2f},{gy:.2f}) 경로거리={vc.path_distance_m:.1f}m"
+        )
+        print(f"[DISPATCH GO2_2] {msg_txt} @ t={cur_sim_t:.1f}s", flush=True)
+        publish_ui_event("robot2", "state", msg_txt)
+
+    def publish_head_camera_image(idx_cam: int, stamp_msg, cur_sim_t: float, raw_poses_now):
+        """Run YOLO11n person-only detection + OpenCV box overlay + 3D gaze-lock & report on BOTH robot cameras!"""
         r = robots[idx_cam]
         if r["head_rgb_annot"] is None:
             return
@@ -1696,14 +1941,64 @@ def main() -> None:
         if raw is None or getattr(raw, "ndim", 0) != 3 or raw.shape[0] == 0:
             return
         rgb = np.ascontiguousarray(raw[:, :, :3], dtype=np.uint8).copy()
-        # Draw compact dark top HUD bar + crisp robot gaze telemetry without obscuring view
+
+        dets: List[yrc.PersonDetection3D] = []
+        newly_rep: List[yrc.VictimCluster] = []
+        if yolo_detector is not None:
+            depth_raw = r["head_depth_annot"].get_data() if r.get("head_depth_annot") is not None else None
+            eye_c, right_u, up_u, fwd_u = r["cam_pose_basis"]
+            peer_xy_now = raw_poses_now[1 - idx_cam][0][:2]
+            dets = yolo_detector.detect_persons_with_3d(
+                rgb,
+                depth_raw,
+                eye_c,
+                right_u,
+                up_u,
+                fwd_u,
+                focal_mm=16.5,
+                horiz_aperture_mm=20.955,
+                peer_xy=peer_xy_now,
+                check_fallen_90deg=(step % 15 == 0),
+            )
+            if dets:
+                # Strict Scout-First role division: ONLY Scout Go2_1 (idx_cam == 0) discovers & reports new survivors
+                # to dispatch Supply Go2_2; Go2_2's camera still visualizes YOLO boxes & delivery status in RViz2!
+                newly_rep = victim_mgr.process_detections(
+                    idx_cam,
+                    raw_poses_now[idx_cam][0],
+                    dets,
+                    cur_sim_t,
+                    cached_pgrid[1],
+                    (float(SPAWN_1_POS[0]), float(SPAWN_1_POS[1])),
+                    cached_pgrid[0],
+                    allow_new_discovery=(idx_cam == 0),
+                )
+                yrc.annotate_person_detections_opencv(rgb, dets)
+
+        # Draw compact dark top HUD bar + crisp robot gaze & YOLO status without obscuring view
         rgb[:22, :, :] = (rgb[:22, :, :].astype(np.uint16) * 35 // 100).astype(np.uint8)
-        col_txt = (45, 255, 110) if idx_cam == 0 else (40, 225, 255)
+        is_locked = r["gaze_mode"].startswith("LOCK_PERSON") or r["gaze_mode"].startswith("REPORTED")
+        col_txt = (255, 215, 45) if is_locked else ((45, 255, 110) if idx_cam == 0 else (40, 225, 255))
         hud_str = (
             f"{r['ns'].upper()} [{r['gaze_mode']}] "
-            f"Pan:{math.degrees(r['head_pan']):+4.0f}d Tilt:{math.degrees(r['head_tilt']):+3.0f}d"
+            f"Pan:{math.degrees(r['head_pan']):+4.0f}d YOLO:{len(dets)}"
         )
-        cv2.putText(rgb, hud_str, (6, 15), cv2.FONT_HERSHEY_SIMPLEX, 0.41, col_txt, 1, cv2.LINE_AA)
+        cv2.putText(rgb, hud_str, (6, 15), cv2.FONT_HERSHEY_SIMPLEX, 0.40, col_txt, 1, cv2.LINE_AA)
+
+        for vc in newly_rep:
+            bgr_snap = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            ok_j, jpg_buf = cv2.imencode(".jpg", bgr_snap, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            if ok_j:
+                vc.best_jpeg = jpg_buf.tobytes()
+            mission_ui_state["state"] = "VICTIM_FOUND"
+            rep_txt = (
+                f"요구조자 #{vc.cid} 위치 확정·보고 완료: ({vc.x:.2f}, {vc.y:.2f}) "
+                f"신뢰도={vc.max_conf:.2f} 경로거리={vc.path_distance_m:.1f}m"
+            )
+            print(f"[VICTIM REPORTED] {rep_txt} @ t={cur_sim_t:.1f}s", flush=True)
+            publish_ui_event("robot1", "victim", rep_txt)
+            publish_ui_dashboard_state(stamp_msg)
+            dispatch_go2_2_next_victim(cur_sim_t)
 
         msg = RosImage()
         msg.header.stamp = stamp_msg
@@ -1844,7 +2139,7 @@ def main() -> None:
                 sc.ranges = ranges.tolist()
                 rs["pub_scan"].publish(sc)
 
-            # Update 2-DoF Active Pan-Tilt Gaze Head at 25 Hz & cast directional doorway-peek / corner-floor rays at 10 Hz!
+            # Update 2-DoF Active Pan-Tilt Gaze Head at 25 Hz (freezes rotation immediately when locked on a person!)
             if step % 2 == idx_s:
                 rs = robots[idx_s]
                 ps, qs = raw_poses[idx_s]
@@ -1852,6 +2147,7 @@ def main() -> None:
                 rots = quat_to_rot_matrix(qs)
                 yaws = math.atan2(float(rots[1, 0]), float(rots[0, 0]))
                 up_z = float(rots[2, 2])
+                lock_xyz, lock_lbl, _ = victim_mgr.get_locked_target_for_robot(idx_s, sim_t)
                 pan_rad, tilt_rad, gmode = rs["gaze_ctrl"].update(
                     sq,
                     ps,
@@ -1864,6 +2160,8 @@ def main() -> None:
                     explorer.confirmed_blocked_rooms,
                     sim_t,
                     0.04,
+                    locked_target_xyz=lock_xyz,
+                    locked_label=lock_lbl,
                 )
                 rs["head_pan"] = pan_rad
                 rs["head_tilt"] = tilt_rad
@@ -1909,7 +2207,9 @@ def main() -> None:
         # Step Go2_1 Autonomous Room-Aware Reachable Frontier Explorer (~2.0 Hz or immediately upon goal clear)
         r0 = robots[0]
         if r0["nav"]["mode"] == "EXPLORE" and cached_pgrid[0] is not None:
-            if (sim_t - last_explorer_step_t >= 0.50) or (r0["nav"]["goal"] is None):
+            if r0["nav"]["gait_mode"] in ("PERSON_ESTIMATE", "TRAFFIC_YIELD", "WAIT_PEER_DOORWAY"):
+                explorer._anchor_sim_t = sim_t
+            elif (sim_t - last_explorer_step_t >= 0.50) or (r0["nav"]["goal"] is None):
                 p0_xy = (float(raw_poses[0][0][0]), float(raw_poses[0][0][1]))
                 rot0 = quat_to_rot_matrix(raw_poses[0][1])
                 yaw0 = math.atan2(float(rot0[1, 0]), float(rot0[0, 0]))
@@ -1953,14 +2253,55 @@ def main() -> None:
                         r0["nav"]["goal"] = new_g
                         r0["nav"]["replan_needed"] = True
 
-        # Multi-robot narrow-doorway right-of-way arbitration (prevents doorway wedging!)
+        # Dispatch Go2_2 if any reported victim is waiting in queue
+        dispatch_go2_2_next_victim(sim_t)
+
+        # Multi-robot doorway & supply-corridor bottleneck arbitration (Control UI traffic.py + aside() off-path pocket!)
         yield_action, yield_retreat_xy, yield_idx = (None, None, -1)
         if cached_pgrid[0] is not None:
-            yield_action, yield_retreat_xy, yield_idx = rec.resolve_doorway_traffic_yield(
-                cached_pgrid[0],
-                raw_poses[0][0], robots[0]["nav"]["mode"], robots[0]["nav"]["path_pts"], robots[0]["nav"]["path_idx"], robots[0]["breadcrumbs"],
-                raw_poses[1][0], robots[1]["nav"]["mode"], robots[1]["nav"]["path_pts"], robots[1]["nav"]["path_idx"], robots[1]["breadcrumbs"],
-            )
+            # 1a. If Go2_2 is actively delivering supplies / executing user goal, move Go2_1 >=1.05m off Go2_2's planned route!
+            if robots[1]["nav"]["mode"] in ("SUPPLY_DISPATCH", "RVIZ_GOAL") and robots[1]["nav"]["path_pts"]:
+                pocket_xy = yrc.compute_off_path_yield_pocket(
+                    cached_pgrid[0],
+                    raw_poses[0][0][:2],
+                    raw_poses[1][0][:2],
+                    robots[1]["nav"]["path_pts"],
+                    robots[1]["nav"]["path_idx"],
+                )
+                if pocket_xy is not None:
+                    yield_idx = 0
+                    if math.hypot(float(raw_poses[0][0][0]) - pocket_xy[0], float(raw_poses[0][0][1]) - pocket_xy[1]) > 0.30:
+                        yield_action, yield_retreat_xy = "RETREAT", pocket_xy
+                    else:
+                        yield_action, yield_retreat_xy = "HOLD", None
+            # 1b. Conversely, if Go2_2 is idle/clearing (STANDBY / SUPPLY_CLEAR) and blocking Go2_1's active exploration/goal path,
+            #     move Go2_2 >=1.05m off Go2_1's planned path into a wide hallway pocket so doorways never stay blocked!
+            elif (
+                robots[1]["nav"]["mode"] in ("STANDBY", "SUPPLY_CLEAR")
+                and robots[0]["nav"]["mode"] in ("EXPLORE", "RVIZ_GOAL")
+                and robots[0]["nav"]["path_pts"]
+                and cached_pgrid[1] is not None
+            ):
+                pocket_r2 = yrc.compute_off_path_yield_pocket(
+                    cached_pgrid[1],
+                    raw_poses[1][0][:2],
+                    raw_poses[0][0][:2],
+                    robots[0]["nav"]["path_pts"],
+                    robots[0]["nav"]["path_idx"],
+                )
+                if pocket_r2 is not None:
+                    yield_idx = 1
+                    if math.hypot(float(raw_poses[1][0][0]) - pocket_r2[0], float(raw_poses[1][0][1]) - pocket_r2[1]) > 0.30:
+                        yield_action, yield_retreat_xy = "RETREAT", pocket_r2
+                    else:
+                        yield_action, yield_retreat_xy = "HOLD", None
+            # 2. Fallback doorway priority arbiter when inside tight doorway throats
+            if yield_action is None:
+                yield_action, yield_retreat_xy, yield_idx = rec.resolve_doorway_traffic_yield(
+                    cached_pgrid[0],
+                    raw_poses[0][0], robots[0]["nav"]["mode"], robots[0]["nav"]["path_pts"], robots[0]["nav"]["path_idx"], robots[0]["breadcrumbs"],
+                    raw_poses[1][0], robots[1]["nav"]["mode"], robots[1]["nav"]["path_pts"], robots[1]["nav"]["path_idx"], robots[1]["breadcrumbs"],
+                )
             if yield_action is not None:
                 doorway_yield_events += 1
 
@@ -2015,7 +2356,7 @@ def main() -> None:
             ext_cmd = np.array(r["holder"].get(now_mono), dtype=np.float32)
             has_ext = r["holder"].active(now_mono)
 
-            is_moving = has_ext or nav["mode"] in ("RVIZ_GOAL", "EXPLORE")
+            is_moving = has_ext or nav["mode"] in ("RVIZ_GOAL", "EXPLORE", "SUPPLY_DISPATCH", "SUPPLY_CLEAR")
             if is_moving or (step % 4 == idx * 2):
                 r["height_scan"] = raycast_height_scan(sq, pos, yaw, r["prim"])
                 if step % 5 == idx * 2:
@@ -2029,15 +2370,25 @@ def main() -> None:
             else:
                 dwa_obs = r["live_close_w"]
 
+            _, _, hold_for_person_est = victim_mgr.get_locked_target_for_robot(idx, sim_t)
+
             if has_ext:
                 cmd = ext_cmd
                 nav["gait_mode"] = "EXT_CMD_VEL"
                 nav["pivoting"] = False
-            elif idx == yield_idx and yield_action == "HOLD":
+            elif idx == 0 and hold_for_person_est and yield_action != "RETREAT":
+                # Hold body steady while camera gaze is locked onto newly detected person for 3D position estimation & report!
                 cmd = np.zeros(3, dtype=np.float32)
-                nav["gait_mode"] = "DOORWAY_YIELD"
+                nav["gait_mode"] = "PERSON_ESTIMATE"
                 nav["prev_vx"] = 0.0
                 nav["pivoting"] = False
+                nav["stuck_anchor_t"] = sim_t
+            elif idx == yield_idx and yield_action == "HOLD":
+                cmd = np.zeros(3, dtype=np.float32)
+                nav["gait_mode"] = "TRAFFIC_YIELD"
+                nav["prev_vx"] = 0.0
+                nav["pivoting"] = False
+                nav["stuck_anchor_t"] = sim_t
             elif idx == yield_idx and yield_action == "RETREAT" and yield_retreat_xy is not None:
                 ret_arr = np.array([yield_retreat_xy[0], yield_retreat_xy[1]], dtype=np.float32)
                 cmd, _, nav["backup_timer"], nav["pivoting"], nav["pivot_dir"] = compute_dwa_doorway_pivot_command(
@@ -2046,13 +2397,43 @@ def main() -> None:
                     nav["prev_vx"], nav["backup_timer"], nav["pivoting"], nav["pivot_dir"], ARGS.speed_scale,
                     arrival_tol_m=0.28,
                 )
-                nav["gait_mode"] = "DOORWAY_YIELD"
+                nav["gait_mode"] = "TRAFFIC_YIELD"
                 nav["prev_vx"] = float(cmd[0])
+                nav["stuck_anchor_t"] = sim_t
+            elif nav["mode"] == "SUPPLY_DELIVER":
+                cmd = np.zeros(3, dtype=np.float32)
+                nav["gait_mode"] = "DELIVERING"
+                nav["prev_vx"] = 0.0
+                nav["pivoting"] = False
+                nav["stuck_anchor_t"] = sim_t
+                if sim_t >= nav["goal_hold_until"]:
+                    if victim_mgr.active_delivery is not None:
+                        vc_done = victim_mgr.active_delivery
+                        vc_done.delivered = True
+                        victim_mgr.active_delivery = None
+                        done_txt = f"요구조자 #{vc_done.cid} 구조물품 전달 완료 ({vc_done.x:.2f}, {vc_done.y:.2f})"
+                        print(f"[SUPPLY DELIVERED] {done_txt} @ t={sim_t:.1f}s", flush=True)
+                        publish_ui_event("robot2", "ok", done_txt)
+                    nav["mode"] = "STANDBY"
+                    mission_ui_state["state"] = "DONE" if explorer.completed else "SEARCHING"
+                    dispatch_go2_2_next_victim(sim_t)
+                    # If no further survivor is queued yet, return smoothly to the spacious Main Lobby supply base
+                    # so all ward doorways & hallways remain 100% clear while Scout Go2_1 continues patrolling!
+                    # (Pre-empts immediately mid-way if Go2_1 discovers another survivor!)
+                    if nav["mode"] == "STANDBY" and math.hypot(float(pos[0]) - float(SPAWN_2_POS[0]), float(pos[1]) - float(SPAWN_2_POS[1])) > 1.25:
+                        nav["mode"] = "SUPPLY_CLEAR"
+                        nav["raw_goal"] = np.array([float(SPAWN_2_POS[0]), float(SPAWN_2_POS[1])], dtype=np.float32)
+                        nav["goal"] = nav["raw_goal"].copy()
+                        nav["replan_needed"] = True
+                        nav["stuck_anchor_xy"] = (float(pos[0]), float(pos[1]))
+                        nav["stuck_anchor_t"] = sim_t
+                        nav["escape_until_t"] = 0.0
             elif nav["mode"] == "GOAL_HOLD":
                 cmd = np.zeros(3, dtype=np.float32)
                 nav["gait_mode"] = "GOAL_REACHED"
                 nav["prev_vx"] = 0.0
                 nav["pivoting"] = False
+                nav["stuck_anchor_t"] = sim_t
                 if sim_t >= nav["goal_hold_until"]:
                     if idx == 0 and (not ARGS.no_auto_explore) and (not explorer.completed):
                         nav["mode"] = "EXPLORE"
@@ -2060,9 +2441,10 @@ def main() -> None:
                         nav["replan_needed"] = True
                     else:
                         nav["mode"] = "STANDBY"
-            elif nav["mode"] in ("RVIZ_GOAL", "EXPLORE") and nav["goal"] is not None:
-                arrival_tol = 0.36 if nav["mode"] == "RVIZ_GOAL" else (
-                    0.48 if explorer.current_target_kind.startswith("ROOM:") else 0.58
+            elif nav["mode"] in ("RVIZ_GOAL", "EXPLORE", "SUPPLY_DISPATCH", "SUPPLY_CLEAR") and nav["goal"] is not None:
+                arrival_tol = (
+                    0.46 if nav["mode"] in ("SUPPLY_DISPATCH", "SUPPLY_CLEAR")
+                    else (0.36 if nav["mode"] == "RVIZ_GOAL" else (0.48 if explorer.current_target_kind.startswith("ROOM:") else 0.58))
                 )
                 final_dist = float(np.linalg.norm(nav["goal"] - pos[:2]))
                 if final_dist < arrival_tol:
@@ -2070,10 +2452,25 @@ def main() -> None:
                     nav["prev_vx"] = 0.0
                     nav["backup_timer"] = 0.0
                     nav["pivoting"] = False
-                    if nav["mode"] == "RVIZ_GOAL":
+                    if nav["mode"] == "SUPPLY_DISPATCH":
+                        nav["mode"] = "SUPPLY_DELIVER"
+                        nav["goal"] = None
+                        nav["raw_goal"] = None
+                        nav["path_pts"] = []
+                        nav["gait_mode"] = "DELIVERING"
+                        nav["goal_hold_until"] = sim_t + 2.4
+                        mission_ui_state["state"] = "DELIVERING"
+                    elif nav["mode"] == "SUPPLY_CLEAR":
+                        nav["mode"] = "STANDBY"
+                        nav["goal"] = None
+                        nav["raw_goal"] = None
+                        nav["path_pts"] = []
+                        nav["gait_mode"] = "STANDBY"
+                    elif nav["mode"] == "RVIZ_GOAL":
                         # Latch arrival immediately -> ZERO boundary oscillation!
                         nav["mode"] = "GOAL_HOLD"
                         nav["goal"] = None
+                        nav["raw_goal"] = None
                         nav["path_pts"] = []
                         nav["gait_mode"] = "GOAL_REACHED"
                         nav["goal_hold_until"] = sim_t + 2.0
@@ -2090,19 +2487,39 @@ def main() -> None:
                     ):
                         pg_i = cached_pgrid[idx]
                         if pg_i is not None:
-                            is_rviz = (nav["mode"] == "RVIZ_GOAL")
-                            target_req = nav["raw_goal"] if (is_rviz and nav.get("raw_goal") is not None) else nav["goal"]
+                            use_snap = nav["mode"] in ("RVIZ_GOAL", "SUPPLY_DISPATCH", "SUPPLY_CLEAR")
+                            target_req = nav["raw_goal"] if (use_snap and nav.get("raw_goal") is not None) else nav["goal"]
                             pts_new, snapped_g, ok_plan = rec.plan_astar_doorway_aware(
                                 pg_i,
                                 (float(pos[0]), float(pos[1])),
                                 (float(target_req[0]), float(target_req[1])),
-                                snap_to_reachable=is_rviz,
+                                snap_to_reachable=use_snap,
                             )
+                            # If peer Go2's 0.46m dynamic disc temporarily blocked a narrow room doorway in blocked_nav,
+                            # verify against static walls (use_static_only=True) so we NEVER falsely blacklist frontiers
+                            # or drop goals due to transient peer doorway occupancy!
+                            peer_blocked_only = False
+                            if (not ok_plan) or (
+                                use_snap and math.hypot(snapped_g[0] - float(target_req[0]), snapped_g[1] - float(target_req[1])) > 1.45
+                            ):
+                                pts_st, snapped_st, ok_st = rec.plan_astar_doorway_aware(
+                                    pg_i,
+                                    (float(pos[0]), float(pos[1])),
+                                    (float(target_req[0]), float(target_req[1])),
+                                    snap_to_reachable=use_snap,
+                                    use_static_only=True,
+                                )
+                                if ok_st and len(pts_st) >= 2:
+                                    pts_new, snapped_g, ok_plan = pts_st, snapped_st, True
+                                    peer_blocked_only = True
+
                             nav["goal"] = np.array([snapped_g[0], snapped_g[1]], dtype=np.float32)
                             if ok_plan and len(pts_new) >= 2:
                                 nav["path_pts"] = pts_new
+                                if peer_blocked_only and idx == 0:
+                                    explorer._anchor_sim_t = sim_t
                             elif nav["mode"] == "EXPLORE":
-                                explorer.blacklist.append((float(nav["goal"][0]), float(nav["goal"][1])))
+                                explorer.add_blacklist(float(nav["goal"][0]), float(nav["goal"][1]), sim_t)
                                 explorer.current_target = None
                                 nav["goal"] = None
                                 nav["path_pts"] = []
@@ -2117,9 +2534,21 @@ def main() -> None:
                             nav["replan_needed"] = False
                             nav["last_replan_t"] = sim_t
 
+                    peer_delivering_in_way = (
+                        idx == 0
+                        and robots[1]["nav"]["mode"] == "SUPPLY_DELIVER"
+                        and float(np.linalg.norm(pos[:2] - peer_pos)) < 2.15
+                    )
                     if nav["goal"] is None:
                         cmd = np.zeros(3, dtype=np.float32)
                         nav["gait_mode"] = "REPLAN"
+                    elif peer_delivering_in_way:
+                        cmd = np.zeros(3, dtype=np.float32)
+                        nav["gait_mode"] = "WAIT_PEER_DOORWAY"
+                        nav["prev_vx"] = 0.0
+                        nav["pivoting"] = False
+                        nav["stuck_anchor_t"] = sim_t
+                        explorer._anchor_sim_t = sim_t
                     else:
                         pts = nav["path_pts"]
                         while nav["path_idx"] < len(pts) - 1:
@@ -2172,8 +2601,8 @@ def main() -> None:
                                 nav["replan_needed"] = True
                                 if nav["mode"] == "EXPLORE":
                                     if nav["goal"] is not None:
-                                        explorer.blacklist.append((float(nav["goal"][0]), float(nav["goal"][1])))
-                                    explorer.blacklist.append((float(pos[0]), float(pos[1])))
+                                        explorer.add_blacklist(float(nav["goal"][0]), float(nav["goal"][1]), sim_t)
+                                    explorer.add_blacklist(float(pos[0]), float(pos[1]), sim_t)
                                     explorer.current_target = None
                                     nav["goal"] = None
                                     nav["path_pts"] = []
@@ -2182,6 +2611,9 @@ def main() -> None:
                 nav["gait_mode"] = "EXPLORE_DONE" if (idx == 0 and explorer.completed) else "STANDBY"
                 nav["prev_vx"] = 0.0
                 nav["pivoting"] = False
+                nav["stuck_anchor_xy"] = (float(pos[0]), float(pos[1]))
+                nav["stuck_anchor_yaw"] = yaw
+                nav["stuck_anchor_t"] = sim_t
 
             q_pol = q[r["sim_to_pol"]]
             qd_pol = qd[r["sim_to_pol"]]
@@ -2216,6 +2648,8 @@ def main() -> None:
         update_dead_center_follow_cams(p1, yaw1, p2, yaw2, 0.02, sq_ref=sq)
 
         if not ARGS.headless:
+            world.step(render=True)
+        elif ARGS.enable_yolo_headless and ((step + 1) % 5 in (0, 2)):
             world.step(render=True)
         else:
             for _sub in range(4):
@@ -2278,14 +2712,21 @@ def main() -> None:
                 od.twist.twist.linear.y = float(lb[1])
                 od.twist.twist.angular.z = float(ab[2])
                 r["pub_odom"].publish(od)
+                od_ui = Odometry()
+                od_ui.header.stamp = stamp_msg
+                od_ui.header.frame_id = "map"
+                od_ui.child_frame_id = f"robot{idx + 1}/base_link"
+                od_ui.pose = od.pose
+                od_ui.twist = od.twist
+                r["pub_ui_odom"].publish(od_ui)
             tf_broadcaster.sendTransform(tfs)
 
-        # Publish BOTH robots' 1st-person gimbal-stabilized RGB views (staggered 10 Hz) & 3D Gaze FoV cones (10 Hz) to RViz2!
-        if not ARGS.headless:
+        # Publish BOTH robots' 1st-person gimbal-stabilized YOLO+OpenCV RGB views (staggered 10 Hz) & 3D Gaze cones!
+        if (not ARGS.headless) or ARGS.enable_yolo_headless:
             if step >= 15 and step % 5 == 0:
-                publish_head_camera_image(0, stamp_msg)
+                publish_head_camera_image(0, stamp_msg, sim_t, [(p1, q1), (p2, q2)])
             elif step >= 15 and step % 5 == 2:
-                publish_head_camera_image(1, stamp_msg)
+                publish_head_camera_image(1, stamp_msg, sim_t, [(p1, q1), (p2, q2)])
         if step % 5 == 0:
             publish_dual_active_gaze_cones(
                 stamp_msg,
@@ -2332,6 +2773,9 @@ def main() -> None:
                     ps.pose.orientation.w = 1.0
                     path_msg.poses.append(ps)
                 rc["pub_plan"].publish(path_msg)
+                rc["pub_ui_plan"].publish(path_msg)
+                p_st = "FOLLOWING" if nav["path_pts"] else ("ARRIVED" if nav["mode"] in ("GOAL_HOLD", "SUPPLY_DELIVER") else "IDLE")
+                rc["pub_ui_plan_status"].publish(String(data=p_st))
 
         if step % 25 == 0:
             occ, g_cost = mapper.build_map_and_global_costmap(active_fires)
@@ -2339,6 +2783,7 @@ def main() -> None:
             map_msg = OccupancyGrid()
             map_msg.header.stamp = stamp_msg
             map_msg.header.frame_id = "map"
+            map_msg.info.map_load_time = stamp_msg
             map_msg.info.resolution = mapper.res
             map_msg.info.width = mapper.w
             map_msg.info.height = mapper.h
@@ -2358,6 +2803,7 @@ def main() -> None:
                 stamp_msg,
                 [(float(p1[0]), float(p1[1]), float(p1[2])), (float(p2[0]), float(p2[1]), float(p2[2]))],
             )
+            publish_ui_dashboard_state(stamp_msg)
 
         if now_mono - last_log >= 2.5:
             v1_spd = float(np.linalg.norm(lin1[:2]))
@@ -2385,8 +2831,22 @@ def main() -> None:
                     "candidate_frontiers_remaining": len(explorer.candidate_frontiers),
                     "doorway_yield_events": doorway_yield_events,
                     "explorer_completed": explorer.completed,
+                    "reported_victims": [
+                        {
+                            "id": v.cid,
+                            "x": round(v.x, 2),
+                            "y": round(v.y, 2),
+                            "conf": round(v.max_conf, 2),
+                            "path_distance_m": round(v.path_distance_m, 2),
+                            "delivered": v.delivered,
+                        }
+                        for v in victim_mgr.reported_victims()
+                    ],
                 }
                 Path(ARGS.verify_json).write_text(json.dumps(rep, indent=2), encoding="utf-8")
+                for v in victim_mgr.reported_victims():
+                    if v.best_jpeg:
+                        (Path(ARGS.verify_json).parent / f"yolo_victim_{v.cid}_opencv.jpg").write_bytes(v.best_jpeg)
             print(f"[SMOKE PASS v4] Completed {sim_t:.2f}s cleanly.", flush=True)
             break
 

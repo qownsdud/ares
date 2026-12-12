@@ -170,6 +170,7 @@ Visualization Manager:
         go2_goals: true
         go2_robots: true
         room_status: true
+        victims_3d: true
       Topic:
         Depth: 5
         Durability Policy: Transient Local
@@ -267,8 +268,8 @@ Visualization Manager:
       Scale: 24
       Target Frame: <Fixed Frame>
       Value: TopDownOrtho (rviz_default_plugins)
-      X: -4.0
-      Y: 3.5
+      X: 4.5
+      Y: 7.5
 Window Geometry:
   Displays:
     collapsed: false
