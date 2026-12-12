@@ -18,7 +18,7 @@ mission_fsm:
     random_seed: -1         # -1: 매번 다르게, 숫자: 같은 순서 재현
 
     robot1_home: [3.4, 1.25, 3.07]    # [int4] test1 출발점
-    robot2_home: [7.0, -1.0, 3.14]    # [int4] 넓은 동쪽 로비
+    robot2_home: [8.0, -1.6, 3.14]    # [int4] 동쪽 로비 구석 (7.0, -1.0 은 robot1 이 지나는 통로 옆이라 서로 기다리게 된다)
 
     approach_distance: 0.8          # 요구조자 앞 몇 m 에서 멈출지
     max_retries: 1                  # 이동 실패 시 재시도 횟수

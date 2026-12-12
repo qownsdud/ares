@@ -36,10 +36,12 @@ elif kind == "people":
 elif kind == "planner":
     import go2_global_planner as M
 
+    _astar = M.astar_2d; M.astar_2d = lambda b, c, s, g, max_expansions=400000: _astar(b, c, s, g, max_expansions)      # 원본 한도 6만 칸은 30 m 넘게 돌아가는 길에서 모자라 '길 없음' 이 된다
+
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
             b = list(map(float, os.environ.get("INT4_BOUNDS", "-17.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
-            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+            super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
             if on:          # 다시 시작: 지금 자리에서 새로 고른다 (쉬는 동안 시간 초과로 목표가 버려지지 않게)
@@ -64,26 +66,27 @@ elif kind == "planner":
             open_ = M.np.cumsum(g[gy, gx] >= 90, axis=0) == 0; self.eye[gy[open_], gx[open_]] = True
 
         def _extract_patrol_points(self, grid, blocked, ox, oy, res):
-            """안 본 빈칸이 많이 남은 곳을 가까운 순으로. 없으면 탐색 끝."""
+            """안 본 빈칸이 많이 남은 곳을 실제 길이 가까운 순으로. 없으면 탐색 끝."""
             np = M.np; i = self._map_msg.info; x0, y0 = round((ox - i.origin.position.x) / res), round((oy - i.origin.position.y) / res); h, w = grid.shape; rx, ry, _ = self._get_robot_pose()
             eye = self.eye[y0:y0 + h, x0:x0 + w]; yy, xx = np.mgrid[:h, :w]; X, Y = ox + (xx + .5) * res, oy + (yy + .5) * res; b, c = self._x_bounds, self._y_bounds
-            safe = (grid == 0) & ~blocked & (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); reach = np.zeros_like(safe); q = M.deque(); s = (int((ry - oy) / res), int((rx - ox) / res)); near = np.argwhere(safe[max(0, s[0]-12):s[0]+13, max(0, s[1]-12):s[1]+13])
-            for v in near[:400]: v = (v[0] + max(0, s[0]-12), v[1] + max(0, s[1]-12)); reach[v] = True; q.append(v)
+            inside = (X > b[0]) & (X < b[1]) & (Y > c[0]) & (Y < c[1]); safe = (grid == 0) & ~blocked; reach = np.zeros_like(safe); far = np.full(safe.shape, 1e9, np.float32); q = M.deque(); s = (int((ry - oy) / res), int((rx - ox) / res)); near = np.argwhere(safe[max(0, s[0]-12):s[0]+13, max(0, s[1]-12):s[1]+13])
+            for v in near[:400]: v = (v[0] + max(0, s[0]-12), v[1] + max(0, s[1]-12)); reach[v] = True; far[v] = 0; q.append(v)
             while q:
                 u, v = q.popleft()
                 for d, e in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     n, o = u + d, v + e
-                    if 0 <= n < h and 0 <= o < w and safe[n, o] and not reach[n, o]: reach[n, o] = True; q.append((n, o))
-            left = reach & ~eye; out = []; k = int(2.0 / res)
-            for _ in range(8):
+                    if 0 <= n < h and 0 <= o < w and safe[n, o] and not reach[n, o]: reach[n, o] = True; far[n, o] = far[u, v] + res; q.append((n, o))
+            reach &= inside; left = reach & ~eye; out = []; k = int(2.0 / res)
+            for _ in range(30):
                 if left.sum() * res * res < 1.0: break
-                d = np.where(left, np.hypot(X - rx, Y - ry), 1e9); n, o = np.unravel_index(d.argmin(), d.shape); px, py = X[n, o], Y[n, o]; area = left[max(0, n-k):n+k, max(0, o-k):o+k].sum() * res * res
+                d = np.where(left, far, 1e9); n, o = np.unravel_index(d.argmin(), d.shape); px, py = X[n, o], Y[n, o]; area = left[max(0, n-k):n+k, max(0, o-k):o+k].sum() * res * res
                 left[np.hypot(X - px, Y - py) < 1.5] = False
                 if area < 1.0 or any(M.math.hypot(px - a, py - b_) < 1.5 for a, b_ in self.tried): continue
                 # 안 본 덩어리의 가운데를 목표로 (가장자리까지 가면 안쪽을 보게)
-                zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); out.append((float(X[n, o]), float(Y[n, o])))
-            rest = (reach & ~eye).sum() * res * res; self.get_logger().info(f"카메라로 안 본 곳 {rest:.1f} m2, 갈 곳 {len(out)}")
-            if not out and not self.said: self.said = True; self.get_logger().info("탐색 끝: 갈 수 있는 곳을 카메라로 모두 봄"); self.done.publish(Bool(data=True))
+                zone = reach & ~eye & (np.hypot(X - px, Y - py) < 2.0); m_ = np.hypot(X - X[zone].mean(), Y - Y[zone].mean()); m_[~zone] = 1e9; n, o = np.unravel_index(m_.argmin(), m_.shape); t = (float(X[n, o]), float(Y[n, o])); (out.append(t) if M.math.hypot(t[0] - rx, t[1] - ry) >= 1.5 else None)      # 원본은 1.5 m 안의 지점을 건너뛴다
+            rest = (reach & ~eye).sum() * res * res; self.get_logger().info(f"카메라로 안 본 곳 {rest:.1f} / {reach.sum() * res * res:.0f} m2, 갈 곳 {len(out)}")
+            if not out and self.tried and not self.again and rest > 5: self.again = True; self.tried = []; self.get_logger().info("못 간 곳을 한 번 더"); return self._extract_patrol_points(grid, blocked, ox, oy, res)
+            if not out and not self.said and reach.sum() * res * res > 30: self.said = True; self.get_logger().info(f"탐색 끝: 카메라로 안 본 곳 {rest:.1f} m2 남음 (작은 구석 · 길을 못 찾은 곳)"); self.done.publish(Bool(data=True))
             return out or super()._extract_patrol_points(grid, blocked, ox, oy, res)
     M.Go2GlobalPlanner = Planner
 elif kind == "controller":

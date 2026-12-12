@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""만들어지는 지도를 그림으로 찍는다: /map + 두 로봇 위치·지나온 길 + 탐색 경로 + 찾은 사람. map_film.py <저장폴더> (compose.py 가 읽는 webframes/<ms>.jpg)"""
+"""만들어지는 지도를 그림으로 찍는다: /map + 두 로봇 위치·지나온 길 + 탐색 경로 + 찾은 사람. map_film.py <저장폴더> [폴더이름: 2초에 한 장] (compose.py 가 읽는 webframes/<ms>.jpg)"""
 import json, math, sys, time
 from pathlib import Path
 import cv2, numpy as np, rclpy
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NPath
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data as Q
 from std_msgs.msg import String
-D = Path(sys.argv[1]).expanduser() / "webframes"; D.mkdir(parents=True, exist_ok=True); L = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+SLOW = len(sys.argv) > 2; D = Path(sys.argv[1]).expanduser() / (sys.argv[2] if SLOW else "webframes"); D.mkdir(parents=True, exist_ok=True); L = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 rclpy.init(); n = rclpy.create_node("map_film"); S = dict(map=None, path=[], people=[], robot1=[], robot2=[], goal=[]); t0 = [0]
 def odom(r, m): p, q = m.pose.pose.position, m.pose.pose.orientation; S[r].append((p.x, p.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))))
 for r in ("robot1", "robot2"): n.create_subscription(Odometry, f"/{r}/odom", lambda m, r=r: odom(r, m), Q)
@@ -28,5 +28,5 @@ def draw():
 try:
     while True:
         rclpy.spin_once(n, timeout_sec=0.1)
-        if S["map"] is not None and time.time() - t0[0] > 0.33: t0[0] = time.time(); cv2.imwrite(f"{D}/{int(time.time()*1000)}.jpg", draw(), [1, 85])
+        if S["map"] is not None and time.time() - t0[0] > (2.0 if SLOW else 0.33): t0[0] = time.time(); cv2.imwrite(f"{D}/{int(time.time()*1000)}.jpg", draw(), [1, 85])
 except KeyboardInterrupt: pass

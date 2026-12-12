@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacpjt" / "scripts"
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
-ap.add_argument("--spawns", default="3.4,1.25,176;7.0,-1.0,180", help="robot1;robot2 의 x,y,yaw[도]")
+ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")

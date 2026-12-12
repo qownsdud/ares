@@ -63,7 +63,7 @@ planner_server:
     GridBased:
       plugin: "nav2_navfn_planner::NavfnPlanner"   # 도착 방향을 보지 않는다 (Smac Hybrid 는 방향이 안 맞으면 길이 있어도 실패)
       use_astar: true
-      tolerance: 0.30
+      tolerance: 0.8                        # 목표가 막힌 칸이면 0.8 m 안의 갈 수 있는 곳까지
       allow_unknown: true
 
 behavior_server:

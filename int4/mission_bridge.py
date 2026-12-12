@@ -29,19 +29,20 @@ from std_msgs.msg import Bool, String
 
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 ap = argparse.ArgumentParser(); ap.add_argument("--min-conf", type=float, default=0.5); ap.add_argument("--min-hits", type=int, default=4); ap.add_argument("--merge", type=float, default=1.5)
-ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); A, ros = ap.parse_known_args()
+ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다"); ap.add_argument("--map-hz", type=float, default=1.0); ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지"); A, ros = ap.parse_known_args()
 
 
 class Bridge(Node):
     def __init__(self):
         super().__init__("mission_bridge"); cb = ReentrantCallbackGroup(); self.lock = threading.Lock()
-        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400)
+        self.mode = "stop"; self.me = None; self.xy = None; self.explored = False; self.state = ""; self.sent = []; self.seen = {}; self.photo = None; self.map = None; self.zero = 0; self.trail2 = deque(maxlen=400); self.grid = None; self.plan2 = []
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1); self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH); self.cand = self.create_publisher(VictimCandidate, "/victim/candidate", 10)
         self.mapp = self.create_publisher(OccupancyGrid, "/map_web", LATCH); self.planp = self.create_publisher(Path, "/robot1/plan", 2); self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
         sub(Twist, "/robot1/cmd_vel_explore", lambda m: self.mode == "explore" and self.cmd.publish(m)); sub(Twist, "/robot1/cmd_vel_nav", lambda m: self.mode == "nav" and self.cmd.publish(m))
         sub(Odometry, "/robot1/odom", lambda m: setattr(self, "xy", (m.pose.pose.position.x, m.pose.pose.position.y)), Q); sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
         sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
+        sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state); sub(String, "/detected_people", self.on_people, LATCH); sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH); sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb); self.create_timer(0.1, self.tick, callback_group=cb); self.create_timer(0.5, self.send_people, callback_group=cb)
@@ -55,7 +56,7 @@ class Bridge(Node):
         if self.mode == "stop" and self.zero < 10: self.zero += 1; self.cmd.publish(Twist())       # 멈춘 뒤 1 초 동안 0 을 확실히
 
     def relay_map(self):
-        if self.map is not None: m, self.map = self.map, None; self.mapp.publish(m)
+        if self.map is not None: m, self.map = self.map, None; self.grid = m; self.mapp.publish(m)
 
     def execute(self, h):
         me = object(); self.me = me; p = h.request.pose.pose.position; res = NavigateToPose.Result(); alive = lambda: self.me is me and not h.is_cancel_requested  # noqa: E731
@@ -68,6 +69,9 @@ class Bridge(Node):
                 else: ok = self.explored
                 if ok: break
         else:
+            if self.xy and math.dist(self.xy, (p.x, p.y)) < 1.2 and math.dist((p.x, p.y), A.home) > 0.4:      # 관제의 '비켜서기': 좁은 통로에서는 비켜선 자리도 보급로봇 길 위일 때가 있다
+                s = self.aside()
+                if s: self.get_logger().info(f"비켜설 자리를 보급로봇 길 밖으로: ({p.x:.1f}, {p.y:.1f}) → ({s[0]:.1f}, {s[1]:.1f})"); p.x, p.y = s
             self.set_mode("nav")
             if self.nav.wait_for_server(timeout_sec=5.0):
                 f = self.nav.send_goal_async(h.request)
@@ -83,6 +87,22 @@ class Bridge(Node):
         elif h.is_cancel_requested: h.canceled()
         else: h.abort()
         return res
+
+    def aside(self):
+        """보급로봇이 갈 길에서 1 m 넘게 떨어진 가장 가까운 자리 (보급로봇을 지나치지 않고 갈 수 있는 곳만)"""
+        g, T = self.grid, self.trail2
+        if g is None or not T or not self.plan2: return None
+        i = g.info; k = 2; res = i.resolution * k; a = np.array(g.data, np.int8).reshape(i.height, i.width); ok = cv2.distanceTransform((a == 0).astype(np.uint8), cv2.DIST_L2, 5)[::k, ::k] * i.resolution
+        yy, xx = np.mgrid[:ok.shape[0], :ok.shape[1]]; X, Y = i.origin.position.x + xx * res, i.origin.position.y + yy * res; r2 = T[-1][1:]
+        way = np.ones(ok.shape, np.uint8); c = [(int((x - i.origin.position.x) / res), int((y - i.origin.position.y) / res)) for x, y in [r2] + self.plan2]; cv2.polylines(way, [np.array(c, np.int32)], False, 0); off = cv2.distanceTransform(way, cv2.DIST_L2, 5) * res
+        go = (ok > 0.33) & (np.hypot(X - r2[0], Y - r2[1]) > 0.7); s = (int((self.xy[1] - i.origin.position.y) / res), int((self.xy[0] - i.origin.position.x) / res)); seen = np.zeros_like(go); q = deque([s]); seen[s] = True
+        while q:
+            u, v = q.popleft()
+            if ok[u, v] > 0.4 and off[u, v] > 1.0: return float(X[u, v]), float(Y[u, v])
+            for d, e in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n, o = u + d, v + e
+                if 0 <= n < go.shape[0] and 0 <= o < go.shape[1] and not seen[n, o] and (go[n, o] or math.hypot(n - s[0], o - s[1]) * res < 0.4): seen[n, o] = True; q.append((n, o))
+        return None
 
     def on_state(self, m):
         if m.data in ("IDLE", "INITIALIZING"): self.sent.clear(); self.explored = False
