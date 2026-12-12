@@ -12,11 +12,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacpjt" / "scripts"
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
-ap.add_argument("--spawns", default="3.4,1.25,176;6.6,0.6,180", help="robot1;robot2 의 x,y,yaw[도]")
+ap.add_argument("--spawns", default="3.4,1.25,176;7.0,-1.0,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
-ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, auto (robot2 가 움직이면 robot2)")
+ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
@@ -202,10 +202,8 @@ def main():
     for r in robots: r.ready()
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
-    ros = Ros(robots); sq = None
-    if A.lidar2 == "ray":
-        from omni.physx import get_physx_scene_query_interface
-        sq = get_physx_scene_query_interface()
+    from omni.physx import get_physx_scene_query_interface
+    ros = Ros(robots); sq = get_physx_scene_query_interface()
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
@@ -220,16 +218,20 @@ def main():
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
         ros.publish(t)
-        if sq and k % 5 == 0: ros.send_scan(t, ray_scan(sq, r2))
+        if A.lidar2 == "ray" and k % 5 == 0: ros.send_scan(t, ray_scan(sq, r2))
         # 보기용 카메라: 뒤에서 부드럽게 따라간다
         view = A.view
         if view == "auto":
             if np.abs(r2.cmd).max() > 0.05: who = r2; keep = t
             elif t - keep > 3: who = r1
-        elif view != "both": who = r1 if view == "robot1" else r2
-        if view == "both":
-            mid = (r1.pos + r2.pos) / 2; d = max(3.0, 1.0 * float(np.linalg.norm(r1.pos - r2.pos)) + 1.5); e = mid + np.array([0.75 * d, -0.35 * d, 0.65 * d]); tg = mid
+        elif view in ("robot1", "robot2"): who = r1 if view == "robot1" else r2
+        if view.startswith("fix:"): c = np.array(list(map(float, view[4:].split(",")))); e, tg = c[:3], c[3:]
+        elif view == "both":
+            tg = (r1.pos + r2.pos) / 2; e = tg + [3.2, -2.2, 1.9]; e[0] = min(e[0], 9.0); e[1] = max(e[1], -1.8)
         else: f = np.array([math.cos(who.yaw), math.sin(who.yaw), 0]); e = who.pos - 2.4 * f + [0, 0, 1.4]; tg = who.pos + 0.8 * f
+        o = tg + [0, 0, 0.3] if view == "both" else who.pos + [0, 0, 0.45]; v = e - o; L = float(np.linalg.norm(v)); v = v / L          # 벽 · 천장 뒤로 넘어가면 앞으로 당긴다
+        hit = sq.sweep_sphere_closest(0.12, tuple(map(float, o)), tuple(map(float, v)), L) if view[:4] != "fix:" else {"hit": False}
+        if hit["hit"]: e = o + v * max(0.5, hit["distance"] - 0.05)
         al = 1.0 if eye is None or np.linalg.norm(e - eye[0]) > 5 else 0.06
         eye = (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1])); set_camera_view(eye=eye[0], target=eye[1])
         if now - log_t > 5:

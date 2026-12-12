@@ -5,6 +5,7 @@
 덧붙인 것
   - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_enable (Bool) 이 false 면 쉰다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
+  - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽을 -5.5 → -2.2 로 좁혔다
   - planner: 모든 경계를 지도로 만들고 순찰 지점을 한 바퀴 돌면 /planner/explore_done 을 낸다
 """
 import os, sys
@@ -37,6 +38,7 @@ elif kind == "planner":
 
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
+            b = list(map(float, os.environ.get("INT4_BOUNDS", "-17.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
             super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):
