@@ -19,7 +19,7 @@ from collections import deque
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Point, PoseStamped
+from geometry_msgs.msg import Point, PointStamped, PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path as NavPath
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
@@ -151,6 +151,7 @@ class Go2GlobalPlanner(Node):
         replan_period_s: float = 1.2,
         explore_x_bounds: tuple[float, float] = (-17.5, 9.5),
         explore_y_bounds: tuple[float, float] = (-5.5, 9.5),
+        wall_side: str = "left",
     ) -> None:
         super().__init__("go2_global_planner")
         self._base_frame = base_frame
@@ -161,6 +162,8 @@ class Go2GlobalPlanner(Node):
         self._replan_period_s = replan_period_s
         self._x_bounds = explore_x_bounds
         self._y_bounds = explore_y_bounds
+        self._wall_side = "right" if wall_side == "right" else "left"
+        self._wall_sign = 1.0 if self._wall_side == "left" else -1.0
 
         self._lock = threading.Lock()
         self._map_msg: OccupancyGrid | None = None
@@ -205,14 +208,15 @@ class Go2GlobalPlanner(Node):
 
         self._path_pub = self.create_publisher(NavPath, "/explorer_path", tl_qos)
         self._costmap_pub = self.create_publisher(OccupancyGrid, "/costmap", tl_qos)
+        self._retreat_pub = self.create_publisher(PointStamped, "/planner/retreat_point", tl_qos)
         self._state_pub = self.create_publisher(String, "/planner/state", tl_qos)
         self._marker_pub = self.create_publisher(MarkerArray, "/frontier_markers", 10)
 
         # 2.5 Hz background planning loop in dedicated thread group
         self._timer = self.create_timer(0.40, self._plan_tick, callback_group=self._plan_cb_group)
         self.get_logger().info(
-            f"[GLOBAL-PLANNER] MultiThreaded A*+Costmap+Frontier ready | "
-            f"bounds x={self._x_bounds}, y={self._y_bounds} | publishing /costmap for RViz"
+            f"[GLOBAL-PLANNER] Firefighter Wall-Follow ({self._wall_side.upper()}-wall) + Breadcrumb Safety ready | "
+            f"bounds x={self._x_bounds}, y={self._y_bounds} | publishing /costmap & /planner/retreat_point"
         )
 
     def _now_sec(self) -> float:
@@ -251,8 +255,28 @@ class Go2GlobalPlanner(Node):
         return (self._x_bounds[0] <= x <= self._x_bounds[1]) and (self._y_bounds[0] <= y <= self._y_bounds[1])
 
     def _record_visited(self, rx: float, ry: float) -> None:
-        if not self._visited_pts or all(math.hypot(rx - vx, ry - vy) >= 1.0 for vx, vy in self._visited_pts[-25:]):
+        if not self._visited_pts or math.hypot(rx - self._visited_pts[-1][0], ry - self._visited_pts[-1][1]) >= 0.60:
             self._visited_pts.append((rx, ry))
+            # Publish safest recent entry Breadcrumb (1.2m ~ 2.8m back along trail) for retreat escape
+            retreat = self._pick_retreat_point(rx, ry)
+            if retreat is not None:
+                msg = PointStamped()
+                msg.header.stamp = self.get_clock().now().to_msg()
+                msg.header.frame_id = "map"
+                msg.point.x = retreat[0]
+                msg.point.y = retreat[1]
+                msg.point.z = 0.0
+                self._retreat_pub.publish(msg)
+
+    def _pick_retreat_point(self, rx: float, ry: float) -> tuple[float, float] | None:
+        """Return a safe recent Breadcrumb ~1.2-2.8m back along the robot's entry trail."""
+        if len(self._visited_pts) < 2:
+            return None
+        for vx, vy in reversed(self._visited_pts[:-1]):
+            d = math.hypot(rx - vx, ry - vy)
+            if 1.15 <= d <= 3.0:
+                return vx, vy
+        return self._visited_pts[-2]
 
     def _min_dist_to_visited(self, x: float, y: float) -> float:
         if not self._visited_pts:
@@ -261,8 +285,8 @@ class Go2GlobalPlanner(Node):
 
     def _build_cropped_cost_layers(
         self, m: OccupancyGrid, rx: float, ry: float, now_sim: float
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float] | None:
-        """Build inflated Nav2-style costmap (and publish /costmap for RViz) inside explored bbox."""
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, float, float] | None:
+        """Build inflated Nav2-style costmap + wall-hugging band + Breadcrumb free-corridor guarantee."""
         w, h = m.info.width, m.info.height
         res = max(m.info.resolution, 1e-3)
         full = np.asarray(m.data, dtype=np.int8).reshape((h, w))
@@ -282,6 +306,7 @@ class Go2GlobalPlanner(Node):
         grid = full[y0:y1, x0:x1]
         ox = m.info.origin.position.x + x0 * res
         oy = m.info.origin.position.y + y0 * res
+        gh, gw = grid.shape
 
         # Hard lethal obstacles (walls + tall furniture, grid >= 90) vs avoidable/climbable low debris (50..89)
         hard_occ = grid >= 90
@@ -295,9 +320,26 @@ class Go2GlobalPlanner(Node):
         soft_mask = dilate_mask(hard_occ, soft_r)
         debris_buf = dilate_mask(low_debris, max(1, int(0.20 / res)))
 
-        # A* strongly prefers routing AROUND low floor debris (+10.0 cost), yet NEVER seals narrow doorways!
-        soft_cost = np.zeros(grid.shape, dtype=np.float32)
-        soft_cost[soft_mask] += 2.0
+        # Breadcrumb Safety Guarantee: keep the robot's actual proven entry trail centerline (0.18m)
+        # open in lethal_mask (except solid hard_occ) so a doorway Go2 entered NEVER seals shut behind it!
+        bc_r = max(1, int(0.18 / res))
+        for vx, vy in self._visited_pts[-120:]:
+            gx = int((vx - ox) / res)
+            gy = int((vy - oy) / res)
+            bx0, bx1 = max(0, gx - bc_r), min(gw, gx + bc_r + 1)
+            by0, by1 = max(0, gy - bc_r), min(gh, gy + bc_r + 1)
+            if bx0 < bx1 and by0 < by1:
+                lethal_mask[by0:by1, bx0:bx1] &= hard_occ[by0:by1, bx0:bx1]
+
+        # Wall-proximity band (0.35m..1.85m from hard walls) for firefighter wall-following preference
+        wall_near = dilate_mask(hard_occ, max(2, int(1.85 / res))) & (~lethal_mask)
+        wall_lane = dilate_mask(hard_occ, max(2, int(1.15 / res))) & (~mid_mask)
+
+        # A* gently prefers hugging the 0.55~1.15m wall lane (+0.40 penalty in open center far from walls)
+        # while strictly avoiding walls & preferring to route around low debris (+10.0)
+        soft_cost = np.full(grid.shape, 0.40, dtype=np.float32)
+        soft_cost[wall_lane] = 0.0
+        soft_cost[soft_mask] += 1.8
         soft_cost[mid_mask] += 3.0
         soft_cost[debris_buf] += 6.0
         soft_cost[low_debris] += 10.0
@@ -323,7 +365,7 @@ class Go2GlobalPlanner(Node):
             cm_msg.data = cm_full.ravel().tolist()
             self._costmap_pub.publish(cm_msg)
 
-        return grid, lethal_mask, soft_cost, ox, oy, res
+        return grid, lethal_mask, soft_cost, wall_near, ox, oy, res
 
     def _unknown_area_m2(
         self, grid: np.ndarray, ox: float, oy: float, res: float, x: float, y: float, radius_m: float = 2.0
@@ -350,6 +392,7 @@ class Go2GlobalPlanner(Node):
         self,
         grid: np.ndarray,
         lethal_mask: np.ndarray,
+        wall_near: np.ndarray,
         ox: float,
         oy: float,
         res: float,
@@ -414,19 +457,35 @@ class Go2GlobalPlanner(Node):
             if unk_m2 < 0.70:
                 continue
 
-            # Penalize spots Go2 already physically stood on (prevents revisiting)
+            # Penalize spots Go2 already physically stood on (prevents island looping & revisiting!)
             vis_dist = self._min_dist_to_visited(gx, gy)
-            novelty_factor = 0.20 if vis_dist < 1.6 else 1.0
+            novelty_factor = 0.15 if vis_dist < 1.8 else 1.0
 
-            # Reconnaissance Corridor-Push Bonus:
-            # Strongly favors pushing straight down an open passage (0 deg -> 1.65x)
-            # instead of turning around (180 deg -> 0.40x)!
+            # Firefighter Wall-Following Rule (Left-Hand or Right-Hand Search):
+            # signed_ang > 0 means ON the chosen wall side (e.g. Left doorway for left-wall rule!)
             angle_to = math.atan2(gy - ry, gx - rx)
-            ang_diff = abs(math.atan2(math.sin(angle_to - yaw), math.cos(angle_to - yaw)))
-            heading_bonus = 1.65 - 1.25 * (ang_diff / math.pi)
+            rel_ang = math.atan2(math.sin(angle_to - yaw), math.cos(angle_to - yaw))
+            signed_ang = self._wall_sign * rel_ang
+            signed_deg = math.degrees(signed_ang)
 
-            gain = (min(unk_m2, 8.0) ** 0.75) * (1.0 + 0.015 * min(len(cells), 120))
-            score = (gain * heading_bonus * novelty_factor) / ((1.0 + dist) ** 1.45)
+            if 20.0 <= signed_deg <= 115.0:
+                # Priority 1: Opening/doorway on the followed wall -> enter room systematically!
+                dir_bonus = 2.20
+            elif -25.0 <= signed_deg < 20.0:
+                # Priority 2: Straight ahead along the wall
+                dir_bonus = 1.65
+            elif -115.0 <= signed_deg < -25.0:
+                # Priority 3: Opposite corner turn when front wall blocks
+                dir_bonus = 1.00
+            else:
+                # Priority 4: Behind / turn around (dead-end only)
+                dir_bonus = 0.35
+
+            # Wall-hugging bonus: prefer frontiers near walls/doorways (0.35~1.85m) over empty room centers
+            wall_bonus = 1.55 if wall_near[best_c[0], best_c[1]] else 0.85
+
+            gain = (min(unk_m2, 8.0) ** 0.70) * (1.0 + 0.012 * min(len(cells), 120))
+            score = (gain * dir_bonus * wall_bonus * novelty_factor) / ((1.0 + dist) ** 1.50)
             item = (gx, gy, len(cells), unk_m2, score)
             if dist <= local_radius_m:
                 local_zone.append(item)
@@ -445,9 +504,8 @@ class Go2GlobalPlanner(Node):
         ry: float,
         yaw: float,
         max_dist: float = 7.0,
-        max_angle_rad: float = 1.30,
     ) -> list[tuple[float, float, int, float]]:
-        """Return candidate frontiers continuing forward along the current corridor/direction."""
+        """Return candidate frontiers continuing along the followed wall (wall-side doorway or straight ahead)."""
         fwd = []
         for c in candidates:
             gx, gy = c[0], c[1]
@@ -455,8 +513,8 @@ class Go2GlobalPlanner(Node):
             if dist > max_dist:
                 continue
             ang = math.atan2(gy - ry, gx - rx)
-            diff = abs(math.atan2(math.sin(ang - yaw), math.cos(ang - yaw)))
-            if diff <= max_angle_rad:
+            signed_deg = math.degrees(self._wall_sign * math.atan2(math.sin(ang - yaw), math.cos(ang - yaw)))
+            if -35.0 <= signed_deg <= 115.0:
                 fwd.append(c)
         return fwd
 
@@ -629,7 +687,7 @@ class Go2GlobalPlanner(Node):
         if layers is None:
             self._publish_state("SCAN")
             return
-        grid, blocked, soft_cost, ox, oy, res = layers
+        grid, blocked, soft_cost, wall_near, ox, oy, res = layers
 
         # Dead-End Camera Verification phase (ONLY triggered when a corridor/room actually ends!):
         # Sweeps FrontCamera (RGB+Depth+YOLO) left & right (~2.2s) to verify no hidden opening or survivor,
@@ -676,8 +734,8 @@ class Go2GlobalPlanner(Node):
                         self._target = None
                         need_new_target = True
             elif dist < 1.35:
-                # Seamless Corridor-Push! Check if the passage continues straight ahead before stopping!
-                self._candidates = self._find_frontiers(grid, blocked, ox, oy, res, rx, ry, yaw)
+                # Seamless Wall-Push! Check if the followed wall continues (doorway or straight ahead)!
+                self._candidates = self._find_frontiers(grid, blocked, wall_near, ox, oy, res, rx, ry, yaw)
                 fwd_cands = self._has_forward_passage(self._candidates, rx, ry, yaw)
                 extended = False
                 for cgx, cgy, csize, cunk in fwd_cands[:6]:
@@ -741,7 +799,7 @@ class Go2GlobalPlanner(Node):
             return
 
         if need_new_target:
-            self._candidates = self._find_frontiers(grid, blocked, ox, oy, res, rx, ry, yaw)
+            self._candidates = self._find_frontiers(grid, blocked, wall_near, ox, oy, res, rx, ry, yaw)
             for gx, gy, size, unk_m2 in self._candidates[:20]:
                 path = self._plan_to(blocked, soft_cost, ox, oy, res, rx, ry, gx, gy)
                 if path is not None:
@@ -805,8 +863,9 @@ class Go2GlobalPlanner(Node):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-frame", default="base")
-    parser.add_argument("--goal-timeout", type=float, default=25.0)
+    parser.add_argument("--goal-timeout", type=float, default=35.0)
     parser.add_argument("--replan-period", type=float, default=1.2)
+    parser.add_argument("--wall-side", choices=("left", "right"), default="left")
     args, ros_args = parser.parse_known_args()
 
     rclpy.init(args=ros_args)
@@ -814,6 +873,7 @@ def main() -> int:
         base_frame=args.base_frame,
         goal_timeout_s=args.goal_timeout,
         replan_period_s=args.replan_period,
+        wall_side=args.wall_side,
     )
     executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)

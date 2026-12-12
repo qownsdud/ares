@@ -8,6 +8,7 @@ NO_RVIZ=false
 NO_RGB=false
 NO_YOLO=false
 POLICY_MODE="mixed_74k"
+WALL_SIDE="left"
 
 while (( $# > 0 )); do
     case "$1" in
@@ -41,9 +42,13 @@ while (( $# > 0 )); do
             POLICY_MODE="$2"
             shift 2
             ;;
+        --wall-side)
+            WALL_SIDE="$2"
+            shift 2
+            ;;
         *)
             printf '[ERROR] Unknown argument: %s\n' "$1" >&2
-            printf 'Usage: %s [--policy mixed_74k|moe_cts|run] [--no-rgb] [--headless] [--no-rviz] [--full-scene] [--camera-hd]\n' "$0" >&2
+            printf 'Usage: %s [--wall-side left|right] [--policy mixed_74k|moe_cts|run] [--no-rgb] [--no-yolo] [--headless] [--no-rviz] [--full-scene] [--camera-hd]\n' "$0" >&2
             exit 2
             ;;
     esac
@@ -217,22 +222,24 @@ start_background "Fusion 2D Mapper (360° LiDAR + 2.5D Depth)" \
 
 wait_for_map
 
-# Process 2 (Method A): Background Global Planner (2.5 Hz A* + Frontier, isolated from control loop)
-start_background "Go2 Global Planner (2.5 Hz A* + Frontier)" \
+# Process 2 (Method A): Background Global Planner (Firefighter Wall-Follow + Breadcrumb Safety)
+start_background "Go2 Global Planner (Wall-Follow: ${WALL_SIDE})" \
     python3 "${PLANNER_SCRIPT}" \
     --base-frame base \
     --goal-timeout 35.0 \
     --replan-period 1.2 \
+    --wall-side "${WALL_SIDE}" \
     --ros-args -p use_sim_time:=true
 
-# Process 3 (Method A): Dedicated 30 Hz Local Controller (3D Depth + 360° LiDAR Shield + Holonomic Tracking)
-start_background "Go2 Local Controller (30 Hz 3D Depth + 360° LiDAR)" \
+# Process 3 (Method A): Dedicated 30 Hz Local Controller (DWA + Wall Comfort + Breadcrumb Retreat)
+start_background "Go2 Local Controller (30 Hz DWA, wall=${WALL_SIDE})" \
     python3 "${CTRL_SCRIPT}" \
     --base-frame base \
     --depth-topic /go2/camera/depth/image_raw \
     --camera-info-topic /go2/camera/camera_info \
     --scan-topic /scan \
     --max-vx 1.50 \
+    --wall-side "${WALL_SIDE}" \
     --ros-args -p use_sim_time:=true
 
 # Process 4: YOLO + 3D Depth Survivor Detector -> pins detected people onto 2D /map!

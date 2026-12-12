@@ -23,7 +23,7 @@ import threading
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Point, Twist
+from geometry_msgs.msg import Point, PointStamped, Twist
 from nav_msgs.msg import Path as NavPath
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
@@ -45,16 +45,20 @@ class Go2LocalController(Node):
         camera_info_topic: str = "/go2/camera/camera_info",
         scan_topic: str = "/scan",
         max_vx: float = 1.50,
+        wall_side: str = "left",
     ) -> None:
         super().__init__("go2_local_controller")
         self._base_frame = base_frame
         self._max_vx = float(max_vx)
+        self._wall_side = "right" if wall_side == "right" else "left"
+        self._wall_sign = 1.0 if self._wall_side == "left" else -1.0
 
         # Thread synchronization lock for shared state across CallbackGroups
         self._lock = threading.Lock()
 
         self._cam_info: tuple[float, float, float, float, str] | None = None
         self._path_world: list[tuple[float, float]] = []
+        self._retreat_point: tuple[float, float] | None = None
         self._planner_state: str = "SCAN"
 
         # Live robot-frame obstacle points (N, 2) = [rel_x, rel_y] for vectorized DWA corridor scoring
@@ -105,6 +109,9 @@ class Go2LocalController(Node):
         )
         self.create_subscription(
             String, "/planner/state", self._on_planner_state, tl_qos, callback_group=self._lidar_cb_group
+        )
+        self.create_subscription(
+            PointStamped, "/planner/retreat_point", self._on_retreat_point, tl_qos, callback_group=self._lidar_cb_group
         )
         self.create_subscription(
             LaserScan, scan_topic, self._on_scan, qos_profile_sensor_data, callback_group=self._lidar_cb_group
@@ -168,6 +175,11 @@ class Go2LocalController(Node):
         st = msg.data.strip().upper()
         with self._lock:
             self._planner_state = st
+
+    def _on_retreat_point(self, msg: PointStamped) -> None:
+        pt = (float(msg.point.x), float(msg.point.y))
+        with self._lock:
+            self._retreat_point = pt
 
     def _on_camera_info(self, msg: CameraInfo) -> None:
         fx, fy, cx, cy = float(msg.k[0]), float(msg.k[4]), float(msg.k[2]), float(msg.k[5])
@@ -459,6 +471,7 @@ class Go2LocalController(Node):
             if not self._has_sensor:
                 return
             path_world = list(self._path_world)
+            retreat_pt = self._retreat_point
             planner_state = self._planner_state
             lidar_xy = self._lidar_obs_xy
             depth_xy = self._depth_obs_xy
@@ -494,25 +507,48 @@ class Go2LocalController(Node):
             self._publish_cmd(0.0, 0.55, 0.0)
             return
 
-        # Sim-time stuck detection -> clean back-out + blacklist target (no blind spinning!)
+        # Sim-time stuck detection (4.5s) -> Breadcrumb Back-Out Retreat toward proven entry doorway!
         if self._progress_anchor is None:
             self._progress_anchor = (rx, ry)
             self._progress_anchor_sim = now_sim
         elif math.hypot(rx - self._progress_anchor[0], ry - self._progress_anchor[1]) >= 0.35:
             self._progress_anchor = (rx, ry)
             self._progress_anchor_sim = now_sim
-        elif now_sim - self._progress_anchor_sim >= 6.5:
+        elif now_sim - self._progress_anchor_sim >= 4.5:
             self._progress_anchor = (rx, ry)
             self._progress_anchor_sim = now_sim
             self._recover_dir = 1.0 if l_left >= l_right else -1.0
-            self._recover_until_sim = now_sim + 1.3
+            self._recover_until_sim = now_sim + 1.8
             self._request_replan("blacklist", now_sim)
-            self.get_logger().warning("[STUCK-RECOVER] Low progress 6.5s sim -> backing out & picking new target")
+            self.get_logger().warning(
+                f"[BREADCRUMB-RETREAT] Stuck 4.5s sim -> retreating along entry trail toward {retreat_pt}"
+            )
 
         if now_sim < self._recover_until_sim:
-            back_vx = -0.35 if l_rear > 0.55 else 0.0
-            side_vy = 0.30 * self._recover_dir if (l_left if self._recover_dir > 0 else l_right) > 0.50 else 0.0
-            self._publish_cmd(back_vx, 0.70 * self._recover_dir, side_vy)
+            # Retreat directly toward safe entry Breadcrumb using 4-legged holonomic vx/vy + 360° LiDAR guard!
+            if retreat_pt is not None:
+                dx_r = retreat_pt[0] - rx
+                dy_r = retreat_pt[1] - ry
+                rel_rx = math.cos(yaw) * dx_r + math.sin(yaw) * dy_r
+                rel_ry = -math.sin(yaw) * dx_r + math.cos(yaw) * dy_r
+                norm = max(0.2, math.hypot(rel_rx, rel_ry))
+                ret_vx = float(np.clip(0.45 * (rel_rx / norm), -0.40, 0.35))
+                ret_vy = float(np.clip(0.40 * (rel_ry / norm), -0.35, 0.35))
+                if ret_vx < 0.0 and l_rear < 0.50:
+                    ret_vx = 0.0
+                if ret_vx > 0.0 and l_front < 0.50:
+                    ret_vx = 0.0
+                if ret_vy > 0.0 and l_left < 0.45:
+                    ret_vy = 0.0
+                if ret_vy < 0.0 and l_right < 0.45:
+                    ret_vy = 0.0
+                ret_ang = math.atan2(rel_ry, rel_rx)
+                ret_wz = float(np.clip(0.85 * ret_ang, -0.80, 0.80))
+                self._publish_cmd(ret_vx, ret_wz, ret_vy)
+            else:
+                back_vx = -0.35 if l_rear > 0.55 else 0.0
+                side_vy = 0.30 * self._recover_dir if (l_left if self._recover_dir > 0 else l_right) > 0.50 else 0.0
+                self._publish_cmd(back_vx, 0.70 * self._recover_dir, side_vy)
             return
 
         # Notify background planner if newly seen obstacles intersect upcoming A* path
@@ -556,8 +592,14 @@ class Go2LocalController(Node):
             align_scale = max(0.28, math.cos(best_theta))
             target_vx = min(corridor_speed, goal_speed) * align_scale
 
-            # Holonomic lateral nudge in the direction of best_theta (helps glide smoothly past edges!)
-            target_vy = float(np.clip(0.45 * math.sin(best_theta), -0.32, 0.32))
+            # Holonomic lateral nudge: combine DWA edge glide + gentle wall-distance keeping (0.65~1.0m)
+            l_wall = l_left if self._wall_side == "left" else l_right
+            wall_nudge = 0.0
+            if 0.38 < l_wall < 1.35:
+                # Gently maintain ~0.78m comfort gap from the followed wall without scraping
+                wall_err = l_wall - 0.78
+                wall_nudge = float(np.clip(0.22 * wall_err * self._wall_sign, -0.14, 0.14))
+            target_vy = float(np.clip(0.45 * math.sin(best_theta) + wall_nudge, -0.32, 0.32))
             if l_left < 0.48 and target_vy > 0.0:
                 target_vy = 0.0
             elif l_right < 0.48 and target_vy < 0.0:
@@ -589,6 +631,7 @@ def main() -> int:
     parser.add_argument("--camera-info-topic", default="/go2/camera/camera_info")
     parser.add_argument("--scan-topic", default="/scan")
     parser.add_argument("--max-vx", type=float, default=1.50)
+    parser.add_argument("--wall-side", choices=("left", "right"), default="left")
     args, ros_args = parser.parse_known_args()
 
     rclpy.init(args=ros_args)
@@ -598,6 +641,7 @@ def main() -> int:
         camera_info_topic=args.camera_info_topic,
         scan_topic=args.scan_topic,
         max_vx=args.max_vx,
+        wall_side=args.wall_side,
     )
     executor = MultiThreadedExecutor(num_threads=4)
     executor.add_node(node)
