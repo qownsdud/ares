@@ -1,0 +1,2 @@
+{"index": 0, "zone": "Lobby_EastEntry", "file": "000_Lobby_EastEntry.npz", "simulation_time": 0.9499999787658453, "position": [4.600471496582031, -1.2000001668930054, -3.8743019104003906e-07], "yaw": -5.027637539620462e-06, "camera_shape": [240, 320, 4], "lidar_points": 15235}
+{"index": 1, "zone": "Lobby_Center", "file": "001_Lobby_Center.npz", "simulation_time": 16.639999628067017, "position": [2.041541814804077, 1.7470039129257202, 2.9802322387695312e-08], "yaw": 2.4548272425574864, "camera_shape": [240, 320, 4], "lidar_points": 14288}
