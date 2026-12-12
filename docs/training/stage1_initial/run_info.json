@@ -1,0 +1,112 @@
+{
+ "task": "ARES-Velocity-Rough-Go2-v1",
+ "seed": 42,
+ "num_envs": 4096,
+ "max_iterations": 1200,
+ "device": "cuda:0",
+ "physics": "PhysxCfg",
+ "changes": [
+  {
+   "key": "commands.base_velocity.rel_standing_envs",
+   "default": 0.02,
+   "ares_v1": 0.15,
+   "reason": "명령 0 에서 60 s 에 0.46 m 밀림"
+  },
+  {
+   "key": "commands.base_velocity.rel_heading_envs",
+   "default": 1.0,
+   "ares_v1": 0.5,
+   "reason": "회전 속도를 직접 받는 학습. 회전 추종 60~76 %"
+  },
+  {
+   "key": "rewards.track_ang_vel_z_exp.weight",
+   "default": 0.75,
+   "ares_v1": 1.0,
+   "reason": "회전 추종 강화"
+  },
+  {
+   "key": "events.physics_material",
+   "default": "robot static 0.8 / dynamic 0.6 (fixed, per shape)",
+   "ares_v1": "per robot static U(0.4,1.2), dynamic U(0.4,1.2) then min(static, dynamic); terrain 1.0 multiply",
+   "reason": "병원 바닥 마찰을 모름, 미끄러짐"
+  },
+  {
+   "key": "events.add_base_mass",
+   "default": "base mass x log-uniform(0.8, 1.25)",
+   "ares_v1": "base mass + uniform(0, 2) kg",
+   "reason": "센서 탑재 (팀 설계 문서)"
+  }
+ ],
+ "git": {
+  "commit": "2f8b95bf620e21402aaecbfceac257eed4449ea1",
+  "branch": "feature/rl-train",
+  "dirty": true
+ },
+ "versions": {
+  "isaaclab": "3.0.0rc1",
+  "isaacsim": "6.1.0.0",
+  "rsl-rl-lib": "5.4.1",
+  "torch": "2.11.0"
+ },
+ "started": "2026-12-12T10:30:58",
+ "resume_from": "/home/rokey/ares_train/ares_v1_20261211_214030/model_300.pt",
+ "lr_scale": 1.0,
+ "obs_total": 235,
+ "action_dim": 12,
+ "agent": {
+  "seed": 42,
+  "num_steps_per_env": 24,
+  "max_iterations": 1200,
+  "save_interval": 100,
+  "actor": {
+   "class_name": "MLPModel",
+   "hidden_dims": [
+    512,
+    256,
+    128
+   ],
+   "activation": "elu",
+   "obs_normalization": false,
+   "distribution_cfg": {
+    "class_name": "GaussianDistribution",
+    "init_std": 1.0,
+    "std_type": "scalar"
+   }
+  },
+  "critic": {
+   "class_name": "MLPModel",
+   "hidden_dims": [
+    512,
+    256,
+    128
+   ],
+   "activation": "elu",
+   "obs_normalization": false,
+   "distribution_cfg": null
+  },
+  "algorithm": {
+   "class_name": "PPO",
+   "num_learning_epochs": 5,
+   "num_mini_batches": 4,
+   "learning_rate": 0.001,
+   "schedule": "adaptive",
+   "gamma": 0.99,
+   "lam": 0.95,
+   "entropy_coef": 0.01,
+   "desired_kl": 0.01,
+   "max_grad_norm": 1.0,
+   "optimizer": "adam",
+   "value_loss_coef": 1.0,
+   "use_clipped_value_loss": true,
+   "clip_param": 0.2,
+   "normalize_advantage_per_mini_batch": false,
+   "share_cnn_encoders": false,
+   "rnd_cfg": null,
+   "symmetry_cfg": null
+  }
+ },
+ "finished": "2026-12-12T11:29:53",
+ "train_time_s": 3497.7,
+ "exit_code": 0,
+ "last_iteration": 1499
+}

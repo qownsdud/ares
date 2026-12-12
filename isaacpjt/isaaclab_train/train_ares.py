@@ -226,6 +226,7 @@ def main():
     run_root = os.path.expanduser(pop_opt(argv, "--run-root", "~/ares_train"))
     run_name = pop_opt(argv, "--run-name", "ares_v1")
     out_dir = pop_opt(argv, "--out-dir", "")
+    lr_scale = float(pop_opt(argv, "--lr-scale", "1.0"))     # 재개할 때 학습률 배율 (NaN 뒤 재시작용)
     import ares_tasks  # noqa: F401  (gym 등록)
     from isaaclab_rl.entrypoints.backends import train_rsl_rl as B
 
@@ -233,10 +234,10 @@ def main():
     from isaaclab_rl.entrypoints.backends import cli_args_rsl_rl as cli_args
     with B.scoped_torch_backend_flags(cuda_matmul_allow_tf32=True, cudnn_allow_tf32=True,
                                       cudnn_deterministic=False, cudnn_benchmark=False):
-        return run(args_cli, cli_args, B, run_root, run_name, out_dir)
+        return run(args_cli, cli_args, B, run_root, run_name, out_dir, lr_scale)
 
 
-def run(args_cli, cli_args, B, run_root, run_name, out_dir):
+def run(args_cli, cli_args, B, run_root, run_name, out_dir, lr_scale=1.0):
     import torch
     from rsl_rl.runners import OnPolicyRunner
 
@@ -271,6 +272,11 @@ def run(args_cli, cli_args, B, run_root, run_name, out_dir):
         if args_cli.checkpoint:
             print(f"[ARES] 체크포인트에서 재개: {args_cli.checkpoint}", flush=True)
             runner.load(os.path.expanduser(args_cli.checkpoint))
+        if lr_scale != 1.0:
+            runner.alg.learning_rate *= lr_scale
+            for g in runner.alg.optimizer.param_groups:
+                g["lr"] = runner.alg.learning_rate
+            print(f"[ARES] 학습률 × {lr_scale} → {runner.alg.learning_rate:.2e}", flush=True)
         dump_train_configs(out_dir, env_cfg, agent_cfg)
 
         from ares_tasks.ares_v1_env_cfg import CHANGES
@@ -278,6 +284,7 @@ def run(args_cli, cli_args, B, run_root, run_name, out_dir):
                 "max_iterations": agent_cfg.max_iterations, "device": agent_cfg.device,
                 "physics": report["physics"], "changes": CHANGES, "git": git_info(), "versions": versions(),
                 "started": started.isoformat(timespec="seconds"), "resume_from": args_cli.checkpoint,
+                "lr_scale": lr_scale,
                 "obs_total": report["obs_total"], "action_dim": report["action_dim"],
                 "agent": {k: v for k, v in agent_cfg.to_dict().items() if k in ("actor", "critic", "algorithm",
                                                                                    "num_steps_per_env", "save_interval",

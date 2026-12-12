@@ -1,0 +1,206 @@
+{
+ "obs_terms": [
+  {
+   "name": "base_lin_vel",
+   "dim": 3
+  },
+  {
+   "name": "base_ang_vel",
+   "dim": 3
+  },
+  {
+   "name": "projected_gravity",
+   "dim": 3
+  },
+  {
+   "name": "velocity_commands",
+   "dim": 3
+  },
+  {
+   "name": "joint_pos",
+   "dim": 12
+  },
+  {
+   "name": "joint_vel",
+   "dim": 12
+  },
+  {
+   "name": "actions",
+   "dim": 12
+  },
+  {
+   "name": "height_scan",
+   "dim": 187
+  }
+ ],
+ "obs_total": 235,
+ "obs_matches_expected": true,
+ "action_dim": 12,
+ "action_scale": 0.25,
+ "sim_dt": 0.005,
+ "decimation": 4,
+ "physics": "PhysxCfg",
+ "actuator": "DCMotorCfg",
+ "default_joint_pos": {
+  "FL_hip_joint": 0.10000000149011612,
+  "FR_hip_joint": -0.10000000149011612,
+  "RL_hip_joint": 0.10000000149011612,
+  "RR_hip_joint": -0.10000000149011612,
+  "FL_thigh_joint": 0.800000011920929,
+  "FR_thigh_joint": 0.800000011920929,
+  "RL_thigh_joint": 1.0,
+  "RR_thigh_joint": 1.0,
+  "FL_calf_joint": -1.5,
+  "FR_calf_joint": -1.5,
+  "RL_calf_joint": -1.5,
+  "RR_calf_joint": -1.5
+ },
+ "rewards": {
+  "track_lin_vel_xy_exp": 1.5,
+  "track_ang_vel_z_exp": 1.0,
+  "lin_vel_z_l2": -2.0,
+  "ang_vel_xy_l2": -0.05,
+  "dof_torques_l2": -0.0002,
+  "dof_acc_l2": -2.5e-07,
+  "action_rate_l2": -0.01,
+  "feet_air_time": 0.01,
+  "flat_orientation_l2": 0.0,
+  "dof_pos_limits": 0.0
+ },
+ "commands": {
+  "rel_standing_envs": 0.15,
+  "rel_heading_envs": 0.5,
+  "heading_command": true,
+  "ranges": {
+   "lin_vel_x": [
+    -1.0,
+    1.0
+   ],
+   "lin_vel_y": [
+    -1.0,
+    1.0
+   ],
+   "ang_vel_z": [
+    -1.0,
+    1.0
+   ]
+  }
+ },
+ "terrain_material": {
+  "static": 1.0,
+  "dynamic": 1.0,
+  "combine": "multiply"
+ },
+ "robot_material_envs": {
+  "0": {
+   "static": 0.4843,
+   "dynamic": 0.4843,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  },
+  "1": {
+   "static": 0.9683,
+   "dynamic": 0.9683,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  },
+  "2": {
+   "static": 0.9683,
+   "dynamic": 0.9683,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  },
+  "3": {
+   "static": 0.4871,
+   "dynamic": 0.4871,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  },
+  "2048": {
+   "static": 0.4843,
+   "dynamic": 0.4843,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  },
+  "4095": {
+   "static": 0.8892,
+   "dynamic": 0.5787,
+   "restitution": 0.0,
+   "all_shapes_same": true,
+   "shapes": 27
+  }
+ },
+ "robot_static_friction_all_envs": {
+  "min": 0.4129621684551239,
+  "max": 1.1849004030227661,
+  "mean": 0.7725232243537903
+ },
+ "robot_dynamic_le_static_all": true,
+ "events": {
+  "physics_material": {
+   "func": "<class 'ares_tasks.events.randomize_material_per_robot'>",
+   "params": {
+    "static_friction_range": "(0.4, 1.2)",
+    "dynamic_friction_range": "(0.4, 1.2)",
+    "restitution_range": "(0.0, 0.0)",
+    "num_buckets": "64",
+    "make_consistent": "True"
+   }
+  },
+  "add_base_mass": {
+   "func": "<class 'isaaclab.envs.mdp.events.randomize_rigid_body_mass'>",
+   "params": {
+    "mass_distribution_params": "(0.0, 2.0)",
+    "operation": "add",
+    "distribution": "uniform"
+   }
+  },
+  "base_com": {
+   "func": "<class 'isaaclab.envs.mdp.events.randomize_rigid_body_com'>",
+   "params": {
+    "com_range": "{'x': (-0.05, 0.05), 'y': (-0.05, 0.05), 'z': (-0.01, 0.01)}"
+   }
+  },
+  "base_external_force_torque": {
+   "func": "<function apply_external_force_torque at 0x77a74bf12200>",
+   "params": {
+    "force_range": "(0.0, 0.0)",
+    "torque_range": "(-0.0, 0.0)"
+   }
+  },
+  "reset_base": {
+   "func": "<class 'isaaclab.envs.mdp.events.reset_root_state_uniform'>",
+   "params": {
+    "pose_range": "{'x': (-0.5, 0.5), 'y': (-0.5, 0.5), 'yaw': (-3.14, 3.14)}",
+    "velocity_range": "{'x': (-0.5, 0.5), 'y': (-0.5, 0.5), 'z': (-0.5, 0.5), 'roll': (-0.5, 0.5), 'pitch': (-0.5, 0.5), 'yaw': (-0.5, 0.5)}"
+   }
+  },
+  "reset_robot_joints": {
+   "func": "<function reset_joints_by_scale at 0x77a74bf13c40>",
+   "params": {
+    "position_range": "(0.5, 1.5)",
+    "velocity_range": "(0.0, 0.0)"
+   }
+  },
+  "push_robot": {
+   "func": "<function push_by_setting_velocity at 0x77a74bf13920>",
+   "params": {
+    "velocity_range": "{'x': (-0.5, 0.5), 'y': (-0.5, 0.5)}"
+   }
+  }
+ },
+ "base_mass": {
+  "min": 6.921091556549072,
+  "max": 8.92073917388916,
+  "mean": 7.922269344329834
+ },
+ "base_mass_added": {
+  "min": -4.76837158203125e-07,
+  "max": 4.76837158203125e-07
+ }
+}
