@@ -1,0 +1,156 @@
+# Go2 용 Nav2 (launch/nav2_go2.launch.py 가 로봇마다 네임스페이스를 붙이고 {ns}, {bt_xml}, {cam_layer}, {scan_topic} 을 채운다)
+# 브리지: --cmd-smooth skip-arc --cmd-min-vx 0.43  → Nav2 도 0.43 m/s 로만 걷고, 감속을 쓰지 않는다. 후진은 복구 때만.
+bt_navigator:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: "{ns}/base_link"
+    odom_topic: "/{ns}/odom"
+    bt_loop_duration: 10
+    default_server_timeout: 100
+    wait_for_service_timeout: 2000
+    action_server_result_timeout: 900.0
+    navigators: ["navigate_to_pose"]
+    navigate_to_pose:
+      plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
+    default_nav_to_pose_bt_xml: "{bt_xml}"
+    error_code_names: ["compute_path_error_code", "follow_path_error_code"]
+
+controller_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    min_x_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 1.0
+    odom_topic: "/{ns}/odom"
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["goal_checker"]
+    controller_plugins: ["FollowPath"]
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.3
+      movement_time_allowance: 10.0
+    goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.35
+      yaw_goal_tolerance: 6.3              # 도착 방향은 맞추지 않는다
+      stateful: true
+    FollowPath:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.43
+      lookahead_dist: 0.7
+      min_lookahead_dist: 0.5
+      max_lookahead_dist: 0.9
+      use_velocity_scaled_lookahead_dist: false
+      # 속도를 줄이는 기능은 모두 끈다: 0.15~0.3 m/s 는 정책이 넘어지거나 쏠리는 구간이고, 브리지가 어차피 0.43 으로 올린다
+      use_regulated_linear_velocity_scaling: false
+      use_cost_regulated_linear_velocity_scaling: false
+      min_approach_linear_velocity: 0.43
+      approach_velocity_scaling_dist: 0.3
+      regulated_linear_scaling_min_speed: 0.43
+      # NavFn 경로는 뒤쪽으로 시작할 수 있다: 방향이 많이 다르면 회전 명령 → 브리지 skip-arc 가 0.43 m/s 원으로 바꾼다
+      use_rotate_to_heading: true
+      rotate_to_heading_min_angle: 1.2
+      rotate_to_heading_angular_vel: 1.0
+      max_angular_accel: 20.0              # 작으면 회전 명령이 천천히 올라와 원이 커진다
+      allow_reversing: false
+      use_collision_detection: true
+      max_allowed_time_to_collision_up_to_carrot: 1.0
+      transform_tolerance: 0.3
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 1.0
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_navfn_planner::NavfnPlanner"   # 도착 방향을 보지 않는다 (Smac Hybrid 는 방향이 안 맞으면 길이 있어도 실패)
+      use_astar: true
+      tolerance: 0.30
+      allow_unknown: true
+
+behavior_server:
+  ros__parameters:
+    local_costmap_topic: local_costmap/costmap_raw
+    global_costmap_topic: global_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_footprint_topic: global_costmap/published_footprint
+    behavior_plugins: ["wait", "backup"]   # spin 은 쓰지 않는다 (브리지 skip-arc 가 제자리 회전을 원으로 바꾼다)
+    wait:
+      plugin: "nav2_behaviors::Wait"
+    backup:                                # 앞이 막히면 뒤로 0.6 m. 속도 0.43 은 BT xml 에 있다
+      plugin: "nav2_behaviors::BackUp"
+    local_frame: "{ns}/odom"
+    global_frame: map
+    robot_base_frame: "{ns}/base_link"
+    transform_tolerance: 0.3
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: "{ns}/base_link"
+      update_frequency: 2.0
+      publish_frequency: 1.0
+      resolution: 0.05
+      always_send_full_costmap: true
+      track_unknown_space: true
+      transform_tolerance: 0.3
+      footprint: "[[0.38, 0.24], [0.38, -0.24], [-0.38, -0.24], [-0.38, 0.24]]"   # Go2 0.70 x 0.31 m + 여유 (옆 8.5 cm: 걸을 때 흔들림 + 튀어나온 바퀴)
+      plugins: ["static_layer", "obstacle_layer", {cam_layer}"inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: {map_topic}
+        map_subscribe_transient_local: true
+      obstacle_layer: &obstacle
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        observation_sources: scan
+        scan:
+          topic: "/{ns}/{scan_topic}"      # scan (0.30 m 한 줄) 또는 scan_obstacles (0.10 / 0.30 / 0.50 m)
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          inf_is_valid: true
+          # 레이는 항상 수평인데 프레임은 몸과 같이 기운다: 8 m 앞 5도 = 0.7 m → 높이로 거르지 않는다
+          min_obstacle_height: -3.0
+          max_obstacle_height: 3.0
+          obstacle_max_range: 6.0
+          raytrace_max_range: 8.0
+      cam_layer: &cam                           # 앞쪽 카메라 깊이 (몸 높이에 걸리는 것). launch front_camera:=true 일 때만 쓴다
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        observation_sources: cam
+        cam:
+          topic: "/{ns}/front_camera/scan"
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          inf_is_valid: true
+          min_obstacle_height: -3.0
+          max_obstacle_height: 3.0
+          obstacle_max_range: 4.0
+          raytrace_max_range: 4.5
+          raytrace_min_range: 0.6        # 발밑은 화면 아래로 벗어난다: 가까운 장애물은 지우지 않고 기억
+      inflation_layer: &inflation
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.70
+        cost_scaling_factor: 2.5      # 작을수록 멀리서부터 비싸다: 공간이 있으면 장애물에서 떨어져 걷는다
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      global_frame: "{ns}/odom"
+      robot_base_frame: "{ns}/base_link"
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      rolling_window: true
+      width: 5
+      height: 5
+      resolution: 0.05
+      transform_tolerance: 0.3
+      footprint: "[[0.38, 0.24], [0.38, -0.24], [-0.38, -0.24], [-0.38, 0.24]]"
+      plugins: ["obstacle_layer", {cam_layer}"inflation_layer"]
+      obstacle_layer: *obstacle
+      cam_layer: *cam
+      inflation_layer: *inflation

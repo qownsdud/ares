@@ -1,0 +1,6 @@
+image: hospital_fire_disaster.png
+resolution: 0.05
+origin: [-46.57500228881836, -4.175000286102295, 0.0000]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

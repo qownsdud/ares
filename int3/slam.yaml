@@ -1,0 +1,21 @@
+# slam_toolbox 설정 (robot1 라이다). 나머지 값은 slam_toolbox 기본값. slam.launch.py 가 읽는다
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    mode: mapping
+    odom_frame: robot1/odom
+    map_frame: map
+    base_frame: robot1/base_link
+    scan_topic: /robot1/scan       # 0.30 m 한 줄. scan_obstacles (3층 중 가장 가까운 거리) 는 벽이 흔들려 보여 SLAM 에 쓰지 않는다
+    resolution: 0.05
+    min_laser_range: 0.1
+    max_laser_range: 12.0
+    map_update_interval: 2.0
+    minimum_time_interval: 0.2
+    minimum_travel_distance: 0.3
+    minimum_travel_heading: 0.3
+    use_scan_matching: true
+    do_loop_closing: true
+    transform_timeout: 0.3
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
