@@ -1,0 +1,24 @@
+# 생존자 정답 위치 (브리지가 --victims 로 놓은 값). 탐지 노드에는 주지 않는다: 평가용
+frame_id: map
+victims:
+- id: 1
+  x: 8.2
+  y: -2.2
+  z: 0.85
+  pose: standing
+  yaw_deg: 90.0
+  place: 넓은 공간 (로비 남쪽 벽 앞)
+- id: 2
+  x: 12.7
+  y: 3.3
+  z: 0.85
+  pose: standing
+  yaw_deg: 0.0
+  place: 방 안 (동쪽 문으로 보임)
+- id: 3
+  x: 17.75
+  y: 12.0
+  z: 0.85
+  pose: standing
+  yaw_deg: -90.0
+  place: 동쪽 복도 서쪽 벽 옆
