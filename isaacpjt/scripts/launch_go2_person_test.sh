@@ -2,11 +2,21 @@
 set -eo pipefail
 
 scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+project_root="$(cd "${scripts_dir}/../.." && pwd)"
 isaac_dir="${ISAAC_SIM_ROOT:-$HOME/isaacsim}"
 detector_python="${GO2_PERSON_PYTHON:-$HOME/.venvs/go2-person/bin/python}"
 bridge_lib="$isaac_dir/exts/isaacsim.ros2.bridge/jazzy/lib"
 args=("$@")
-detector_args=(--weights "${GO2_PERSON_WEIGHTS:-yolo11n.pt}")
+trained_weights="$project_root/isaacpjt/models/go2_person_yolo11n.pt"
+if [[ -n "${GO2_PERSON_WEIGHTS:-}" ]]; then
+    detector_weights="${GO2_PERSON_WEIGHTS}"
+elif [[ -f "$trained_weights" ]]; then
+    detector_weights="$trained_weights"
+else
+    detector_weights="$project_root/yolo11n.pt"
+    echo "[WARN] Fine-tuned survivor weights are missing; using the original COCO model."
+fi
+detector_args=(--weights "$detector_weights")
 for arg in "${args[@]}"; do
     if [[ "$arg" == --no-person ]]; then
         detector_args+=(--no-person)

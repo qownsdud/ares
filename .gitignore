@@ -18,6 +18,9 @@ venv/
 *.mcap
 *.csv
 isaacpjt/data/nova_carter_mapping/
+isaacpjt/data/go2_person_synthetic/
+isaacpjt/runs/go2_person/
+ares_maps/previous_runs/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt

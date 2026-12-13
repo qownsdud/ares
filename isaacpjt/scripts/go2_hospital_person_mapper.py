@@ -52,6 +52,7 @@ class HospitalPersonMapper(Node):
         min_confirm_hits: int = 2,
         merge_radius_m: float = 1.6,
         max_hz: float = 3.5,
+        imgsz: int = 640,
     ) -> None:
         super().__init__("go2_hospital_person_mapper")
         self._model = model
@@ -60,6 +61,7 @@ class HospitalPersonMapper(Node):
         self._min_confirm_hits = max(1, int(min_confirm_hits))
         self._merge_radius_m = float(merge_radius_m)
         self._min_period_s = 1.0 / max(0.5, float(max_hz))
+        self._imgsz = max(32, int(imgsz))
         self._person_class = next(
             idx for idx, name in model.names.items() if str(name).lower() == "person"
         )
@@ -316,7 +318,7 @@ class HospitalPersonMapper(Node):
         result = self._model.predict(
             frame,
             device="cpu",
-            imgsz=416,
+            imgsz=self._imgsz,
             classes=[self._person_class],
             conf=self._confidence,
             verbose=False,
@@ -409,7 +411,10 @@ def main() -> int:
     parser.add_argument("--camera-info-topic", default="/go2/camera/camera_info")
     parser.add_argument("--min-hits", type=int, default=2)
     parser.add_argument("--max-hz", type=float, default=3.5)
+    parser.add_argument("--imgsz", type=int, default=640)
     args, ros_args = parser.parse_known_args()
+    if args.imgsz < 32:
+        parser.error("--imgsz must be at least 32")
 
     from ultralytics import YOLO
 
@@ -423,6 +428,7 @@ def main() -> int:
         camera_info_topic=args.camera_info_topic,
         min_confirm_hits=args.min_hits,
         max_hz=args.max_hz,
+        imgsz=args.imgsz,
     )
     executor = MultiThreadedExecutor(num_threads=3)
     executor.add_node(node)

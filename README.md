@@ -70,3 +70,47 @@ bash isaacpjt/scripts/launch_go2_person_test.sh
 source /opt/ros/jazzy/setup.bash
 ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 ```
+
+### 어두운 환경·누운 조난자용 YOLO 미세조정
+
+현재 `yolo11n.pt`는 COCO 사전학습 가중치이며, 저장소에 조난자 전용 라벨 데이터는 없습니다. 아래 절차는 병원 USD와 `F_Business_02` 에셋을 Isaac Replicator로 렌더링해 YOLO 라벨을 자동 생성하고, 기존 가중치에서 별도 조난자 모델을 미세조정합니다. 누운 자세는 캐릭터 에셋 전체를 회전해 근사하므로 실제 관절 애니메이션과 같지는 않습니다.
+
+1. Isaac Sim 5.1의 내장 Python으로 합성 학습/검증 데이터를 생성합니다.
+
+```bash
+~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py --count 800
+```
+
+출력은 `isaacpjt/data/go2_person_synthetic/`에 생성됩니다. 조명, 카메라 시점, 사람의 기립/누움 회전, 장면 내 가림을 무작위화하며, 완전히 가려져 라벨이 없는 프레임은 배경 예시로 보관합니다. 이미 출력 폴더가 있으면 덮어쓰지 않으므로 다른 경로나 폴더명을 사용하세요.
+
+2. CUDA PyTorch가 있는 Python 환경으로 미세조정합니다. Isaac Sim 5.1의 내장 CUDA Torch를 사용할 경우 Ultralytics가 아직 없다면:
+
+```bash
+~/isaacsim/python.sh -m pip install --user --no-deps \
+  'ultralytics==8.4.233' 'pandas>=2.1,<3' tqdm py-cpuinfo \
+  polars ultralytics-thop polars-runtime-32
+```
+
+그다음 학습을 실행합니다.
+
+```bash
+~/isaacsim/python.sh isaacpjt/scripts/train_go2_person_model.py --device 0
+```
+
+현재 생성 데이터의 합성 validation 160장 기준, base에서 fine-tuned로 mAP50은 0.1565에서 0.7050, recall은 0.1857에서 0.6190으로 높아졌습니다. 이는 합성 데이터에 대한 결과일 뿐 실제 Go2 영상 성능을 입증하지 않습니다. CPU 전용 기존 `go2-person` 환경도 사용할 수 있지만 학습이 느립니다. 기본 출력 가중치는 `isaacpjt/models/go2_person_yolo11n.pt`이며 기존 `yolo11n.pt`는 수정하지 않습니다.
+
+3. 실제 Go2 실행에서 새 가중치를 명시합니다.
+
+```bash
+bash isaacpjt/scripts/launch_go2_light_map.sh
+```
+
+학습 가중치가 있으면 실행 스크립트가 자동으로 선택하며, 없으면 원래 `yolo11n.pt`로 되돌아간다는 경고를 출력합니다. 필요하면 `GO2_PERSON_WEIGHTS=/path/to/model.pt`, `GO2_PERSON_CONFIDENCE=0.35`, `GO2_PERSON_IMGSZ=640`으로 가중치/threshold/입력 크기를 지정할 수 있습니다.
+
+병원 씬에는 생존자 3명을 기립, 옆으로 누움, 엎드림 포즈로 배치합니다. 누운 포즈는 캐릭터 에셋 전체를 회전해 근사하며, 자세를 바꾼 뒤에는 실행 중인 시뮬레이션을 종료하고 다시 실행해야 반영됩니다.
+
+각 실행은 `/map`에 빈 맵을 먼저 발행한 뒤 LiDAR/Depth 입력으로 새 지도를 만듭니다. 정찰·지원 로봇의 360° LiDAR와 정찰 카메라 Depth를 합치며, 유효 범위(최대 12m) 안에서 측정된 벽 반사는 유지하고 무응답 빔은 최대 4m까지만 자유공간으로 표시해 초기 맵이 과도하게 넓어지는 것을 줄입니다. 기존 `latest` 결과와 감지 목록은 `ares_maps/previous_runs/`에 보관하며, RViz에서는 새 원시 맵과 `/costmap` 장애물 팽창 오버레이, 로봇 위치/카메라 시야각을 표시합니다. TF 좌표축은 기본 화면에서 꺼져 있어 좌표 프레임 표시가 탐색 화면을 가리지 않습니다.
+
+시뮬레이션에는 정찰 Go2와 지원 Go2가 각각 생성됩니다. 지원 로봇은 `/robot2/camera/image_raw`, `/robot2/scan`, `/robot2/odom`을 발행하고, 정찰 로봇의 확정 감지 목록과 공유 `/map`을 사용해 조난자 근처의 안전 지점까지 이동합니다. RViz에는 지원 카메라, 위치/시야각, 접근 경로가 추가됩니다. 현재 구현은 시뮬레이션 안에서의 접근·정지까지만 수행하며, 보급품 투하 장치는 포함하지 않습니다. 통합 동작을 반영하려면 기존 Isaac Sim 실행을 종료한 뒤 `bash isaacpjt/scripts/launch_go2_light_map.sh`로 다시 시작하세요.
+
+합성 검증 점수만으로 현장 성능이 보장되지는 않습니다. 먼저 별도 수집한 실제 카메라 영상(어두움/누움/가림)을 기준 가중치와 미세조정 가중치 양쪽에 적용해 재현율과 오검출을 비교하세요. 시뮬레이터의 조난자별 추가 조명은 제거했고, `run_go2_hospital_mapping.py --headlight-intensity 0`으로 카메라 헤드라이트가 없는 조건도 시험할 수 있습니다.

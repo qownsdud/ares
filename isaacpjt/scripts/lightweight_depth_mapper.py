@@ -3,7 +3,8 @@
 
 Key features:
 1. Sensor Fusion (Best of both worlds):
-   - 360° 2D LiDAR (/scan): maps full 360° walls, hallways, doorways up to 12m & clears free space.
+   - 360° 2D LiDAR (/scan): maps full 360° walls and measured corridors; no-return rays clear up to 4m.
+   - Optional support LiDAR (/robot2/scan): adds coverage around the second Go2 using its own TF frame.
    - Front Downward Depth (/go2/camera/depth/image_raw): 3D height-filtered (0.05m <= wz <= 1.65m)
      low floor debris & obstacle detection. Confirmed floor obstacles are LATCHED so high horizontal
      LiDAR rays passing over low floor debris NEVER erase them!
@@ -45,12 +46,28 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent.parent
 
 
+def _classify_scan_rays(
+    ranges: np.ndarray,
+    range_min: float,
+    range_max: float,
+    no_return_free_range: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Keep invalid readings unknown and conservatively cap finite no-return rays."""
+    valid_hit = np.isfinite(ranges) & (ranges >= range_min) & (ranges < range_max - 0.15)
+    no_return = np.isfinite(ranges) & ((ranges < 0.0) | (ranges >= range_max - 0.15))
+    free_ray_len = np.zeros_like(ranges, dtype=np.float32)
+    free_ray_len[valid_hit] = np.minimum(ranges[valid_hit], 8.5)
+    free_ray_len[no_return] = min(no_return_free_range, 8.5)
+    return valid_hit, free_ray_len
+
+
 class LightweightFusion2DMapper(Node):
     def __init__(
         self,
         depth_topic: str = "/go2/camera/depth/image_raw",
         camera_info_topic: str = "/go2/camera/camera_info",
         scan_topic: str = "/scan",
+        support_scan_topic: str | None = None,
         odom_frame: str = "world",
         base_frame: str = "base",
         map_frame: str = "map",
@@ -63,6 +80,7 @@ class LightweightFusion2DMapper(Node):
         max_obstacle_z: float = 1.65,
         depth_max_range: float = 2.8,
         lidar_max_range: float = 12.0,
+        lidar_no_return_range: float = 4.0,
         stride: int = 3,
         autosave_interval_s: float = 20.0,
     ) -> None:
@@ -80,6 +98,7 @@ class LightweightFusion2DMapper(Node):
         self._max_obs_z = float(max_obstacle_z)
         self._depth_max_range = float(depth_max_range)
         self._lidar_max_range = float(lidar_max_range)
+        self._lidar_no_return_range = float(lidar_no_return_range)
         self._stride = max(1, int(stride))
         self._autosave_interval_s = float(autosave_interval_s)
 
@@ -128,6 +147,10 @@ class LightweightFusion2DMapper(Node):
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
         self._map_pub = self.create_publisher(OccupancyGrid, "/map", tl_qos)
+        self._publish_map(force=True)
+        self.get_logger().info(
+            "[MAP RESET] Published an empty map for this run; saved maps are not loaded."
+        )
 
         self.create_subscription(
             CameraInfo,
@@ -150,6 +173,14 @@ class LightweightFusion2DMapper(Node):
             qos_profile_sensor_data,
             callback_group=self._lidar_cb_group,
         )
+        if support_scan_topic:
+            self.create_subscription(
+                LaserScan,
+                support_scan_topic,
+                lambda msg: self._on_scan(msg, base_frame="robot2/base"),
+                qos_profile_sensor_data,
+                callback_group=self._lidar_cb_group,
+            )
         self.create_subscription(
             String,
             "/detected_people",
@@ -161,8 +192,12 @@ class LightweightFusion2DMapper(Node):
         self._pub_timer = self.create_timer(0.20, self._publish_map, callback_group=self._pub_cb_group)
 
         self.get_logger().info(
-            f"[FUSION-MAP] 360° LiDAR ({scan_topic}) + 2.5D Depth ({depth_topic}) -> fixed {self._w}x{self._h} /map "
-            f"(obs_z=[{self._min_obs_z:.2f}, {self._max_obs_z:.2f}]m, auto-save every {self._autosave_interval_s:.0f}s)"
+            f"[FUSION-MAP] 360° LiDAR ({scan_topic}"
+            f"{f' + {support_scan_topic}' if support_scan_topic else ''}) + 2.5D Depth ({depth_topic}) "
+            f"-> fixed {self._w}x{self._h} /map "
+            f"(no-return free-space <= {self._lidar_no_return_range:.1f}m, "
+            f"obs_z=[{self._min_obs_z:.2f}, {self._max_obs_z:.2f}]m, "
+            f"auto-save every {self._autosave_interval_s:.0f}s)"
         )
 
     def _now_sec(self) -> float:
@@ -221,14 +256,16 @@ class LightweightFusion2DMapper(Node):
             self._depth_lo[y0:y1, x0:x1] = np.clip(self._depth_lo[y0:y1, x0:x1] - 0.8, -3.5, 4.5)
             self._depth_tall_lo[y0:y1, x0:x1] = np.clip(self._depth_tall_lo[y0:y1, x0:x1] - 0.8, -3.5, 4.5)
 
-    def _on_scan(self, msg: LaserScan) -> None:
+    def _on_scan(self, msg: LaserScan, base_frame: str | None = None) -> None:
         """Fuse 360° 2D LiDAR walls & free corridors into the 2D OccupancyGrid."""
         n = len(msg.ranges)
         if n < 10:
             return
         scan_frame = msg.header.frame_id or "Lidar360"
         tf_scan = self._lookup_tf_at(self._odom_frame, scan_frame, msg.header.stamp)
-        tf_base = self._lookup_tf_at(self._odom_frame, self._base_frame, msg.header.stamp)
+        tf_base = self._lookup_tf_at(
+            self._odom_frame, base_frame or self._base_frame, msg.header.stamp
+        )
         if tf_scan is None or tf_base is None:
             return
 
@@ -244,11 +281,10 @@ class LightweightFusion2DMapper(Node):
         r_min = max(0.32, float(msg.range_min))
         r_max = min(self._lidar_max_range, float(msg.range_max))
 
-        # Valid hit endpoints vs max-range/no-return (-1.0 or inf) open-corridor free rays!
-        # NOTE: Isaac Sim RPLIDAR_S2E returns -1.0 for open space beyond range -> treat as free ray!
-        valid_hit = np.isfinite(ranges) & (ranges >= r_min) & (ranges < r_max - 0.15)
-        is_open_miss = (~np.isfinite(ranges)) | (ranges < 0.0) | (ranges >= r_max - 0.15)
-        free_ray_len = np.where(is_open_miss, 8.5, np.clip(ranges, 0.0, 8.5))
+        # Keep measured hit ranges, but limit no-return clearing and ignore invalid NaN/Inf readings.
+        valid_hit, free_ray_len = _classify_scan_rays(
+            ranges, r_min, r_max, self._lidar_no_return_range
+        )
         valid_ray = free_ray_len >= r_min
 
         ts = tf_scan.transform.translation
@@ -515,9 +551,10 @@ class LightweightFusion2DMapper(Node):
             pass
         return pgm_path
 
-    def _publish_map(self) -> None:
+    def _publish_map(self, force: bool = False) -> None:
         with self._lock:
-            if not self._dirty or not np.any(self._lidar_seen | self._depth_seen):
+            has_seen = np.any(self._lidar_seen | self._depth_seen)
+            if not force and (not self._dirty or not has_seen):
                 return
             grid, lidar_occ_n, depth_occ_n = self._build_occupancy_array()
             scan_f = self._scan_frames
@@ -559,6 +596,7 @@ def main() -> int:
     parser.add_argument("--depth-topic", default="/go2/camera/depth/image_raw")
     parser.add_argument("--camera-info-topic", default="/go2/camera/camera_info")
     parser.add_argument("--scan-topic", default="/scan")
+    parser.add_argument("--support-scan-topic", default="")
     parser.add_argument("--odom-frame", default="world")
     parser.add_argument("--base-frame", default="base")
     parser.add_argument("--map-frame", default="map")
@@ -567,6 +605,7 @@ def main() -> int:
     parser.add_argument("--max-obstacle-z", type=float, default=1.65)
     parser.add_argument("--depth-max-range", type=float, default=2.8)
     parser.add_argument("--lidar-max-range", type=float, default=12.0)
+    parser.add_argument("--lidar-no-return-range", type=float, default=4.0)
     parser.add_argument("--stride", type=int, default=3)
     parser.add_argument("--autosave-interval", type=float, default=20.0)
     args, ros_args = parser.parse_known_args()
@@ -576,6 +615,7 @@ def main() -> int:
         depth_topic=args.depth_topic,
         camera_info_topic=args.camera_info_topic,
         scan_topic=args.scan_topic,
+        support_scan_topic=args.support_scan_topic or None,
         odom_frame=args.odom_frame,
         base_frame=args.base_frame,
         map_frame=args.map_frame,
@@ -584,6 +624,7 @@ def main() -> int:
         max_obstacle_z=args.max_obstacle_z,
         depth_max_range=args.depth_max_range,
         lidar_max_range=args.lidar_max_range,
+        lidar_no_return_range=args.lidar_no_return_range,
         stride=args.stride,
         autosave_interval_s=args.autosave_interval,
     )

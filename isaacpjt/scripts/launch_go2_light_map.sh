@@ -62,8 +62,20 @@ MAPPER_SCRIPT="${SCRIPT_DIR}/lightweight_depth_mapper.py"
 PLANNER_SCRIPT="${SCRIPT_DIR}/go2_global_planner.py"
 CTRL_SCRIPT="${SCRIPT_DIR}/go2_local_controller.py"
 PERSON_SCRIPT="${SCRIPT_DIR}/go2_hospital_person_mapper.py"
+SUPPORT_SCRIPT="${SCRIPT_DIR}/go2_support_navigator.py"
 PERSON_PYTHON="${GO2_PERSON_PYTHON:-${HOME}/.venvs/go2-person/bin/python}"
-YOLO_WEIGHTS="${GO2_PERSON_WEIGHTS:-${PROJECT_ROOT}/yolo11n.pt}"
+TRAINED_YOLO_WEIGHTS="${PROJECT_ROOT}/isaacpjt/models/go2_person_yolo11n.pt"
+BASE_YOLO_WEIGHTS="${PROJECT_ROOT}/yolo11n.pt"
+if [[ -n "${GO2_PERSON_WEIGHTS:-}" ]]; then
+    YOLO_WEIGHTS="${GO2_PERSON_WEIGHTS}"
+elif [[ -f "${TRAINED_YOLO_WEIGHTS}" ]]; then
+    YOLO_WEIGHTS="${TRAINED_YOLO_WEIGHTS}"
+else
+    YOLO_WEIGHTS="${BASE_YOLO_WEIGHTS}"
+    printf '[WARN] Fine-tuned survivor weights are missing; using the original COCO model. Train with README.md or set GO2_PERSON_WEIGHTS.\n'
+fi
+YOLO_IMGSZ="${GO2_PERSON_IMGSZ:-640}"
+YOLO_CONFIDENCE="${GO2_PERSON_CONFIDENCE:-0.35}"
 RVIZ_CONFIG="${PROJECT_ROOT}/isaacpjt/config/go2_rtabmap_2d.rviz"
 
 if [[ ! -f /opt/ros/jazzy/setup.bash ]]; then
@@ -74,7 +86,7 @@ if [[ ! -x "${ISAAC_SIM_ROOT}/python.sh" ]]; then
     printf '[ERROR] Isaac Sim python.sh was not found under %s.\n' "${ISAAC_SIM_ROOT}" >&2
     exit 1
 fi
-for path in "${SIM_SCRIPT}" "${MAPPER_SCRIPT}" "${PLANNER_SCRIPT}" "${CTRL_SCRIPT}" "${RVIZ_CONFIG}"; do
+for path in "${SIM_SCRIPT}" "${MAPPER_SCRIPT}" "${PLANNER_SCRIPT}" "${CTRL_SCRIPT}" "${SUPPORT_SCRIPT}" "${RVIZ_CONFIG}"; do
     if [[ ! -f "${path}" ]]; then
         printf '[ERROR] Required file is missing: %s\n' "${path}" >&2
         exit 1
@@ -89,12 +101,52 @@ PROCESS_PIDS=()
 PROCESS_NAMES=()
 
 # Ensure no stale mappers/planners/controllers/detectors collide on /map, /scan, or /cmd_vel
-for stale in '/rtabmap_slam/rtabmap' 'lightweight_depth_mapper.py' 'go2_global_planner.py' 'go2_local_controller.py' 'go2_hospital_person_mapper.py' 'camera_map_explorer.py'; do
+for stale in '/rtabmap_slam/rtabmap' 'lightweight_depth_mapper.py' 'go2_global_planner.py' 'go2_local_controller.py' 'go2_hospital_person_mapper.py' 'go2_support_navigator.py' 'camera_map_explorer.py'; do
     if pgrep -f "${stale}" >/dev/null 2>&1; then
         printf '[CLEANUP] Stopping stale process matching %s...\n' "${stale}"
         pkill -TERM -f "${stale}" 2>/dev/null || true
+        for attempt in {1..50}; do
+            if ! pgrep -f "${stale}" >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.1
+        done
+        if pgrep -f "${stale}" >/dev/null 2>&1; then
+            printf '[ERROR] Process matching %s did not stop; refusing to start a second map publisher.\n' "${stale}" >&2
+            exit 1
+        fi
     fi
 done
+
+archive_previous_map_outputs() {
+    local maps_dir="${PROJECT_ROOT}/ares_maps"
+    local run_id
+    local archive_dir
+    local output
+    local archived=false
+    local outputs=(
+        "${maps_dir}/hospital_light_latest.pgm"
+        "${maps_dir}/hospital_light_latest.yaml"
+        "${maps_dir}/hospital_light_latest_with_people.png"
+        "${maps_dir}/detected_people.json"
+    )
+
+    run_id="$(date +%Y%m%d_%H%M%S)_$$"
+    archive_dir="${maps_dir}/previous_runs/${run_id}"
+    for output in "${outputs[@]}"; do
+        if [[ -f "${output}" ]]; then
+            mkdir -p "${archive_dir}"
+            mv -- "${output}" "${archive_dir}/"
+            archived=true
+        fi
+    done
+    if [[ "${archived}" == true ]]; then
+        printf '[MAP RESET] Archived previous latest outputs under %s.\n' "${archive_dir}"
+    fi
+    printf '[MAP RESET] Starting a fresh in-memory map; previous maps will not be loaded.\n'
+}
+
+archive_previous_map_outputs
 
 cleanup() {
     local pid
@@ -206,6 +258,16 @@ wait_for_message /go2/camera/depth/image_raw 240
 wait_for_message /go2/camera/camera_info 60
 wait_for_message /scan 60
 wait_for_message /odom 60
+wait_for_message /robot2/odom 60
+wait_for_message /robot2/scan 60
+if [[ "${NO_RGB}" == false ]]; then
+    wait_for_message /robot2/camera/image_raw 120
+fi
+
+# Publish the support robot's map transforms before the mapper consumes its LiDAR scan.
+start_background "Go2 Support Navigator (confirmed survivor approach)" \
+    python3 "${SUPPORT_SCRIPT}" \
+    --ros-args -p use_sim_time:=true
 
 # Process 1: Fixed-size 360° LiDAR + 2.5D Depth Fusion Mapper (auto-saves .pgm/.yaml)
 start_background "Fusion 2D Mapper (360° LiDAR + 2.5D Depth)" \
@@ -213,10 +275,12 @@ start_background "Fusion 2D Mapper (360° LiDAR + 2.5D Depth)" \
     --depth-topic /go2/camera/depth/image_raw \
     --camera-info-topic /go2/camera/camera_info \
     --scan-topic /scan \
+    --support-scan-topic /robot2/scan \
     --min-obstacle-z 0.12 \
     --max-obstacle-z 1.65 \
     --depth-max-range 2.8 \
     --lidar-max-range 12.0 \
+    --lidar-no-return-range 4.0 \
     --autosave-interval 20.0 \
     --ros-args -p use_sim_time:=true
 
@@ -247,7 +311,8 @@ if [[ "${NO_YOLO}" == false && -x "${PERSON_PYTHON}" && -f "${PERSON_SCRIPT}" &&
     start_background "YOLO Survivor Person Mapper (RGB+Depth -> /person_markers)" \
         "${PERSON_PYTHON}" "${PERSON_SCRIPT}" \
         --weights "${YOLO_WEIGHTS}" \
-        --confidence 0.35 \
+        --confidence "${YOLO_CONFIDENCE}" \
+        --imgsz "${YOLO_IMGSZ}" \
         --rgb-topic /go2/camera/image_raw \
         --depth-topic /go2/camera/depth/image_raw \
         --camera-info-topic /go2/camera/camera_info \
@@ -256,7 +321,7 @@ else
     printf '[INFO] YOLO person mapper skipped (use --no-yolo or check %s).\n' "${PERSON_PYTHON}"
 fi
 
-printf '[READY] Unitree Go2 (%s) + 360° LiDAR + 2-Layer Costmap + YOLO Person Pins + Split Planner/30Hz DWA running!\n' "${POLICY_MODE}"
+printf '[READY] Scout + autonomous support Go2 (%s), dual cameras/LiDAR, shared map, YOLO survivor pins, and split planner/controller running!\n' "${POLICY_MODE}"
 
 while true; do
     check_processes || exit 1
