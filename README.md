@@ -99,6 +99,28 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 
 현재 생성 데이터의 합성 validation 160장 기준, base에서 fine-tuned로 mAP50은 0.1565에서 0.7050, recall은 0.1857에서 0.6190으로 높아졌습니다. 이는 합성 데이터에 대한 결과일 뿐 실제 Go2 영상 성능을 입증하지 않습니다. CPU 전용 기존 `go2-person` 환경도 사용할 수 있지만 학습이 느립니다. 기본 출력 가중치는 `isaacpjt/models/go2_person_yolo11n.pt`이며 기존 `yolo11n.pt`는 수정하지 않습니다.
 
+#### 미학습 환경·에셋 일반화 평가
+
+일반화를 보이려면 학습용 병원 씬과 다른 USD 씬 또는 다른 사람 에셋을 평가 전용으로 생성하고, 이 데이터는 학습이나 모델 선택에 섞지 않습니다. `--person-spot`은 해당 씬의 바닥 위 월드 좌표(m)이며 여러 위치를 반복 지정할 수 있습니다. 다른 실제 카메라 영상도 YOLO 형식으로 라벨링해 `data.yaml`의 `val` 경로에 두면 같은 평가 스크립트로 비교할 수 있습니다.
+
+```bash
+# 미학습 환경에서 평가 전용 합성셋 생성: 모든 프레임이 val에만 저장됨
+~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py \
+  --scene-usd /path/to/unseen_office.usd \
+  --person-usd /path/to/alternate_person.usd \
+  --person-spot 0,0 --person-spot 4,2 --floor-z 0 \
+  --evaluation-only --count 300 \
+  --output isaacpjt/data/go2_person_eval_office
+
+# 기본 YOLO와 미세조정 YOLO를 동일한 미학습 도메인들에서 비교
+~/.venvs/go2-person/bin/python isaacpjt/scripts/evaluate_go2_person_domains.py \
+  --domain unseen_office=isaacpjt/data/go2_person_eval_office/data.yaml \
+  --domain unseen_ward=isaacpjt/data/go2_person_eval_ward/data.yaml \
+  --device 0
+```
+
+평가 스크립트는 각 도메인의 `val` split에 대해 Precision, Recall, mAP50, mAP50-95를 두 모델에 동일한 설정으로 계산하고 CSV/JSON 보고서를 저장합니다. `--base`와 `--fine-tuned`로 가중치 경로를 바꿀 수 있습니다. 결과 발표에는 도메인별 표와 대표적인 성공/실패 검출 화면을 함께 보여주고, 학습 데이터 수·평가 이미지 수·사람 에셋·씬을 명시하세요. 씬이나 에셋이 train과 평가에 함께 들어가면 일반화 성과로 해석할 수 없습니다.
+
 3. 실제 Go2 실행에서 새 가중치를 명시합니다.
 
 ```bash

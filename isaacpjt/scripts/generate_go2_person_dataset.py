@@ -44,7 +44,14 @@ def _label_is_person(value) -> bool:
     return str(value).strip().lower() == "person"
 
 
-def convert_replicator_output(raw_dir: Path, dataset_dir: Path, seed: int) -> tuple[int, int]:
+def convert_replicator_output(
+    raw_dir: Path,
+    dataset_dir: Path,
+    seed: int,
+    source_scene: str,
+    person_asset: str,
+    evaluation_only: bool,
+) -> tuple[int, int]:
     """Convert Replicator's RGB/tight-box output to YOLO folders and data.yaml."""
     image_by_frame = {}
     for image_path in raw_dir.rglob("rgb_*.png"):
@@ -106,14 +113,17 @@ def convert_replicator_output(raw_dir: Path, dataset_dir: Path, seed: int) -> tu
             "camera framing, and semantic labels before training."
         )
 
-    random.Random(seed).shuffle(frames)
-    validation_count = max(1, round(len(frames) * 0.2))
-    splits = {
-        "train": frames[validation_count:],
-        "val": frames[:validation_count],
-    }
-    if not splits["train"]:
-        raise RuntimeError("At least two rendered frames are required for train/validation splits")
+    if evaluation_only:
+        splits = {"train": [], "val": frames}
+    else:
+        random.Random(seed).shuffle(frames)
+        validation_count = max(1, round(len(frames) * 0.2))
+        splits = {
+            "train": frames[validation_count:],
+            "val": frames[:validation_count],
+        }
+        if not splits["train"]:
+            raise RuntimeError("At least two rendered frames are required for train/validation splits")
 
     for split_name, split_frames in splits.items():
         image_dir = dataset_dir / "images" / split_name
@@ -121,7 +131,7 @@ def convert_replicator_output(raw_dir: Path, dataset_dir: Path, seed: int) -> tu
         image_dir.mkdir(parents=True, exist_ok=False)
         label_dir.mkdir(parents=True, exist_ok=False)
         for index, (source_image, labels) in enumerate(split_frames):
-            image_name = f"hospital_{index:06d}.png"
+            image_name = f"sample_{index:06d}.png"
             shutil.copy2(source_image, image_dir / image_name)
             (label_dir / f"hospital_{index:06d}.txt").write_text(
                 "\n".join(labels) + ("\n" if labels else ""), encoding="utf-8"
@@ -139,11 +149,13 @@ def convert_replicator_output(raw_dir: Path, dataset_dir: Path, seed: int) -> tu
     (dataset_dir / "generation.json").write_text(
         json.dumps(
             {
-                "source": str(SCENE_PATH),
+                "source_scene": source_scene,
+                "person_asset": person_asset,
                 "frames": len(frames),
                 "positive_frames": positive_frames,
                 "person_boxes": box_count,
                 "seed": seed,
+                "evaluation_only": evaluation_only,
                 "image_size": {"width": IMAGE_SIZE[0], "height": IMAGE_SIZE[1]},
                 "warning": "Synthetic-only data; validate on real Go2 camera images.",
             },
@@ -155,6 +167,16 @@ def convert_replicator_output(raw_dir: Path, dataset_dir: Path, seed: int) -> tu
     return positive_frames, box_count
 
 
+def _parse_spot(value: str) -> tuple[float, float]:
+    try:
+        coordinates = tuple(float(part.strip()) for part in value.split(","))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("spot must be X,Y in meters") from exc
+    if len(coordinates) != 2:
+        raise argparse.ArgumentTypeError("spot must be X,Y in meters")
+    return coordinates
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=800, help="Number of rendered camera frames")
@@ -164,15 +186,30 @@ def main() -> int:
         type=Path,
         default=PROJECT_ROOT / "isaacpjt" / "data" / "go2_person_synthetic",
     )
+    parser.add_argument("--scene-usd", type=Path, default=SCENE_PATH, help="USD environment to render")
     parser.add_argument("--person-usd", help="Override the Isaac F_Business_02 USD asset URL/path")
+    parser.add_argument(
+        "--person-spot",
+        action="append",
+        type=_parse_spot,
+        metavar="X,Y",
+        help="World-space floor location in meters; repeat for multiple locations",
+    )
+    parser.add_argument("--floor-z", type=float, default=0.0, help="World-space floor height in meters")
+    parser.add_argument(
+        "--evaluation-only",
+        action="store_true",
+        help="Put every rendered frame in val; do not use this dataset for training",
+    )
     args, kit_args = parser.parse_known_args()
     if args.count < 2:
         parser.error("--count must be at least 2")
     dataset_dir = args.output.resolve()
     if dataset_dir.exists():
         parser.error(f"Output directory already exists; choose a new --output path: {dataset_dir}")
-    if not SCENE_PATH.is_file():
-        parser.error(f"Hospital scene is missing: {SCENE_PATH}")
+    args.scene_usd = args.scene_usd.expanduser().resolve()
+    if not args.scene_usd.is_file():
+        parser.error(f"Scene USD is missing: {args.scene_usd}")
 
     import sys
 
@@ -197,14 +234,14 @@ def _generate(app, args, dataset_dir: Path) -> None:
     randomizer = random.Random(args.seed)
     np.random.seed(args.seed)
     context = omni.usd.get_context()
-    context.open_stage(str(SCENE_PATH))
+    context.open_stage(str(args.scene_usd))
     for _ in range(20):
         app.update()
         if context.get_stage() is not None and context.get_stage_loading_status()[2] == 0:
             break
     stage = context.get_stage()
     if stage is None:
-        raise RuntimeError(f"Could not open hospital stage: {SCENE_PATH}")
+        raise RuntimeError(f"Could not open scene stage: {args.scene_usd}")
 
     person_url = args.person_usd
     if not person_url:
@@ -294,8 +331,9 @@ def _generate(app, args, dataset_dir: Path) -> None:
         writer.attach(render_product)
         rep.orchestrator.set_capture_on_play(False)
 
+        person_spots = args.person_spot or PERSON_SPOTS
         for frame_index in range(args.count):
-            target_x, target_y = randomizer.choice(PERSON_SPOTS)
+            target_x, target_y = randomizer.choice(person_spots)
             distance = randomizer.uniform(2.2, 6.0)
             bearing = randomizer.uniform(-math.pi, math.pi)
             cam_x = target_x - distance * math.cos(bearing)
@@ -341,7 +379,7 @@ def _generate(app, args, dataset_dir: Path) -> None:
                 ).ComputeWorldBound(actor["root"])
                 if not bounds.GetRange().IsEmpty():
                     floor_z = float(bounds.GetRange().GetMin()[2])
-                    actor["translate"].Set(Gf.Vec3d(x, y, -floor_z + 0.01))
+                    actor["translate"].Set(Gf.Vec3d(x, y, args.floor_z - floor_z + 0.01))
 
             for imageable, scale_op, translate_op in occluders:
                 if randomizer.random() < 0.58:
@@ -377,7 +415,12 @@ def _generate(app, args, dataset_dir: Path) -> None:
         rep.orchestrator.wait_until_complete()
         render_product.destroy()
         positive_frames, person_boxes = convert_replicator_output(
-            Path(raw_temp), dataset_dir, args.seed
+            Path(raw_temp),
+            dataset_dir,
+            args.seed,
+            str(args.scene_usd),
+            person_url,
+            args.evaluation_only,
         )
     print(
         f"[DATASET] Wrote {args.count} frames, {positive_frames} with person labels, "
