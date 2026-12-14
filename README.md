@@ -78,10 +78,12 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 1. Isaac Sim 5.1의 내장 Python으로 합성 학습/검증 데이터를 생성합니다.
 
 ```bash
-~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py --count 800
+~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py \
+  --count 800 --negative-count 200 \
+  --output isaacpjt/data/go2_person_synthetic_hardneg
 ```
 
-출력은 `isaacpjt/data/go2_person_synthetic/`에 생성됩니다. 조명, 카메라 시점, 사람의 기립/누움 회전, 장면 내 가림을 무작위화하며, 완전히 가려져 라벨이 없는 프레임은 배경 예시로 보관합니다. 이미 출력 폴더가 있으면 덮어쓰지 않으므로 다른 경로나 폴더명을 사용하세요.
+출력은 `isaacpjt/data/go2_person_synthetic_hardneg/`에 생성됩니다. `--negative-count`는 사람 캐릭터를 숨겨 라벨이 비어 있는 배경 프레임을 추가합니다. 조명, 카메라 시점, 사람의 기립/누움 회전, 장면 내 가림도 무작위화합니다. 이미 출력 폴더가 있으면 덮어쓰지 않으므로 다른 경로나 폴더명을 사용하세요.
 
 2. CUDA PyTorch가 있는 Python 환경으로 미세조정합니다. Isaac Sim 5.1의 내장 CUDA Torch를 사용할 경우 Ultralytics가 아직 없다면:
 
@@ -91,13 +93,29 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
   polars ultralytics-thop polars-runtime-32
 ```
 
-그다음 학습을 실행합니다.
+다른 환경에서의 성능을 확인하려면 먼저 학습에 사용하지 않은 USD 씬으로 평가 전용 데이터를 생성합니다. `--evaluation-only`를 지정한 데이터는 `val`에만 저장되므로, 아래 학습 명령에서 `--test-split val`로 평가합니다. `--scene-usd`, `--person-usd`, 위치 좌표는 실제 PC의 에셋과 씬에 맞게 바꾸세요.
 
 ```bash
-~/isaacsim/python.sh isaacpjt/scripts/train_go2_person_model.py --device 0
+# held-out 씬을 test 용도로 렌더링 (학습 데이터와 다른 씬 사용)
+~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py \
+  --scene-usd /path/to/unseen_office.usd \
+  --person-usd /path/to/alternate_person.usd \
+  --person-spot 0,0 --person-spot 4,2 --floor-z 0 \
+  --evaluation-only --count 300 \
+  --output isaacpjt/data/go2_person_eval_office
+
+# 학습 후 best checkpoint를 held-out 씬에서 평가
+~/isaacsim/python.sh isaacpjt/scripts/train_go2_person_model.py \
+  --device 0 \
+  --test-data isaacpjt/data/go2_person_eval_office/data.yaml \
+  --test-split val \
+  --output isaacpjt/models/go2_person_yolo11n_office.pt \
+  --name yolo11n_rescue_office
 ```
 
-현재 생성 데이터의 합성 validation 160장 기준, base에서 fine-tuned로 mAP50은 0.1565에서 0.7050, recall은 0.1857에서 0.6190으로 높아졌습니다. 이는 합성 데이터에 대한 결과일 뿐 실제 Go2 영상 성능을 입증하지 않습니다. CPU 전용 기존 `go2-person` 환경도 사용할 수 있지만 학습이 느립니다. 기본 출력 가중치는 `isaacpjt/models/go2_person_yolo11n.pt`이며 기존 `yolo11n.pt`는 수정하지 않습니다.
+평가 결과는 `isaacpjt/runs/go2_person/yolo11n_rescue_office_test/`에 저장됩니다. `PR_curve.png`, `F1_curve.png`, `P_curve.png`, `R_curve.png`, `confusion_matrix.png`, `confusion_matrix_normalized.png`, `test_metrics.json`을 확인하세요. 학습 곡선 `results.png`와 `results.csv`는 `isaacpjt/runs/go2_person/yolo11n_rescue_office/`에 있습니다. 기존 `yolo11n.pt`는 수정하지 않으며, 위 명령은 새 가중치를 `isaacpjt/models/go2_person_yolo11n_office.pt`에 저장합니다.
+
+현재 생성 데이터의 합성 validation 160장 기준, base에서 fine-tuned로 mAP50은 0.1565에서 0.7050, recall은 0.1857에서 0.6190으로 높아졌습니다. 이는 합성 데이터 결과일 뿐 실제 Go2 영상 성능을 입증하지 않습니다. CPU 전용 환경도 사용할 수 있지만 학습과 평가는 훨씬 느립니다.
 
 #### 미학습 환경·에셋 일반화 평가
 

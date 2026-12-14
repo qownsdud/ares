@@ -1,0 +1,14 @@
+{
+  "source_scene": "/home/rokey/ares/isaacpjt/scenes/hospital_fire_disaster.usd",
+  "person_asset": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/People/Characters/F_Business_02/F_Business_02.usd",
+  "frames": 800,
+  "positive_frames": 675,
+  "person_boxes": 1014,
+  "seed": 42,
+  "evaluation_only": false,
+  "image_size": {
+    "width": 320,
+    "height": 240
+  },
+  "warning": "Synthetic-only data; validate on real Go2 camera images."
+}

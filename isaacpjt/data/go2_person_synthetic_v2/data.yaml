@@ -1,0 +1,5 @@
+path: /home/rokey/ares/isaacpjt/data/go2_person_synthetic_v2
+train: /home/rokey/ares/isaacpjt/data/go2_person_synthetic_v2/images/train
+val: /home/rokey/ares/isaacpjt/data/go2_person_synthetic_v2/images/val
+names:
+  0: person

@@ -4,8 +4,9 @@
 This trains from the current COCO-pretrained yolo11n.pt using the automatically
 labelled hospital dataset produced by generate_go2_person_dataset.py. It keeps the
 base checkpoint unchanged, writes a separate rescue-specific best.pt, evaluates the
-base and fine-tuned checkpoints on the held-out synthetic validation split, and
-prints precision/recall/mAP for comparison.
+base and fine-tuned checkpoints on the validation split, and prints precision/recall/mAP
+for comparison. Optionally evaluates the final checkpoint on a held-out test dataset
+and saves plots.
 
 Run with the existing Ultralytics environment:
   ~/.venvs/go2-person/bin/python isaacpjt/scripts/train_go2_person_model.py
@@ -15,10 +16,9 @@ on separately captured Go2 frames spanning dark, lying, and partially occluded c
 """
 
 import argparse
+import json
 import shutil
 from pathlib import Path
-
-import torch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
@@ -51,6 +51,21 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default="auto", help="Ultralytics device, e.g. auto, cpu, 0")
     parser.add_argument(
+        "--test-data",
+        type=Path,
+        help="Optional held-out dataset YAML for final evaluation and plots",
+    )
+    parser.add_argument(
+        "--test-split",
+        choices=("test", "val"),
+        default="test",
+        help="Dataset split to evaluate; use val for --evaluation-only datasets",
+    )
+    parser.add_argument(
+        "--test-name",
+        help="Ultralytics results directory name (default: <training name>_test)",
+    )
+    parser.add_argument(
         "--project",
         type=Path,
         default=PROJECT_ROOT / "isaacpjt" / "runs" / "go2_person",
@@ -63,6 +78,8 @@ def main() -> int:
         parser.error("--epochs, --imgsz, and --batch must be positive (imgsz >= 32)")
     if not args.data.is_file():
         parser.error(f"Dataset YAML not found: {args.data}. Generate the dataset first.")
+    if args.test_data is not None and not args.test_data.is_file():
+        parser.error(f"Held-out test dataset YAML not found: {args.test_data}")
     if not args.weights.is_file():
         parser.error(f"Starting YOLO weights not found: {args.weights}")
     if args.output.exists() and not args.overwrite:
@@ -72,6 +89,8 @@ def main() -> int:
 
     device = args.device
     if device == "auto":
+        import torch
+
         device = "0" if torch.cuda.is_available() else "cpu"
     if device == "cpu":
         print(
@@ -134,6 +153,37 @@ def main() -> int:
     )
     print(_metric_line("Fine-tuned checkpoint", tuned_metrics), flush=True)
     print(f"[MODEL] Saved separate rescue weights to {args.output}", flush=True)
+
+    if args.test_data is not None:
+        test_name = args.test_name or f"{args.name}_test"
+        test_metrics = YOLO(str(args.output)).val(
+            data=str(args.test_data),
+            split=args.test_split,
+            imgsz=args.imgsz,
+            batch=args.batch,
+            device=device,
+            workers=args.workers,
+            project=str(args.project),
+            name=test_name,
+            plots=True,
+            verbose=False,
+        )
+        box = test_metrics.box
+        report = {
+            "weights": str(args.output.resolve()),
+            "dataset": str(args.test_data.resolve()),
+            "split": args.test_split,
+            "precision": float(box.mp),
+            "recall": float(box.mr),
+            "map50": float(box.map50),
+            "map50_95": float(box.map),
+        }
+        results_dir = Path(test_metrics.save_dir)
+        report_path = results_dir / "test_metrics.json"
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(_metric_line("Held-out test set", test_metrics), flush=True)
+        print(f"[TEST] Plots and metrics saved to {results_dir}", flush=True)
+
     return 0
 
 

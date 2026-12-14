@@ -1,16 +1,9 @@
 [
   {
-    "id": 1,
-    "map_x": -4.0,
-    "map_y": 0.238,
-    "confidence": 0.741,
-    "hits": 3
-  },
-  {
-    "id": 3,
-    "map_x": 0.016,
-    "map_y": 1.022,
-    "confidence": 0.45,
+    "id": 2,
+    "map_x": 5.619,
+    "map_y": 4.064,
+    "confidence": 0.725,
     "hits": 2
   }
 ]

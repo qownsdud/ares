@@ -14,6 +14,7 @@ base checkpoint on real Go2 camera frames before deploying it.
 
 Example:
   ~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py --count 800
+  ~/isaacsim/python.sh isaacpjt/scripts/generate_go2_person_dataset.py --count 800 --negative-count 200
 """
 
 import argparse
@@ -131,7 +132,7 @@ def convert_replicator_output(
         image_dir.mkdir(parents=True, exist_ok=False)
         label_dir.mkdir(parents=True, exist_ok=False)
         for index, (source_image, labels) in enumerate(split_frames):
-            image_name = f"sample_{index:06d}.png"
+            image_name = f"hospital_{index:06d}.png"
             shutil.copy2(source_image, image_dir / image_name)
             (label_dir / f"hospital_{index:06d}.txt").write_text(
                 "\n".join(labels) + ("\n" if labels else ""), encoding="utf-8"
@@ -146,6 +147,7 @@ def convert_replicator_output(
     )
     positive_frames = sum(bool(labels) for _, labels in frames)
     box_count = sum(len(labels) for _, labels in frames)
+    empty_frames = len(frames) - positive_frames
     (dataset_dir / "generation.json").write_text(
         json.dumps(
             {
@@ -153,6 +155,7 @@ def convert_replicator_output(
                 "person_asset": person_asset,
                 "frames": len(frames),
                 "positive_frames": positive_frames,
+                "empty_frames": empty_frames,
                 "person_boxes": box_count,
                 "seed": seed,
                 "evaluation_only": evaluation_only,
@@ -180,6 +183,12 @@ def _parse_spot(value: str) -> tuple[float, float]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=800, help="Number of rendered camera frames")
+    parser.add_argument(
+        "--negative-count",
+        type=int,
+        default=0,
+        help="Additional frames rendered with all person actors hidden",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--output",
@@ -204,6 +213,8 @@ def main() -> int:
     args, kit_args = parser.parse_known_args()
     if args.count < 2:
         parser.error("--count must be at least 2")
+    if args.negative_count < 0:
+        parser.error("--negative-count must be non-negative")
     dataset_dir = args.output.resolve()
     if dataset_dir.exists():
         parser.error(f"Output directory already exists; choose a new --output path: {dataset_dir}")
@@ -332,7 +343,9 @@ def _generate(app, args, dataset_dir: Path) -> None:
         rep.orchestrator.set_capture_on_play(False)
 
         person_spots = args.person_spot or PERSON_SPOTS
-        for frame_index in range(args.count):
+        total_frames = args.count + args.negative_count
+        for frame_index in range(total_frames):
+            background_only = frame_index >= args.count
             target_x, target_y = randomizer.choice(person_spots)
             distance = randomizer.uniform(2.2, 6.0)
             bearing = randomizer.uniform(-math.pi, math.pi)
@@ -354,7 +367,7 @@ def _generate(app, args, dataset_dir: Path) -> None:
 
             visible_count = randomizer.choices((1, 2, 3), weights=(0.55, 0.3, 0.15))[0]
             for actor_index, actor in enumerate(actors):
-                if actor_index >= visible_count:
+                if background_only or actor_index >= visible_count:
                     actor["imageable"].MakeInvisible()
                     continue
                 actor["imageable"].MakeVisible()
@@ -409,7 +422,7 @@ def _generate(app, args, dataset_dir: Path) -> None:
                 app.update()
             rep.orchestrator.step(rt_subframes=4)
             if (frame_index + 1) % 100 == 0:
-                print(f"[DATASET] Rendered {frame_index + 1}/{args.count} frames", flush=True)
+                print(f"[DATASET] Rendered {frame_index + 1}/{total_frames} frames", flush=True)
 
         writer.detach()
         rep.orchestrator.wait_until_complete()
@@ -423,7 +436,8 @@ def _generate(app, args, dataset_dir: Path) -> None:
             args.evaluation_only,
         )
     print(
-        f"[DATASET] Wrote {args.count} frames, {positive_frames} with person labels, "
+        f"[DATASET] Wrote {args.count + args.negative_count} frames "
+        f"({positive_frames} positive, {args.count + args.negative_count - positive_frames} empty), "
         f"{person_boxes} boxes: {dataset_dir}",
         flush=True,
     )
