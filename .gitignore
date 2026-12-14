@@ -24,6 +24,7 @@ ares_maps/previous_runs/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt
+!isaacpjt/models/go2_person_yolo11n_recall.pt
 *.pth
 *.onnx
 *.ckpt
