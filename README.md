@@ -252,17 +252,6 @@ cd ui_web && npm test && npx tsc -b            # 웹 로직 · 타입 검사
 
 <br/>
 
-## 📋 남은 일
-
-- [ ] 경로 추종 진척 판정을 직선 거리 대신 **남은 경로 길이**로 (먼 방을 돌아갈 때 10초 정체로 오판, 예: 서관 라운지)
-- [ ] 6번 이동 거리를 직선 대신 실제 경로 거리로
-- [ ] 4번 신규 조난자 판별 인터페이스 확정 (지금은 `mission_fsm` 이 위치로 임시 묶음)
-- [ ] 실제 로봇용 위치 추정 (지금 지도는 시뮬레이터 정답 위치 기반)
-- [ ] (-14, 4) 무너진 슬래브 · I빔을 지도에 장애물로 반영
-- [ ] 제한 시간 180 s (팀 합의) 와 병원 전체 시험 600 s 정리
-
-<br/>
-
 ## 📚 실험 기록
 
 아래는 기능별로 따로 확인한 실행 방법과 결과입니다.
@@ -509,13 +498,68 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 
 ## 🤝 팀원 소개
 
-| 이름 | 주요 업무 | 기술 스택 |
-|---|---|---|
-| 배영준 (팀장) | 통합 테스트, 개발 환경 구축 | Isaac Sim 5.1, ROS 2 Jazzy, Nav2, slam_toolbox, Python |
-| 백세웅 | 임무 시작·초기화 (1), 구조물품 지원 판단 (7), 지원 로봇 출동·대기 (8), 시간 제한 종료·결과 저장 (11) | Python (rclpy · Service · Action), ROS 2 Jazzy, Nav2 (map_server · costmap), NumPy, pytest, React · TypeScript |
-| 장은상 | 자율 탐색 (2), 조난자 후보 탐지 (3), 접근·정지 (5) | Python, PyTorch, YOLO11 (Ultralytics), OpenCV, Isaac Sim 카메라 |
-| 이승훈 | 자율 탐색·주행 이력 (2), 접근·정지 (5), 출발 지점 기준 이동 거리 (6) | Python, NumPy, A\*, Pure Pursuit, Nav2, Isaac Sim (Go2 보행 정책) |
-| 조윤영 | 신규 조난자 판별 (4), 발견·지원 결과 보고 (9), 탐색 재개·중복 목록 갱신 (10) | Python (rclpy · Service), ROS 2 Jazzy |
+<table>
+  <tr><th>이름</th><th>주요 업무 · 기술 스택</th></tr>
+  <tr>
+    <td align="center" width="130"><b>배영준</b><br/>(팀장)</td>
+    <td>
+      <ul>
+        <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 (시뮬레이터 · 노드 · 관제 · 웹을 한 번에 띄우고 죽은 노드 재시작)</li>
+        <li>Nav2 · slam_toolbox 비교 실험과 통합 시험 기록</li>
+        <li>레포 구조 · 빌드 · 개발 환경 정리</li>
+      </ul>
+      <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/slam__toolbox-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/Ubuntu_24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white"/> <img src="https://img.shields.io/badge/Bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white"/> <img src="https://img.shields.io/badge/tmux-1BB91F?style=flat-square&logo=tmux&logoColor=white"/> <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="130"><b>백세웅</b></td>
+    <td>
+      <ul>
+        <li>임무 상태 머신 <code>mission_fsm</code>: 출동 준비 → 탐색 → 후보 확인 → 물자 전달 → 복귀 → 완료</li>
+        <li>출동 전 로봇 · 매퍼 초기화와 출동 조건 확인 (지도 · odom · 서버)</li>
+        <li>관제 <b>지원 / 취소</b> 판단, 15초 무응답 자동 지원, 보급로봇 출동 · 대기열 · 복귀</li>
+        <li>시간 제한 종료와 임무 결과 JSON 저장, 두 로봇 교통 규칙 (양보 · 비켜서기)</li>
+        <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모 (가짜 라이다 · 매퍼 · 탐지)</li>
+      </ul>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/> <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white"/> <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white"/> <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="130"><b>장은상</b></td>
+    <td>
+      <ul>
+        <li>Go2 전방 카메라 영상에서 YOLO11 로 사람 후보 탐지</li>
+        <li>탐지 결과를 위치 · 신뢰도 · 영상과 함께 <code>/victim/candidate</code> 로 전달</li>
+        <li>자율 탐색과 후보 앞 접근 · 정지</li>
+      </ul>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/YOLO11-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/Ultralytics-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/RViz2-22314E?style=flat-square&logo=ros&logoColor=white"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="130"><b>이승훈</b></td>
+    <td>
+      <ul>
+        <li>A* 경로 계획 <code>path_planner</code>: 벽 여유 부풀리기, 경로 없음 판정</li>
+        <li>Pure Pursuit 경로 추종 <code>path_follower</code>: 속도 명령 · 도착 · 정체 판정</li>
+        <li>Go2 보행 정책이 속도 명령을 받아 걷는 Isaac 브리지, 출발 지점 기준 이동 거리</li>
+      </ul>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/Matplotlib-11557C?style=flat-square"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="130"><b>조윤영</b></td>
+    <td>
+      <ul>
+        <li>여러 번 잡힌 같은 사람을 한 명으로 묶는 신규 조난자 판별</li>
+        <li>후보별 판단 · 지원 결과 보고 (<code>/report_victim</code>)</li>
+        <li>후보 확인 뒤 탐색 재개와 중복 목록 갱신</li>
+      </ul>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/JSON-000000?style=flat-square&logo=json&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/>
+    </td>
+  </tr>
+</table>
+
+
 
 <br/>
 
