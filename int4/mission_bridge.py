@@ -10,6 +10,8 @@
 3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
    기준: 로봇과 떨어져 3번 이상 봄 + (4번 이상, 또는 신뢰도 0.6 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
+5) 기지 복귀는 포기하지 않는다 (go_home): Nav2 복귀가 실패하면 Nav2 behavior (BackUp, Spin, Wait) 와 되짚기 NavigateToPose 로
+   단계적으로 세게 빼낸 뒤 다시 복귀를 묻는다. cmd_vel 은 직접 내지 않는다. 시도마다 INT4_OUT/home_retry.csv
 4) /map (--slam on 이면 /map_fused 로 바꿔 받음) → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
 import array, argparse, json, math, os, threading, time
@@ -20,10 +22,11 @@ from action_msgs.msg import GoalStatus
 from clean_map import clean
 from ares_interfaces.msg import VictimCandidate
 from geometry_msgs.msg import Twist
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import BackUp, NavigateToPose, Spin, Wait
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data as Q
@@ -43,6 +46,7 @@ ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 �
 ap.add_argument("--map-hz", type=float, default=1.0)
 ap.add_argument("--stuck", type=float, default=None, help="Deprecated: set Nav2 progress_checker.movement_time_allowance instead")
 ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지")
+ap.add_argument("--home2", type=float, nargs=2, default=[8.0, -1.6], help="robot2 기지")
 ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다")
 A, ros = ap.parse_known_args()
 
@@ -81,6 +85,8 @@ class Bridge(Node):
         self.grid = None
         self.plan2 = []
         self.yaw = 0.0
+        self.way = {1: deque(maxlen=600), 2: deque(maxlen=600)}          # 지나온 자리 (0.3 m 마다): 되짚기용
+        self.retry_log = None
         self.T = (0.0, 0.0, 0.0)          # map → robot1/odom (--slam-on 일 때 slam_toolbox 가 낸다. 아니면 0)
         self.est = open(os.path.join(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")), "pose_est.csv"), "a") if A.slam_on else None
         self.est_t = -1.0
@@ -100,7 +106,7 @@ class Bridge(Node):
         sub(Bool, "/robot1/nav2_inputs_ready", lambda m: setattr(self, "inputs_report", (m.data, time.monotonic())))
         sub(Odometry, "/robot1/odom", self.on_odom1, Q)
         sub(Bool, "/planner/explore_done", lambda m: setattr(self, "explored", m.data), LATCH)
-        sub(Odometry, "/robot2/odom", lambda m: self.trail2.append((time.time(), m.pose.pose.position.x, m.pose.pose.position.y)), Q)
+        sub(Odometry, "/robot2/odom", self.on_odom2, Q)
         sub(Path, "/robot2/plan", lambda m: setattr(self, "plan2", [(p.pose.position.x, p.pose.position.y) for p in m.poses]))
         sub(String, "/mission/state", self.on_state)
         sub(String, "/detected_people", self.on_people, LATCH)
@@ -117,6 +123,13 @@ class Bridge(Node):
         self.set_mode("stop")
         self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb)
         self.cur2 = None
+        # 복귀 재시도용 Nav2 behavior. robot2 의 behavior_server 에는 spin 이 없다 (config/nav2_int4.yaml, 팀원 설정 그대로)
+        self.behaviors = {
+            1: {"backup": ActionClient(self, BackUp, "/robot1/backup", callback_group=cb),
+                "spin": ActionClient(self, Spin, "/robot1/spin", callback_group=cb),
+                "wait": ActionClient(self, Wait, "/robot1/wait", callback_group=cb)},
+            2: {"backup": ActionClient(self, BackUp, "/robot2/backup", callback_group=cb),
+                "wait": ActionClient(self, Wait, "/robot2/wait", callback_group=cb)}}
         ActionServer(self, NavigateToPose, "/robot2/navigate", execute_callback=self.execute2, cancel_callback=lambda _h: CancelResponse.ACCEPT, callback_group=cb)
 
     def set_mode(self, mode):
@@ -187,11 +200,22 @@ class Bridge(Node):
         a, b, c = self.T
         self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c))
         self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        self.remember(1, self.xy)
         t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
         if self.est and t - self.est_t > 0.2:          # SLAM 위치 · 원래 odom · 고침 (trace.csv 의 정답과 비교용)
             self.est_t = t
             self.est.write(f"{t:.2f},{self.xy[0]:.3f},{self.xy[1]:.3f},{self.yaw:.4f},{p.x:.3f},{p.y:.3f},{a:.3f},{b:.3f},{c:.4f}\n")
             self.est.flush()
+
+    def on_odom2(self, m):
+        p = m.pose.pose.position
+        self.trail2.append((time.time(), p.x, p.y))
+        self.remember(2, (p.x, p.y))
+
+    def remember(self, k, xy):
+        w = self.way[k]
+        if not w or math.dist(w[-1], xy) >= 0.3:
+            w.append(tuple(xy))
 
     def on_tf(self, m):
         for x in m.transforms:
@@ -263,7 +287,10 @@ class Bridge(Node):
                         aside = self.aside()
                         if aside:
                             p.x, p.y = aside
-                    ok = self.forward(self.nav, h, alive, on_accept=lambda: self.set_mode("nav"))
+                    if math.dist((p.x, p.y), A.home) < 0.4:
+                        ok = self.go_home(1, h, alive)
+                    else:
+                        ok = self.forward(self.nav, h, alive, on_accept=lambda: self.set_mode("nav"))
             if self.me is token and not (explore and ok and p.x > -50.5 and alive()):
                 self.set_mode("stop")
             # Cancellation wins even when a success result races it.
@@ -277,18 +304,25 @@ class Bridge(Node):
 
     def forward(self, client, h, alive, on_accept=None):
         """Forward a mission goal without losing late acceptance/cancel races."""
-        pool = self.nav1_pool if client is self.nav else self.nav2_pool
+        ticket = self.run_goal(client, h.request, alive, on_accept)
+        return bool(ticket and ticket.done and ticket.status == GoalStatus.STATUS_SUCCEEDED and alive())
+
+    def run_goal(self, client, goal, alive, on_accept=None):
+        """Send one Nav2 action goal and wait for its terminal state. robot1 goals become the gate's nav1_ticket.
+        Returns the ticket, or None when nothing was sent."""
+        robot1 = client is self.nav or client in self.behaviors[1].values()
+        pool = self.nav1_pool if robot1 else self.nav2_pool
         if pool.fault or not pool.idle:
-            return False
+            return None
         deadline = time.monotonic()+5.0
         while alive() and rclpy.ok() and not client.server_is_ready():
             if time.monotonic() >= deadline:
-                return False
+                return None
             time.sleep(0.02)
         if not alive() or not rclpy.ok():
-            return False
-        ticket = pool.send(client, h.request)
-        if client is self.nav:
+            return None
+        ticket = pool.send(client, goal)
+        if robot1:
             self.nav1_ticket = ticket
         opened = False
         while not ticket.done and rclpy.ok():
@@ -310,7 +344,116 @@ class Bridge(Node):
             if not ticket.done:
                 pool.fault = pool.fault or "mission action did not cancel; ownership unknown"
         pool.take_events()
-        return bool(ticket.done and ticket.status == GoalStatus.STATUS_SUCCEEDED and alive())
+        return ticket
+
+    def go_home(self, k, h, alive):
+        """기지 복귀는 취소될 때까지 포기하지 않는다. Nav2 복귀가 실패할 때마다 free() 로 빼낸 뒤 Nav2 에 다시 묻는다 (재계획).
+        Nav2 액션의 주인을 모르게 된 경우 (pool.fault) 만 멈춘다: 그때 움직이면 두 명령이 겹칠 수 있다"""
+        client, pool = (self.nav, self.nav1_pool) if k == 1 else (self.nav2, self.nav2_pool)
+        accept = (lambda: self.set_mode("nav")) if k == 1 else None
+        n = 0
+        while alive() and rclpy.ok():
+            if self.forward(client, h, alive, on_accept=accept):
+                if n:
+                    self.retry_note(k, n, "home", "", "성공", 0.0)
+                return True
+            if pool.fault:
+                self.get_logger().error(f"robot{k} 복귀 멈춤: Nav2 액션 상태를 모름 ({pool.fault})")
+                return False
+            if not alive():
+                return False
+            n += 1
+            self.retry_note(k, n, "home", "", "실패", 0.0)
+            self.free(k, n, alive)
+        return False
+
+    def free(self, k, n, alive):
+        """n 번째 복귀 실패 뒤 빼내기. 횟수가 늘수록 더 멀리 · 더 크게:
+        ① BackUp (0.3 m → 0.15 m 씩 → 1.0 m). 뒤가 막혀 거부 · 실패하면
+        ② Spin (±90도 → ±135도 → 180도, 방향은 번갈아. robot2 는 없음) 뒤 ③ 다른 방향으로 BackUp 다시.
+        ④ 그래도 못 움직였거나 3번째마다: 왔던 길 되짚기 (NavigateToPose, 1 m → 0.5 m 씩 더 멀리)
+        ⑤ Wait (0.5 초 → 2 초) 뒤 go_home 이 Nav2 에 복귀를 다시 묻는다"""
+        r = (n - 1) // 3
+        dist = min(0.3 + 0.15 * (n - 1), 1.0)
+        turn = (1 if n % 2 else -1) * (math.pi / 2, 3 * math.pi / 4, math.pi)[min(r, 2)]
+        moved = self.behave(k, n, "backup", dist, alive)
+        if not moved and "spin" in self.behaviors[k] and alive():
+            self.behave(k, n, "spin", turn, alive)
+            moved = self.behave(k, n, "backup", dist, alive)
+        if (not moved or n % 3 == 0) and alive():
+            self.behave(k, n, "retrace", 1.0 + 0.5 * r, alive)
+        if alive():
+            self.behave(k, n, "wait", 0.5 + 0.5 * min(r, 3), alive)
+
+    def behave(self, k, n, kind, value, alive):
+        """Nav2 behavior / 되짚기 목표 하나를 보내고 결과를 남긴다. 성공하면 True"""
+        if kind == "retrace":
+            target = self.retrace_point(k, value)
+            if target is None:
+                self.retry_note(k, n, kind, value, "되짚을 길 없음", 0.0)
+                return False
+            client = self.nav if k == 1 else self.nav2
+            goal = NavigateToPose.Goal()
+            goal.pose.header.frame_id = "map"
+            goal.pose.header.stamp = self.get_clock().now().to_msg()
+            goal.pose.pose.position.x, goal.pose.pose.position.y = target
+            goal.pose.pose.orientation.w = 1.0
+        else:
+            client = self.behaviors[k][kind]
+            if kind == "backup":
+                goal = BackUp.Goal()
+                goal.target.x = float(value)
+                goal.speed = 0.15
+                goal.time_allowance = Duration(seconds=3.0 + value / 0.15).to_msg()
+            elif kind == "spin":
+                goal = Spin.Goal()
+                goal.target_yaw = float(value)
+                goal.time_allowance = Duration(seconds=10.0).to_msg()
+            else:
+                goal = Wait.Goal()
+                goal.time = Duration(seconds=float(value)).to_msg()
+        before = self.pose_of(k)
+        ticket = self.run_goal(client, goal, alive, (lambda: self.set_mode("nav")) if k == 1 else None)
+        after = self.pose_of(k)
+        moved = math.dist(before, after) if before and after else 0.0
+        if ticket is None:
+            result = "보내지 못함 (서버 없음 또는 이전 목표가 남음)"
+        elif not ticket.accepted:
+            result = "거부"
+        elif ticket.status == GoalStatus.STATUS_SUCCEEDED and getattr(ticket.result, "error_code", 0) == 0:
+            result = "성공"
+        else:
+            result = f"실패 (상태 {ticket.status} / 코드 {getattr(ticket.result, 'error_code', '?')})"
+        self.retry_note(k, n, kind, value, result, moved)
+        return result == "성공"
+
+    def pose_of(self, k):
+        if k == 1:
+            return self.xy
+        return self.trail2[-1][1:] if self.trail2 else None
+
+    def retrace_point(self, k, back):
+        """지나온 자리 가운데 지금 자리에서 back [m] 넘게 떨어진 가장 최근 곳"""
+        here = self.pose_of(k)
+        if here is None:
+            return None
+        for xy in reversed(self.way[k]):
+            if math.dist(xy, here) >= back:
+                return float(xy[0]), float(xy[1])
+        return None
+
+    def retry_note(self, k, n, kind, value, result, moved):
+        here = self.pose_of(k) or (float("nan"), float("nan"))
+        value = f"{value:.2f}" if isinstance(value, float) else str(value)
+        self.get_logger().warning(f"robot{k} 복귀 {n}번째: {kind} {value} → {result} (움직인 거리 {moved:.2f} m, 자리 {here[0]:.2f}, {here[1]:.2f})")
+        if self.retry_log is None:
+            out = os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))
+            os.makedirs(out, exist_ok=True)
+            self.retry_log = open(os.path.join(out, "home_retry.csv"), "a")
+            self.retry_log.write("wall_t,sim_t,robot,n,stage,value,result,x,y,moved_m\n")
+        sim = self.get_clock().now().nanoseconds / 1e9
+        self.retry_log.write(f"{time.time():.2f},{sim:.2f},{k},{n},{kind},{value},{result},{here[0]:.2f},{here[1]:.2f},{moved:.2f}\n")
+        self.retry_log.flush()
 
     def execute2(self, h):
         token = object()
@@ -319,10 +462,11 @@ class Bridge(Node):
         alive = lambda: self.cur2 is token and not h.is_cancel_requested
         with self.execute2_lock:
             p = h.request.pose.pose.position
+            home = math.dist((p.x, p.y), A.home2) < 0.4
             fitted = self.fit(p.x, p.y)
             if fitted:
                 p.x, p.y = fitted
-            ok = alive() and self.forward(self.nav2, h, alive)
+            ok = alive() and (self.go_home(2, h, alive) if home else self.forward(self.nav2, h, alive))
             if h.is_cancel_requested:
                 h.canceled()
             elif ok:
