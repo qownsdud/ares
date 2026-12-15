@@ -98,7 +98,7 @@
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
 | `src/ares_ui` | 예전 UI 목업 노드 | `ros2 launch ares_ui ui_demo.launch.py` |
 | `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
-| `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md) | `python3 int4/run.py` |
+| `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
 
 <details>
