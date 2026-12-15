@@ -21,6 +21,8 @@ COURSES = {
     "C1": dict(name="의자 · 잔해 많은 로비 (둥근 의자 옆 → 긴 의자 줄 옆)", start=(-24.0, 3.5, 0.0), goals=[(-14.0, 3.3), (-8.0, 2.1), (-3.0, 3.5)]),
     "C2": dict(name="복도 → 좁은 문 → 방 (90 도 넘게 꺾기) → 되돌아오기", start=(-40.0, 5.0, 90.0), goals=[(-46.0, 9.0), (-40.0, 5.0)]),
     "C3": dict(name="긴 복도 직진 + 옆 잔해 · 카트", start=(-29.0, 10.5, 0.0), goals=[(-3.0, 10.0)]),
+    "C4": dict(name="의자 장면 다시 (12/15 PC A 주행 t=213 s 의 방, 둥근 의자 SM_Chair_01a7 둘레를 돈다)", start=(-42.8, 32.0, 180.0),
+               goals=[(-46.8, 31.0), (-44.3, 30.3), (-42.8, 32.0)]),
 }
 LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 

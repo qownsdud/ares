@@ -3,7 +3,7 @@
 
     dwa_course.py <기록 폴더> <계획.json>
 계획.json: {"runs": [{"name": "base", "course": "C1", "rep": 1, "dwa": {...ARES_DWA...}, "max_vx": 1.0}, ...], "timeout": 180}
-  dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
+  dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만. "record": true 면 그 한 번을 isaac.mp4 로 녹화. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
 시뮬: 병원 전체, 화면 없음, 사람 없음, robot2 는 먼 방에 세워 둠, SLAM 끔 (매퍼 지도만), --teleport. 컨트롤러 출력은 관제 다리 없이 바로 /robot1/cmd_vel.
 기록: <기록>/sim.log · trace.csv (전체), 한 번마다 폴더에 course.log · mapper.log · controller.log · dwa_ticks.csv · result.json
 """
@@ -61,6 +61,7 @@ def main():
             while not (d / "teleported").exists() and time.time() - t0 < 90 and procs["course"].poll() is None: time.sleep(0.5)
             if not (d / "teleported").exists():
                 print(time.strftime("%H:%M:%S"), d.name, "출발점에 못 섬", flush=True); stop_processes(procs); (d / "result.json").write_text(json.dumps(dict(arrived=False, why="teleport 실패"))); continue
+            if run.get("record"): (LOG / "rec.ctl").write_text(str(d / "isaac.mp4"))          # 시뮬 화면 녹화 (robot1 을 따라감)
             start("mapper", c["mapper"], d / "mapper.log", procs)
             ctl = c["controller"].replace("/cmd_vel:=/robot1/cmd_vel_explore", "/cmd_vel:=/robot1/cmd_vel")
             if run.get("dwa"): ctl = ctl.replace(" && exec ", f" ARES_DWA={shlex.quote(json.dumps(run['dwa']))} && exec ", 1)
@@ -70,6 +71,7 @@ def main():
                 time.sleep(1)
                 if any(procs[k].poll() is not None for k in ("mapper", "controller")): print(d.name, "매퍼 · 컨트롤러가 꺼짐", flush=True); break
                 if sess["sim"].poll() is not None: raise SystemExit("시뮬이 꺼짐")
+            (LOG / "rec.ctl").unlink(missing_ok=True)
             stop_processes(procs)
             if not (d / "result.json").exists(): (d / "result.json").write_text(json.dumps(dict(arrived=False, why="중단 (벽시계 시간 초과 · 노드 꺼짐)")))
             res = json.loads((d / "result.json").read_text()); print(time.strftime("%H:%M:%S"), d.name, res.get("why"), round(res.get("time", -1), 1), flush=True)
