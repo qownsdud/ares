@@ -17,6 +17,7 @@ ap.add_argument("--area", default="part", choices=("part", "full"), help="part =
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
+ap.add_argument("--teleport", action="store_true", help="시험용: /sim/teleport (String \"robotN x y yaw[도]\") 를 받으면 그 로봇을 옮겨 세운다 (DWA 시험 코스, int4/tools/dwa_course.py)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
@@ -81,6 +82,7 @@ class Robot:
 
     def physics(self):                                            # 원본 on_physics_step 과 같은 계산
         if self.first: self.put(*self.spawn); self.first = False
+        if getattr(self, "tp", None): to, self.tp = self.tp, None; self.put(*to); self.cmd[:] = 0; self.want[:] = 0; self.trail = []; return
         q = self.art.get_joint_positions().astype(np.float32); qd = self.art.get_joint_velocities().astype(np.float32)
         if self.step % 4 == 0:
             pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
@@ -193,6 +195,9 @@ class Ros:
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
+        if A.teleport:
+            from std_msgs.msg import String
+            n.create_subscription(String, "/sim/teleport", lambda m: [setattr(r, "tp", (float(m.data.split()[1]), float(m.data.split()[2]), math.radians(float(m.data.split()[3])))) for r in robots if r.ns == m.data.split()[0]], 5)
         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
         a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
         st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.tfs.publish(TFMessage(transforms=st))
