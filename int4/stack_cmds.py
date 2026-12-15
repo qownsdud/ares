@@ -8,6 +8,7 @@ PC 두 대 (MULTI_PC.md): PC_A = 시뮬레이터 · 카메라 · 깊이 · 지�
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
@@ -59,6 +60,7 @@ def argument_parser(description=None):
                    help="recall = 팀원이 12/14 에 다시 학습한 가중치 (origin/test1, 640 으로 학습), base = 학습 전 yolo11n")
     p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
+    p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
     p.add_argument("--people", default="", help="생존자 x,y,방향(도)[,stand|side|prone] 을 ; 로 잇는다 (= --sim \"--people=...\")")
@@ -163,6 +165,9 @@ def build_commands(args, root: Path, env=None):
                     "--camera-info-topic", "/robot1/camera/camera_info", "--base-frame", "robot1/base",
                     "--scan-topic", "/robot1/scan", "--max-vx", args.max_vx, "--wall-side", args.wall_side,
                     remap=("-r", "/cmd_vel:=/robot1/cmd_vel_explore"))
+            if getattr(args, "dwa_config", ""):          # E36: 바꿀 DWA 값만 담은 JSON 파일 → 컨트롤러 환경변수 ARES_DWA
+                dwa = json.dumps(json.loads(Path(args.dwa_config).expanduser().read_text()))
+                commands["controller"] = commands["controller"].replace(" && exec ", f" ARES_DWA={shlex.quote(dwa)} && exec ", 1)
         else:
             commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
                     "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,

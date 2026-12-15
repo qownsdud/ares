@@ -24,7 +24,7 @@ import stack_cmds  # noqa: E402
 # launch 인자 → stack_cmds 옵션 (이름 · 기본값은 run.py 와 같다)
 ARGS = [("area", "full"), ("slam", "on"), ("explorer", "scope"), ("drive", "dwa"), ("yolo", "recall"), ("imgsz", "640"),
         ("time_limit", "0.0"), ("max_vx", "1.0"), ("wall_side", "left"), ("people", ""), ("sim", ""), ("headless", "false"),
-        ("log_dir", ""), ("peer_timeout", "1.5")]
+        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", "")]
 
 
 def argv_from(values, pc):
@@ -36,6 +36,8 @@ def argv_from(values, pc):
         argv += ["--"+k.replace("_", "-"), str(v[k])]
     if v["people"]:
         argv += ["--people", v["people"]]
+    if v["dwa_config"]:
+        argv += ["--dwa-config", v["dwa_config"]]
     if v["sim"]:
         argv += ["--sim", v["sim"]]
     if str(v["headless"]).lower() in ("true", "1", "yes"):
