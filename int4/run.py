@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-"""Run the two-robot test stack. Nav2 replaces int4's custom A*/DWA motion.
+"""ARES version2: 로봇 2대 + 탐색 + 관제 + 웹을 모두 띄우고 지켜본다 (tmux 안에서 실행, Ctrl+C 로 모두 끔).
 
-Existing CLI/environment variables are retained. --print-commands is read-only.
-A navigation-process crash stops the whole stack: blindly restarting an action
-client can leave its previously accepted motion goal orphaned in Nav2.
+    python3 int4/run.py                     기본값으로 실행 (아래)
+    python3 int4/run.py --print-commands    띄울 명령만 보여 준다 (아무것도 만들거나 켜지 않음)
+
+기본값: 이동 Nav2 (길 ComputePathToPose, 걷기 FollowPath, 막힘 BackUp/Spin/Wait), 탐색기 SCOPE,
+SLAM on (slam_toolbox 지도 · 위치), 병원 전체 구역, 시간 제한 없음, 불 맵, YOLO recall (640),
+ROS_DOMAIN_ID 102 (환경변수로 덮어씀), 로그 ~/ares_logs/version2_<날짜_시간>.
+예전 방식: --explorer legacy, --slam shadow|off, --area part, --time-limit 초, --yolo base --imgsz 416,
+불 효과 끄기 --sim "--headless --no-fire".
+환경변수: ROS_DOMAIN_ID, ISAACSIM_DIR, YOLO_PY, YOLO_WEIGHTS, WEB_PORT, SCOPE_PYLIBS.
+중요 프로세스 (CRITICAL) 가 죽으면 스택 전체를 멈춘다: 액션 클라이언트를 그냥 다시 띄우면
+Nav2 에 이미 받아들여진 이동 목표의 주인이 사라질 수 있다.
 """
 from __future__ import annotations
 
@@ -20,22 +28,23 @@ CRITICAL = {"sim", "filter", "mapper", "planner", "controller", "inputs", "bridg
 
 
 def argument_parser():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--log", required=True)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--log", default=str(Path.home()/"ares_logs"/time.strftime("version2_%Y%m%d_%H%M%S")),
+                   help="기록 폴더 (기본 ~/ares_logs/version2_<날짜_시간>)")
     p.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full"))
     p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
-    p.add_argument("--slam", default="off", choices=("off", "shadow", "on"),
+    p.add_argument("--slam", default="on", choices=("off", "shadow", "on"),
                    help="slam_toolbox: shadow = 옆에서 지도만 만들어 비교, on = SLAM 지도와 위치로 실제 주행")
-    p.add_argument("--explorer", default="legacy", choices=("legacy", "scope"),
+    p.add_argument("--explorer", default="scope", choices=("legacy", "scope"),
                    help="정찰로봇이 갈 곳을 고르는 방식: legacy = version1 탐색기, scope = int4/scope_explorer.py. 길 · 이동은 둘 다 Nav2")
-    p.add_argument("--area", default="part", choices=("part", "full"),
+    p.add_argument("--area", default="full", choices=("part", "full"),
                    help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
-    p.add_argument("--yolo", default="base", choices=("recall", "base"),
+    p.add_argument("--yolo", default="recall", choices=("recall", "base"),
                    help="recall = 팀원이 12/14 에 다시 학습한 가중치 (origin/test1, 640 으로 학습), base = 학습 전 yolo11n")
-    p.add_argument("--imgsz", type=int, default=416, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
+    p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
-    p.add_argument("--time-limit", type=float, default=600.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
+    p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
     p.add_argument("--note", default=None)
     p.add_argument("--print-commands", action="store_true")
     return p
@@ -65,7 +74,7 @@ def build_commands(args, root: Path, env=None):
     home, logs = root/"int4", Path(args.log).expanduser().resolve()
     q = lambda value: shlex.quote(str(value))
     join = lambda *values: shlex.join([str(value) for value in values])
-    domain = env.get("ROS_DOMAIN_ID", "77")
+    domain = env.get("ROS_DOMAIN_ID", "102")
     isaac = env.get("ISAACSIM_DIR", str(Path.home()/"isaacsim"))
     yolo = env.get("YOLO_PY", str(Path.home()/"yolo_venv/bin/python"))
     weights = env.get("YOLO_WEIGHTS") or str(yolo_weights(args.yolo, root, dry_run=args.print_commands))

@@ -205,7 +205,7 @@ def generate_launch_description():
         DeclareLaunchArgument("mission", default_value="true"),
         DeclareLaunchArgument("rosbridge", default_value="true"),
         DeclareLaunchArgument("port", default_value="9090"),
-        DeclareLaunchArgument("time_limit", default_value="600.0"),
+        DeclareLaunchArgument("time_limit", default_value="0", description="임무 제한 시간 [s]. 0 = 제한 없음"),
         DeclareLaunchArgument("max_vx", default_value="1.0"),
         DeclareLaunchArgument(
             "config", default_value=os.path.join(CONFIG_DIR, "mission_int4.yaml")

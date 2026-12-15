@@ -174,7 +174,7 @@ def test_preflight_plugin_declarations_are_read_only(tmp_path):
 
 def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
     module=load_run()
-    part=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x']),ROOT,{})
+    part=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','part']),ROOT,{})
     full=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full']),ROOT,{})
     assert not any('INT4_BOUNDS' in c for c in part.values()) and '--area' not in part['sim']
     for name,cmd in full.items():
@@ -189,7 +189,7 @@ def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
 def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
     module=load_run()
     on=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--slam','on']),ROOT,{})
-    off=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x']),ROOT,{})
+    off=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--slam','off']),ROOT,{})
     for name in ('planner','bridge'):
         assert on[name].endswith('-r /map:=/map_fused') and '/map_fused' not in off[name]
     assert 'mapper --slam-on' in on['mapper'] and 'mission_bridge.py --slam-on' in on['bridge']
@@ -199,7 +199,7 @@ def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
 
 def test_yolo_choice_sets_weights_and_image_size(tmp_path):
     module=load_run()
-    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base']),ROOT,{})
+    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416']),ROOT,{})
     assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
     args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands'])
     recall=module.build_commands(args,ROOT,{})
@@ -235,3 +235,19 @@ def test_time_limit_zero_means_no_limit_for_mission_fsm(given,expected):
 def test_negative_time_limit_rejected():
     with pytest.raises(SystemExit):
         load_run().main(['--log','/tmp/x','--time-limit','-1','--print-commands'])
+
+
+def test_version2_defaults_without_any_option(monkeypatch):
+    """옵션 없이: Nav2 + SCOPE + SLAM on + 병원 전체 + 시간 제한 없음 + YOLO recall 640 + 도메인 102"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands'])
+    assert (args.explorer,args.slam,args.area,args.time_limit,args.yolo,args.imgsz)==('scope','on','full',0.0,'recall',640)
+    assert Path(args.log).name.startswith('version2_') and Path(args.log).parent==Path.home()/'ares_logs'
+    cmds=module.build_commands(args,ROOT,{})
+    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'}
+    assert 'scope_explorer.py' in cmds['planner'] and 'nav2_path_follower.py' in cmds['controller']
+    assert 'mode:=on' in cmds['slam'] and 'time_limit:=0.0' in cmds['nav']
+    assert '--area full' in cmds['sim'] and '--no-fire' not in cmds['sim']
+    assert 'go2_person_yolo11n_recall.pt --imgsz 640' in cmds['people']
+    assert all("ROS_DOMAIN_ID=102" in c for c in cmds.values() if c.startswith(('source','unset')))
+    assert all("ROS_DOMAIN_ID=105" in c for n,c in module.build_commands(args,ROOT,{'ROS_DOMAIN_ID':'105'}).items() if n!='web')

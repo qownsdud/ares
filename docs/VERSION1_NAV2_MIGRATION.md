@@ -1,5 +1,7 @@
 # version1: 실제 주행 기능의 Nav2 전환
 
+> version2 참고: 이 문서는 Nav2 전환 패치를 만들 때 (version1 기본값, ROS_DOMAIN_ID 77) 기준이다. version2 의 기본값과 실행 방법은 [RUN_INT4.md](../RUN_INT4.md) 를 본다.
+
 기준: `qownsdud/ares`, commit `0c9571e0d5b76458c7e8dd5b92b4c7a4b4f0ea68`.
 대상 환경: 기존 RUN_INT4.md의 ROS2 Jazzy / Ubuntu 24.04 / Python 3.12 / Isaac Sim 5.1.
 
