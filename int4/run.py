@@ -30,12 +30,34 @@ def argument_parser():
                    help="정찰로봇이 갈 곳을 고르는 방식: legacy = version1 탐색기, scope = int4/scope_explorer.py. 길 · 이동은 둘 다 Nav2")
     p.add_argument("--area", default="part", choices=("part", "full"),
                    help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
+    p.add_argument("--yolo", default="base", choices=("recall", "base"),
+                   help="recall = 팀원이 12/14 에 다시 학습한 가중치 (origin/test1, 640 으로 학습), base = 학습 전 yolo11n")
+    p.add_argument("--imgsz", type=int, default=416, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=600.0)
     p.add_argument("--note", default=None)
     p.add_argument("--print-commands", action="store_true")
     return p
+
+
+RECALL = "go2_person_yolo11n_recall.pt"
+
+
+def yolo_weights(kind, root: Path, home: Path = Path.home(), dry_run=False):
+    """가중치 파일 자리. base = 저장소의 yolo11n.pt. recall = 팀원이 12/14 에 다시 학습한 사람 찾기 가중치:
+    저장소에 또 넣지 않고 origin/test1 에서 꺼내 ~/ares_models 에 둔다 (--print-commands 일 때는 꺼내지 않는다)"""
+    if kind == "base":
+        return root/"yolo11n.pt"
+    f = home/"ares_models"/RECALL
+    if not f.exists() and not dry_run:
+        b = subprocess.run(["git", "-C", str(root), "show", "origin/test1:isaacpjt/models/"+RECALL], capture_output=True)
+        if b.returncode:
+            raise SystemExit(f"{f} 가 없고 origin/test1 에서도 꺼내지 못함 (git fetch origin 뒤 다시, 또는 --yolo base): "
+                             f"{b.stderr.decode()[:200]}")
+        f.parent.mkdir(exist_ok=True)
+        f.write_bytes(b.stdout)
+    return f
 
 
 def build_commands(args, root: Path, env=None):
@@ -46,7 +68,7 @@ def build_commands(args, root: Path, env=None):
     domain = env.get("ROS_DOMAIN_ID", "77")
     isaac = env.get("ISAACSIM_DIR", str(Path.home()/"isaacsim"))
     yolo = env.get("YOLO_PY", str(Path.home()/"yolo_venv/bin/python"))
-    weights = env.get("YOLO_WEIGHTS", str(root/"yolo11n.pt"))
+    weights = env.get("YOLO_WEIGHTS") or str(yolo_weights(args.yolo, root, dry_run=args.print_commands))
     web = env.get("WEB_PORT", "5175")
     sim_args = shlex.split(args.sim)
     area = ""
@@ -100,7 +122,7 @@ def build_commands(args, root: Path, env=None):
             commands["planner"] = py("scope_explorer.py", "--base-frame", "robot1/base", configured_node=True, remap=fused)
         commands["controller"] = py("nav2_path_follower.py", configured_node=True)
         commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
-                "--weights", weights, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
+                "--weights", weights, "--imgsz", args.imgsz, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
                 "--depth-topic", "/robot1/camera/depth/image_raw", "--camera-info-topic",
                 "/robot1/camera/camera_info", *sim_time)
         commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []),

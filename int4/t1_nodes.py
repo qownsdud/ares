@@ -161,6 +161,13 @@ if kind == "mapper":
         M.LightweightFusion2DMapper = Mapper
 elif kind == "people":
     import go2_hospital_person_mapper as M
+    if "--imgsz" in sys.argv:           # 원본은 imgsz=416 으로 고정되어 있다
+        k = sys.argv.index("--imgsz")
+        SZ = int(sys.argv[k + 1])
+        del sys.argv[k:k + 2]
+        import ultralytics
+        _pred = ultralytics.YOLO.predict
+        ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
 elif kind == "planner":
     import go2_global_planner as M
 

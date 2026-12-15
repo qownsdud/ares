@@ -195,3 +195,16 @@ def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
     assert 'mapper --slam-on' in on['mapper'] and 'mission_bridge.py --slam-on' in on['bridge']
     assert 'mode:=on' in on['slam'] and '--slam-scan' in on['sim'] and '--slam' in on['filter']
     assert 'slam' not in off and '/map_fused' not in on['nav'] and '/map_fused' not in on['inputs']
+
+
+def test_yolo_choice_sets_weights_and_image_size(tmp_path):
+    module=load_run()
+    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base']),ROOT,{})
+    assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
+    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands'])
+    recall=module.build_commands(args,ROOT,{})
+    assert 'ares_models/go2_person_yolo11n_recall.pt --imgsz 640' in recall['people']
+    forced=module.build_commands(args,ROOT,{'YOLO_WEIGHTS':'/w/x.pt'})
+    assert '--weights /w/x.pt' in forced['people']
+    assert module.yolo_weights('recall',ROOT,home=tmp_path,dry_run=True)==tmp_path/'ares_models/go2_person_yolo11n_recall.pt'
+    assert not (tmp_path/'ares_models').exists()            # --print-commands 는 아무것도 꺼내 쓰지 않는다
