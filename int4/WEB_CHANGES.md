@@ -10,3 +10,8 @@
 - SLAM 지도는 `--slam shadow` 로 켰을 때만 나온다.
 - 바꾼 파일: `src/config/mapSource.ts` (새 파일, 시험 포함), `src/config/rosNames.ts`, `src/ros/store.ts`, `src/ros/rosClient.ts`, `src/components/MapCanvas.tsx`, `src/App.tsx`.
 - 다시 빌드: `cd ui_web && npm run build` (`dist` 는 커밋하지 않는다).
+
+## 2026-12-14 새로 출동하면 지난 이동 경로를 지움
+- 새 임무가 시작되거나 시뮬레이션이 다시 켜지면 두 로봇의 '지나온 길' 과 계획 경로를 지운다.
+- 정지했다 다시 출동하거나, 지원 때문에 쉬었다 탐색을 잇는 것은 같은 임무라 그대로 둔다. 요구조자 목록도 그대로 (그건 [초기화]).
+- 바꾼 파일: `src/ros/trail.ts` (시험 포함), `src/ros/store.ts`, `src/ros/rosClient.ts`.

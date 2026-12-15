@@ -15,13 +15,16 @@ export interface RenderInput {
   timeMs: number
   /** 목표 지정 중 (누른 채 끄는 동안) 미리보기 */
   draftGoal?: GoalPose | null
+  /** store.map 이 없을 때 대신 그릴 바탕 지도 (공식 병원 정적 이미지). 로봇 · 경로는 이 좌표로 그린다 */
+  fallback?: { image: CanvasImageSource; info: MapInfo } | null
 }
 
 /** 지도 캔버스 한 장면을 그린다. 좌표 변환은 모두 worldToCanvas 를 거친다. */
 export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): void {
   const { store, view, width, height } = input
   const map = store.map
-  const info = map?.info ?? DEFAULT_MAP_INFO
+  const base = map ?? input.fallback ?? null
+  const info = base?.info ?? DEFAULT_MAP_INFO
   const w2c = (x: number, y: number) => worldToCanvas(x, y, info, view)
 
   ctx.fillStyle = COLORS.surface
@@ -29,9 +32,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
 
   const imgW = info.width * view.scale
   const imgH = info.height * view.scale
-  if (map) {
+  if (base) {
     ctx.imageSmoothingEnabled = view.scale < 1
-    ctx.drawImage(map.image, view.offsetX, view.offsetY, imgW, imgH)
+    ctx.drawImage(base.image, view.offsetX, view.offsetY, imgW, imgH)
   } else {
     drawGrid(ctx, info, view)
   }
@@ -93,7 +96,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, info: MapInfo, view: View) {
     ctx.lineTo(Math.round(c.x) + 0.5, Math.round(c.y) + 0.5)
     ctx.stroke()
   }
-  const color = (i: number) => (i === 0 ? '#34404f' : i % 5 === 0 ? '#252e3a' : '#1c232d')
+  const color = (i: number) => (i === 0 ? '#94a3b8' : i % 5 === 0 ? '#cbd5e1' : '#e2e8f0')
   for (let i = Math.ceil(b.xmin); i <= Math.floor(b.xmax); i++) {
     if (i % step === 0) line(worldToCanvas(i, b.ymin, info, view), worldToCanvas(i, b.ymax, info, view), color(i))
   }
@@ -239,7 +242,7 @@ function drawRobot(
   const x0 = c.x - tw / 2
   ctx.beginPath()
   ctx.roundRect(x0, ty - 10, tw, 20, 6)
-  ctx.fillStyle = 'rgba(13,17,23,0.88)'
+  ctx.fillStyle = 'rgba(255,255,255,0.96)'
   ctx.fill()
   if (st.tone === 'warn' || st.tone === 'err') {
     ctx.strokeStyle = TONE_COLORS[st.tone]
@@ -293,7 +296,7 @@ function drawScaleBar(ctx: CanvasRenderingContext2D, info: MapInfo, view: View, 
   }
   const len = m * pxPerM
   const x0 = 16
-  const y0 = height - 16
+  const y0 = height - 60 // keep the scale above the map legend and zoom controls
   ctx.strokeStyle = COLORS.text2
   ctx.lineWidth = 1.5
   ctx.beginPath()

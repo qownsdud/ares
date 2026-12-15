@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MAP_SOURCE_LABEL, type MapSource } from '../config/mapSource'
+import { MAP_SOURCE_LABEL, OFFICIAL_MAP_IMAGE, OFFICIAL_MAP_INFO, type MapSource } from '../config/mapSource'
 import { ROBOT_NAMES, robotStatusText } from '../config/robots'
 import { GOAL_MIN_DRAG_PX, GOAL_WARNING_MS, TOPICS } from '../config/rosNames'
 import {
@@ -9,6 +9,7 @@ import {
 import { renderMap } from '../map/mapRenderer'
 import { formatGoal } from '../ros/goalPose'
 import type { AresStore } from '../ros/store'
+import { canSetRobotGoal } from '../config/controlSafety'
 
 interface Props {
   store: AresStore
@@ -35,13 +36,27 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
   const lastMapSeq = useRef(0)
   const [cursor, setCursor] = useState<Point | null>(null)
   const [goalMode, setGoalMode] = useState(false)
+  // 공식 병원: /hospital/map 을 받으면 그 지도, 못 받으면 정적 이미지를 공식 좌표로 그리고 실시간 로봇 · 경로 · 후보를 올린다
+  const official = store.mapSource === 'official'
+  const [officialError, setOfficialError] = useState(false)
+  const [officialImage, setOfficialImage] = useState<HTMLImageElement | null>(null)
   const [, rerender] = useState(0)
 
-  const info = () => store.map?.info ?? DEFAULT_MAP_INFO
+  const info = () => store.map?.info ?? (official ? OFFICIAL_MAP_INFO : DEFAULT_MAP_INFO)
+  const canGoal = canSetRobotGoal(store.conn.status, store.mapSource, store.map != null, official)
+
+  useEffect(() => {
+    const image = new Image()
+    image.onload = () => setOfficialImage(image)
+    image.onerror = () => setOfficialError(true)
+    image.src = OFFICIAL_MAP_IMAGE
+    return () => { image.onload = null; image.onerror = null }
+  }, [])
 
   const fit = useCallback(() => {
     autoFit.current = true
-    view.current = fitView(store.map?.info ?? DEFAULT_MAP_INFO, size.current.w, size.current.h, 52)
+    view.current = fitView(store.map?.info ?? (store.mapSource === 'official' ? OFFICIAL_MAP_INFO : DEFAULT_MAP_INFO),
+      size.current.w, size.current.h, 6)
   }, [store])
 
   const zoom = (factor: number, cx = size.current.w / 2, cy = size.current.h / 2) => {
@@ -54,6 +69,16 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
     draftGoal.current = null
     setGoalMode(false)
   }, [])
+
+  useEffect(() => {
+    cancelGoal()
+    drag.current = null
+    setCursor(null)
+    autoFit.current = true
+    fit()
+  }, [official, store.mapSource, fit, cancelGoal])
+
+  useEffect(() => { if (!canGoal) cancelGoal() }, [canGoal, cancelGoal])
 
   // 크기 변화 → 캔버스 해상도 (HiDPI) 맞춤
   useEffect(() => {
@@ -93,13 +118,14 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
         renderMap(ctx, {
           store, view: view.current, width: size.current.w, height: size.current.h, timeMs: t,
           draftGoal: draftGoal.current,
+          fallback: store.mapSource === 'official' && officialImage ? { image: officialImage, info: OFFICIAL_MAP_INFO } : null,
         })
       }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [store, fit])
+  }, [store, fit, officialImage])
 
   // 휠 (passive: false 로 페이지 스크롤 막기). 목표 지정 모드에서도 확대/축소는 된다.
   useEffect(() => {
@@ -118,16 +144,16 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
       if (e.key === 'Escape' && goalMode) cancelGoal()
       else if ((e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (goalMode) cancelGoal()
-        else setGoalMode(true)
+        else if (canGoal) setGoalMode(true)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goalMode, cancelGoal])
+  }, [goalMode, canGoal, cancelGoal])
 
   // 경고는 GOAL_WARNING_MS 뒤에 사라진다 (그동안 다른 데이터가 없어도 다시 그리게)
   const warning = store.goalWarning
@@ -148,8 +174,10 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
 
   return (
     <section className="panel map-panel">
+      <div className="map-heading"><h2><span className="section-index">02</span>지도 관제</h2><div className="map-source-tabs" role="group" aria-label="지도 선택">{(['official', 'mapper', 'slam'] as const).map((id) => <button key={id} aria-pressed={store.mapSource === id} title={id === 'slam' ? '/slam/map · 조회 전용' : id === 'official' ? `${TOPICS.hospitalMap.name} · 공식 병원 지도 위 실시간 로봇 · 경로 · 후보` : '/map · 로봇이 움직이며 채워 가는 매퍼 지도'} onClick={() => onMapSource(id)}>{MAP_SOURCE_LABEL[id]}</button>)}</div><button className={`btn goal-toggle ${goalMode ? 'selected' : ''}`} disabled={!canGoal} aria-pressed={goalMode} title={canGoal ? '실제 정찰로봇 목표 발행 · G 키' : '목표 지정은 ROS 연결 및 매퍼 지도 수신 후에만 가능합니다'} onClick={() => goalMode ? cancelGoal() : setGoalMode(true)}>{goalMode ? '지정 취소' : '목표 지정'}</button></div>
       <div className={`map-wrap ${goalMode ? 'goal-mode' : ''}`} ref={wrapRef}>
         <canvas
+          aria-label={`${MAP_SOURCE_LABEL[store.mapSource]} · 드래그 이동, 휠 확대 축소`}
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
@@ -159,7 +187,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
             if (e.button !== 0) {
               e.preventDefault() // 가운데 버튼 자동 스크롤 막기
               drag.current = p
-            } else if (goalMode) {
+            } else if (goalMode && canGoal) {
               goalStart.current = p
               draftGoal.current = goalFromDrag(p, p, info(), view.current, GOAL_MIN_DRAG_PX)
             } else {
@@ -188,7 +216,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
               goalStart.current = null
               draftGoal.current = null
               // 발행하면 모드 종료 (실수로 여러 번 보내지 않게). 벽 등으로 거부되면 다시 고를 수 있게 유지
-              if (onGoal(goal)) cancelGoal()
+               if (canGoal && onGoal(goal)) cancelGoal()
             }
           }}
           onPointerCancel={() => {
@@ -202,7 +230,9 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
           }}
         />
 
-        {!store.map && <div className="map-empty">{store.mapSource === 'slam' ? 'SLAM 지도 수신 대기 중 · --slam shadow 로 켰는지 확인' : '지도 수신 대기 중 · 1 m 격자'}</div>}
+        {official && !store.map && !officialImage && <div className="map-empty" role="status">{officialError ? '공식 지도 로드 실패 · 새로고침해 주세요' : '공식 병원 지도 불러오는 중'}</div>}
+        {!official && !store.map && <div className="map-empty" role="status"><strong>{store.conn.status !== 'connected' ? 'ROS 연결 대기' : '지도 수신 대기'}</strong><span>{store.mapSource === 'slam' ? '/slam/map · SLAM 발행 노드를 확인하세요' : '/map · 매퍼 또는 map_server를 확인하세요'}</span></div>}
+        {!official && store.conn.status !== 'connected' && store.map && <div className="map-offline" role="status">ROS 연결 끊김 · 마지막 수신 지도 · 제어 불가</div>}
         {warningOn && <div className="map-warning" role="alert">{warning.text}</div>}
 
         <div className="map-status-stack">
@@ -228,6 +258,8 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
           </div>
         ) : (
           <div className="map-legend">
+            {official && <span className="legend-note">{store.map ? '공식 병원 지도' : '공식 병원 (정적 이미지)'} · 실시간</span>}
+            {store.mapSource === 'mapper' && <span className="legend-note">매핑 중 · 회색은 아직 못 본 곳</span>}
             <span><i className="sw sw-r1" />정찰로봇</span>
             <span><i className="sw sw-r2" />보급로봇</span>
             <span><i className="sw sw-cand" />후보(판단 대기)</span>
@@ -247,18 +279,6 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
         )}
 
         <div className="map-controls" role="group" aria-label="지도 보기">
-          {(['mapper', 'slam'] as const).map((id) => (
-            <button key={id} className={`goal ${store.mapSource === id ? 'on' : ''}`} aria-pressed={store.mapSource === id}
-              title={id === 'slam' ? 'slam_toolbox 지도 (/slam/map) · 보기만 바뀐다' : '로봇이 쓰는 지도 (/map)'}
-              onClick={() => onMapSource(id)}>{MAP_SOURCE_LABEL[id]}</button>
-          ))}
-          <span className="sep" />
-          <button className={`goal ${goalMode ? 'on' : ''}`} aria-pressed={goalMode}
-            title={`정찰로봇 목표 지정 (${TOPICS.robot1Goal.name}) · 단축키 G`}
-            onClick={() => (goalMode ? cancelGoal() : setGoalMode(true))}>
-            {goalMode ? '지정 취소' : '목표 지정'}
-          </button>
-          <span className="sep" />
           <button title="확대" onClick={() => zoom(1.25)}>+</button>
           <button title="축소" onClick={() => zoom(1 / 1.25)}>−</button>
           <button className="fit" title="전체 보기 (더블클릭도 동일)" onClick={fit}>전체 보기</button>

@@ -36,6 +36,7 @@
 import json
 import math
 import random
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -54,6 +55,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from ares_mission import mission_logic as ml
+from ares_mission import tour
 from ares_mission.mission_record import make_mission_id, save_record
 from ares_mission.traffic import TrafficConfig, YieldMonitor
 from ares_planning.grid_map import FREE, GridMap
@@ -82,6 +84,8 @@ class MissionFsmNode(Node):
         d('explore_waypoints', [0.0, 0.0, 0.0])
         d('explore_names', [''])         # explore_waypoints 와 같은 순서의 이름 (로그 표시용, 비워도 됨)
         d('explore_random', False)       # true: 임무마다 탐색 순서를 섞는다
+        d('explore_optimize', False)     # true: 첫 방만 정하고 (랜덤 또는 설정 첫 번째) 나머지는 최단 동선
+        d('explore_inflation', 0.35)     # 최단 동선 거리 계산 때 벽 여유 [m] (path_planner 와 같게)
         d('random_seed', -1)             # -1: 매번 다르게, 0 이상: 같은 순서 재현
         d('robot1_home', [0.0, 0.0, 0.0])
         d('robot2_home', [0.0, 0.0, 0.0])
@@ -140,6 +144,9 @@ class MissionFsmNode(Node):
             raise ValueError('confirm_timeout_action 은 SUPPORT 또는 CANCEL')
         self.log_dir = p('log_dir')
         self.explore_random = bool(p('explore_random'))
+        self.explore_optimize = bool(p('explore_optimize'))
+        self.explore_inflation = float(p('explore_inflation'))
+        self.tour_cache = None           # (지도, 거리표): 같은 지도면 임무마다 다시 계산하지 않는다
         names = [n for n in p('explore_names') if n]
         self.place_names = {(w.x, w.y): n for w, n in zip(self.core.cfg.waypoints, names)}
         self.place_names[(self.core.cfg.robot1_home.x, self.core.cfg.robot1_home.y)] = '정찰로봇 기지'
@@ -305,6 +312,9 @@ class MissionFsmNode(Node):
                 origin_yaw=math.atan2(2.0 * o.w * o.z, 1.0 - 2.0 * o.z * o.z))
         except ValueError as e:
             self.get_logger().warn(f'지도 변환 실패 (양보 비켜서기 끔): {e}')
+            return
+        if self.explore_optimize and self.tour_cache is None and not self.core.running:
+            self.distance_table()            # 첫 지도에서 미리 계산 (출동 때 멈칫하지 않게)
 
     def is_free(self, x, y, clearance):
         """지도에서 (x, y) 둘레 clearance [m] 가 모두 빈칸인가 (비켜설 자리 검사)."""
@@ -485,14 +495,48 @@ class MissionFsmNode(Node):
             return
         self.known_victims = []
         mission_id = make_mission_id()
-        order = list(self.core.cfg.waypoints)
-        if self.explore_random:
-            self.rng.shuffle(order)
+        order, total = self.explore_order()
+        how = ('랜덤 첫 방 + 최단 동선' if self.explore_random else '최단 동선') if self.explore_optimize \
+            else ('랜덤' if self.explore_random else '')
         self.event('', 'state', f'임무 시작 {mission_id}, 제한 {self.core.cfg.time_limit_s:.0f} s')
-        self.event(ml.ROBOT1, 'info', f'탐색 순서{" (랜덤)" if self.explore_random else ""}: '
+        self.event(ml.ROBOT1, 'info', f'탐색 순서{f" ({how})" if how else ""}: '
                    + ' → '.join(self.place_names.get((w.x, w.y), f'({w.x:.1f}, {w.y:.1f})')
                                 for w in order))
+        if total is not None:
+            self.event(ml.ROBOT1, 'info', f'예상 탐색 동선 {total:.0f} m (기지 출발 · 복귀 포함)')
         self.apply(self.core.start(self.now(), mission_id, order))
+
+    def explore_order(self):
+        """이번 임무의 탐색 순서. explore_optimize 면 첫 방만 고르고 나머지는 기지 복귀까지 최단 동선."""
+        wps = list(self.core.cfg.waypoints)
+        if not self.explore_optimize or len(wps) < 2:
+            if self.explore_random:
+                self.rng.shuffle(wps)
+            return wps, None
+        first = self.rng.randrange(len(wps)) if self.explore_random else 0
+        d = self.distance_table()
+        idx = tour.best_order(first, len(wps), d, len(wps))
+        total = d[len(wps)][first] + tour.tour_length(idx, d, len(wps))
+        return [wps[i] for i in idx], total
+
+    def distance_table(self):
+        """탐색 지점 + 정찰로봇 기지 사이 지도 경로 거리표. 지도가 바뀌었을 때만 다시 계산한다 (병원 지도 약 3 s)."""
+        grid = self.grid
+        if self.tour_cache is not None and self.tour_cache[0] is grid:
+            return self.tour_cache[1]
+        t0 = time.perf_counter()
+        home = self.core.cfg.robot1_home
+        pts = [(w.x, w.y) for w in self.core.cfg.waypoints] + [(home.x, home.y)]
+        dist = tour.straight
+        if grid is not None:
+            try:
+                dist = tour.path_distance(grid, self.explore_inflation)
+            except Exception as e:          # noqa: BLE001  지도 문제면 직선 거리로라도 돈다
+                self.get_logger().warn(f'경로 거리 계산 실패, 직선 거리 사용: {e}')
+        self.tour_cache = (grid, tour.distance_matrix(pts, dist))
+        self.get_logger().info(f'탐색 동선 거리표 계산 {(time.perf_counter() - t0) * 1000:.0f} ms'
+                               f' ({"지도 경로" if grid is not None else "직선"})')
+        return self.tour_cache[1]
 
     def on_stop(self, _req, res):
         self.run_token += 1

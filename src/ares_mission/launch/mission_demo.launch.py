@@ -26,7 +26,7 @@ ui_mock(ares_ui)과 같이 띄우지 않는다 (/start_mission, /mission/state �
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -36,7 +36,17 @@ from launch_ros.substitutions import FindPackageShare
 import os
 
 
-def costmap_params(ns, base_frame, speed=1.0):
+# 터미널 로그 시각을 사람이 읽는 날짜·시간으로 (기본은 1797235213.98 같은 초 단위 숫자).
+# 다른 형식을 쓰려면 실행 전에 RCUTILS_CONSOLE_OUTPUT_FORMAT 을 직접 정하면 그 값을 따른다.
+LOG_FORMAT = '[{severity}] [{date_time_with_ms}] [{name}]: {message}'
+
+
+def log_time_format():
+    return SetEnvironmentVariable('RCUTILS_CONSOLE_OUTPUT_FORMAT',
+                                  os.environ.get('RCUTILS_CONSOLE_OUTPUT_FORMAT', LOG_FORMAT))
+
+
+def costmap_params(ns, base_frame, speed=1.0, map_topic='/map'):
     """로봇 하나의 Nav2 costmap: 지도(static) + LiDAR 장애물(obstacle). 부풀리기는 path_planner 가 한다.
     빨리 달리면(speed) 장애물이 지도에 늦게 올라가는 만큼 더 다가가므로 갱신 · 발행을 그만큼 자주 한다."""
     k = max(1.0, speed)
@@ -52,7 +62,7 @@ def costmap_params(ns, base_frame, speed=1.0):
         'always_send_full_costmap': True,
         'plugins': ['static_layer', 'obstacle_layer'],
         'static_layer.plugin': 'nav2_costmap_2d::StaticLayer',
-        'static_layer.map_topic': '/map',
+        'static_layer.map_topic': map_topic,
         'static_layer.map_subscribe_transient_local': True,
         'obstacle_layer.plugin': 'nav2_costmap_2d::ObstacleLayer',
         'obstacle_layer.observation_sources': 'scan',
@@ -75,6 +85,10 @@ def _setup(context):
         if not os.path.isfile(path):
             raise RuntimeError(f'파일이 없습니다: {path}')
     common = {'use_sim_time': cfg('use_sim_time').lower() in ('1', 'true')}
+    # 미리 아는 지도 토픽. 기본 /map 이면 예전 그대로. 다른 이름이면 map_server 는 그 토픽으로 내고
+    # (경로 계획 · costmap · 관제가 씀), /map 은 fake_mapper 가 LiDAR 로 조금씩 채운다 (웹 [매퍼 지도])
+    prior = cfg('prior_map_topic')
+    use_mapper = prior != '/map'
     obstacles = cfg('obstacles').lower() in ('1', 'true')
     world_yaml = os.path.abspath(os.path.expanduser(cfg('world')))
     if obstacles and not os.path.isfile(world_yaml):
@@ -94,12 +108,12 @@ def _setup(context):
 
     actions = [
         Node(package='nav2_map_server', executable='map_server', name='map_server', output='screen',
-             parameters=[{**common, 'yaml_filename': map_yaml, 'topic_name': 'map', 'frame_id': 'map'}]),
+             parameters=[{**common, 'yaml_filename': map_yaml, 'topic_name': prior, 'frame_id': 'map'}]),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_map', output='screen',
              parameters=[{**common, 'autostart': True, 'node_names': ['map_server']}]),
         Node(package='ares_mission', executable='mission_fsm', name='mission_fsm', output='screen',
-             parameters=[mission_cfg, common]),
+             parameters=[mission_cfg, {**common, 'map_topic': prior}]),
         # /robot_task (RobotTask) → 로봇별 /robotN/navigate 로 넘기는 로봇 제어 창구
         Node(package='ares_mission', executable='robot_task_server', name='robot_task_server',
              output='screen', parameters=[common]),
@@ -115,7 +129,7 @@ def _setup(context):
     robots = [('robot1', 'odom', 'base_link', 'r1'), ('robot2', 'robot2/odom', 'robot2/base_link', 'r2')]
     for ns, odom, base, key in robots:
         x, y, yaw = (float(cfg(f'{key}_{a}')) for a in ('x', 'y', 'yaw'))
-        map_topic = f'/{ns}/costmap' if obstacles else '/map'
+        map_topic = f'/{ns}/costmap' if obstacles else prior
         if obstacles:
             actions += [
                 Node(package='ares_mission', executable='fake_lidar', name='fake_lidar', namespace=ns,
@@ -126,7 +140,7 @@ def _setup(context):
                                                    'other_odoms': [f'/{o}/odom' for o, *_ in robots if o != ns]
                                                    if cfg('lidar_sees_robots').lower() in ('1', 'true') else ['']}]),
                 Node(package='nav2_costmap_2d', executable='nav2_costmap_2d', name='costmap', namespace=ns,
-                     output='screen', parameters=[{**common, **costmap_params(ns, base, speed)}]),
+                     output='screen', parameters=[{**common, **costmap_params(ns, base, speed, prior)}]),
                 Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                      name='lifecycle_manager_costmap', namespace=ns, output='screen',
                      # bond(생존 신호)는 끈다: bond 는 노드를 이름(costmap)으로만 구분해서
@@ -146,6 +160,10 @@ def _setup(context):
                  parameters=[{**common, 'start_x': x, 'start_y': y, 'start_yaw': yaw,
                               'odom_frame': odom, 'base_frame': base}]),
         ]
+    if use_mapper:
+        actions.append(Node(package='ares_mission', executable='fake_mapper', name='fake_mapper', output='screen',
+                            parameters=[{**common, 'prior_map_topic': prior, 'map_topic': '/map',
+                                         'robots': ['robot1', 'robot2']}]))
     return actions
 
 
@@ -167,6 +185,8 @@ def generate_launch_description():
         DeclareLaunchArgument('fake_victims', default_value='true',
                               description='정찰로봇이 숨긴 요구조자 근처에 가면 자동 발견 (false 면 /victims 직접 발행)'),
         DeclareLaunchArgument('port', default_value='9090'),
+        DeclareLaunchArgument('prior_map_topic', default_value='/map',
+                              description='미리 아는 지도 토픽. /map 이 아니면 /map 은 fake_mapper 가 LiDAR 로 채운다'),
         DeclareLaunchArgument('speed', default_value='2.0',
                               description='시험용 로봇 이동 속도 배율 (1.0 = path_follower.yaml 그대로, 2.0 = 두 배)'),
         DeclareLaunchArgument('obstacles', default_value='true',
@@ -185,4 +205,4 @@ def generate_launch_description():
         DeclareLaunchArgument('r2_y', default_value='-0.7'),
         DeclareLaunchArgument('r2_yaw', default_value='0.0'),
     ]
-    return LaunchDescription(args + [OpaqueFunction(function=_setup), rosbridge])
+    return LaunchDescription([log_time_format()] + args + [OpaqueFunction(function=_setup), rosbridge])

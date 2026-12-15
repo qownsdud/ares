@@ -11,11 +11,12 @@ import {
   CELL_PROBLEM_TEXT, cellProblemAt, occupancyToRgba, yawFromQuaternion, type GoalPose, type MapInfo, type Point,
 } from '../map/mapGeometry'
 import { MAP_PALETTE } from '../theme'
+import { sameOccupancyData } from '../map/mapUpdates'
 import {
   LOG_KINDS, type AresStore, type Candidate, type LogKind, type RobotId, type RobotTask,
 } from './store'
 import { clockText, formatStamp, stampToSec } from './time'
-import { appendTrail } from './trail'
+import { appendTrail, clockRestarted } from './trail'
 
 // ---- 필요한 필드만 정의한 메시지 타입 ------------------------------------
 interface Stamp { sec: number; nanosec: number }
@@ -81,6 +82,8 @@ export class RosClient {
   private watchTimer: number | null = null
   private mapSeq = 0
   private lastMapKey = ''
+  /** 마지막으로 로그에 남긴 지도 크기 · 원점 (매퍼 · SLAM 지도는 자주 와서, 크기 · 원점이 바뀔 때만 남긴다) */
+  private lastMapGeom = ''
   private readonly store: AresStore
 
   constructor(store: AresStore) {
@@ -185,18 +188,20 @@ export class RosClient {
   /** 고른 지도 하나만 구독한다 (store.mapSource) */
   private subscribeMap(ros: Ros): void {
     const source = this.store.mapSource
-    this.sub<OccupancyGridMsg>(ros, source === 'slam' ? TOPICS.slamMap : TOPICS.map, (m) => {
+    const topic = source === 'slam' ? TOPICS.slamMap : source === 'official' ? TOPICS.hospitalMap : TOPICS.map
+    this.sub<OccupancyGridMsg>(ros, topic, (m) => {
       if (this.store.mapSource === source) this.onMap(m) // 바꾼 뒤 늦게 온 옛 지도는 버린다
     }, { compression: MAP_COMPRESSION }, MAP_SUB_QOS)
     this.mapTopic = this.topics[this.topics.length - 1] ?? null
   }
 
-  /** 지도 칸: 매퍼 지도 ↔ SLAM 지도. 보기만 바뀌고 로봇이 쓰는 지도는 그대로다 */
+  /** 지도 칸: 매퍼 지도 ↔ SLAM 지도 ↔ 공식 병원. 보기만 바뀌고 로봇이 쓰는 지도는 그대로다 */
   setMapSource(source: MapSource): void {
     if (source === this.store.mapSource) return
     this.store.mapSource = source
     this.store.map = null
     this.lastMapKey = ''
+    this.lastMapGeom = ''
     const old = this.mapTopic
     if (old) {
       old.unsubscribe()
@@ -225,8 +230,10 @@ export class RosClient {
       r.speed = Math.hypot(v.x, v.y)
       r.hasPose = true
       r.lastRxMs = performance.now()
+      const sim = stampToSec(m.header?.stamp)
+      if (clockRestarted(s.simTimeSec, sim)) s.clearTrails()
       appendTrail(r.trail, r)
-      s.simTimeSec = stampToSec(m.header?.stamp) ?? s.simTimeSec
+      s.simTimeSec = sim ?? s.simTimeSec
       s.notify()
     }
     const odomOpts = { throttle_rate: ODOM_THROTTLE_MS, queue_length: 1 }
@@ -332,13 +339,13 @@ export class RosClient {
 
   private onMap(m: OccupancyGridMsg): void {
     const { width, height, resolution, origin } = m.info
-    // 같은 지도를 다시 받으면 (ui_mock 은 5초마다 재발행, rosbridge 재연결) 이미지를 다시 만들지 않는다
+    // 같은 크기/원점이어도 매퍼가 탐색한 셀은 바뀔 수 있다. 데이터까지 같을 때만 재사용한다.
     const lt = m.info.map_load_time
     // slam_toolbox 는 map_load_time 을 채우지 않으므로 받은 시각 (header) 도 본다
     const slam = this.store.mapSource === 'slam'
     const key = (slam ? `${m.header?.stamp?.sec}.${m.header?.stamp?.nanosec}:` : '') + `${width}x${height}@${resolution}:${origin.position.x},${origin.position.y}`
-      + `:${lt ? `${lt.sec}.${lt.nanosec}` : ''}:${m.data.length}`
-    if (this.store.map && key === this.lastMapKey) return
+      + `:${yawFromQuaternion(origin.orientation)}:${lt ? `${lt.sec}.${lt.nanosec}` : ''}:${m.data.length}`
+    if (this.store.map && key === this.lastMapKey && sameOccupancyData(this.store.map.data, m.data)) return
     const info: MapInfo = {
       originX: origin.position.x,
       originY: origin.position.y,
@@ -359,10 +366,12 @@ export class RosClient {
     canvas.height = height
     canvas.getContext('2d')?.putImageData(new ImageData(rgba, width, height), 0, 0)
     this.store.map = { info, image: canvas, data: m.data, seq: ++this.mapSeq }
-    const first = !this.lastMapKey
+    const geom = `${width}x${height}@${resolution}:${origin.position.x},${origin.position.y}`
+    const newGeom = geom !== this.lastMapGeom
     this.lastMapKey = key
-    // SLAM 지도는 2초마다 오므로 첫 장만 이벤트로 남긴다
-    if (!slam || first) this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
+    this.lastMapGeom = geom
+    // 매퍼 · SLAM 지도는 1~2초마다 오므로 크기 · 원점이 바뀔 때만 이벤트로 남긴다
+    if (newGeom) this.store.addLog('ok', `지도 수신: ${width}x${height} 칸, ${resolution} m/칸, `
       + `${(width * resolution).toFixed(1)} x ${(height * resolution).toFixed(1)} m, `
       + `origin (${info.originX.toFixed(3)}, ${info.originY.toFixed(3)})`)
     this.store.notify()

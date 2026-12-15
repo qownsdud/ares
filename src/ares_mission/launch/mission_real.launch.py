@@ -28,7 +28,8 @@ import os
 
 import yaml
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction,
+                            SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -38,6 +39,16 @@ from launch_ros.substitutions import FindPackageShare
 # (namespace, odom frame, base frame, config 의 기지 키)
 ROBOTS = [('robot1', 'odom', 'base_link', 'robot1_home'),
           ('robot2', 'robot2/odom', 'robot2/base_link', 'robot2_home')]
+
+
+# 터미널 로그 시각을 사람이 읽는 날짜·시간으로 (기본은 1797235213.98 같은 초 단위 숫자).
+# 다른 형식을 쓰려면 실행 전에 RCUTILS_CONSOLE_OUTPUT_FORMAT 을 직접 정하면 그 값을 따른다.
+LOG_FORMAT = '[{severity}] [{date_time_with_ms}] [{name}]: {message}'
+
+
+def log_time_format():
+    return SetEnvironmentVariable('RCUTILS_CONSOLE_OUTPUT_FORMAT',
+                                  os.environ.get('RCUTILS_CONSOLE_OUTPUT_FORMAT', LOG_FORMAT))
 
 
 def _true(v):
@@ -142,6 +153,7 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('rosbridge')),
     )
     return LaunchDescription([
+        log_time_format(),
         DeclareLaunchArgument('map', default_value=os.path.join('~', 'ares_maps', 'hospital_fire_disaster.yaml'),
                               description='Isaac 병원 지도 yaml (map 좌표 = Isaac 월드 좌표여야 한다)'),
         DeclareLaunchArgument('config', default_value=PathJoinSubstitution(

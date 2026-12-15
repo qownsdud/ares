@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { isMissionState, phaseOf, PHASE_LABELS, stateLabel } from '../config/missionStates'
 import { CONFIRM_VICTIM, DECISIONS, SERVICES, type ServiceKind } from '../config/rosNames'
 import { ROBOT_NAMES, TASK_TEXT } from '../config/robots'
 import { isValidWsUrl } from '../config/wsUrl'
 import type { AresStore, ConnStatus, RobotId } from '../ros/store'
 import { COLORS, ROBOT_COLORS } from '../theme'
+import { canSendControl, pageItems } from '../config/controlSafety'
+import { selectLogEntries } from '../ros/logView'
 
 const CONN_TEXT: Record<ConnStatus, string> = {
   connecting: '연결 중',
@@ -26,21 +28,21 @@ export function TopBar({ store, onConnect }: { store: AresStore; onConnect: (url
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="logo">ARES</span>
+        <span className="brand-mark" aria-hidden="true">A</span><span className="logo">ARES</span>
         <span className="brand-sep" />
-        <span className="brand-sub">재난 구조 관제</span>
+        <h1 className="brand-sub">병원 로봇 관제</h1>
       </div>
 
       <div className="topbar-right">
         <div className="conn-wrap">
-          <button className={`conn is-${status}`} title="rosbridge 주소 설정"
+          <button className={`conn is-${status}`} title="rosbridge 주소 설정" aria-expanded={open} aria-controls="connection-form"
             onClick={() => { setDraft(url); setOpen((o) => !o) }}>
             <i className="conn-dot" />
             <span>rosbridge {CONN_TEXT[status]}{status !== 'connected' && attempt > 0 ? ` (${attempt})` : ''}</span>
             <span className="conn-url">{url.replace(/^wss?:\/\//, '')}</span>
           </button>
           {open && (
-            <form className="popover" onSubmit={(e) => {
+            <form className="popover" id="connection-form" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }} onSubmit={(e) => {
               e.preventDefault()
               if (!valid) return
               onConnect(draft.trim())
@@ -81,28 +83,30 @@ const STATE_TONE: Record<string, string> = {
 function Readiness({ store }: { store: AresStore }) {
   const r = store.readiness
   if (r == null) return <p className="readiness muted">출동 조건: mission_fsm 응답 없음</p>
+  const failed = r.items.filter((item) => !item.ok)
+  const connected = store.conn.status === 'connected'
   return (
-    <div className={`readiness ${r.ready ? 'ok' : 'bad'}`} title="/mission/readiness">
-      <span className="readiness-head">{r.ready ? '출동 가능' : '출동 불가'}</span>
-      <ul>
-        {r.items.map((it) => (
-          <li key={it.name} className={it.ok ? 'ok' : 'bad'}>{it.ok ? '✓' : '✗'} {it.name}</li>
-        ))}
-      </ul>
+    <div className={`readiness readiness-compact ${connected && r.ready ? 'ok' : 'bad'}`}>
+      <details>
+        <summary><span className="readiness-head">{!connected ? '연결 끊김 · 이전 출동 조건' : r.ready ? '✓ 출동 가능' : `✗ 출동 불가 · ${failed.length}개 미충족`}</span><span className="readiness-toggle">상세</span></summary>
+        <div className="readiness-details"><strong>출동 조건 상세</strong><ul>{r.items.map((it) => <li key={it.name} className={it.ok ? 'ok' : 'bad'}>{it.ok ? '✓' : '✗'} {it.name}</li>)}</ul></div>
+      </details>
+      {connected && !r.ready && failed.length > 0 && <p className="readiness-failed" title={failed.map((it) => it.name).join(', ')}>{failed.slice(0, 2).map((it) => it.name).join(' · ')}{failed.length > 2 ? ` 외 ${failed.length - 2}개` : ''}</p>}
     </div>
   )
 }
 
 export function MissionPanel({ store, onCall }: { store: AresStore; onCall: (k: ServiceKind) => void }) {
+  const [confirmReset, setConfirmReset] = useState(false)
   const s = store.missionState
   const phase = phaseOf(s)
   const done = s === 'DONE'
   const tone = s == null ? 'none' : (STATE_TONE[s] ?? 'active')
 
   return (
-    <section className="panel section">
+    <section className="panel section mission-panel">
       <div className="section-head">
-        <h2>임무</h2>
+        <h2><span className="section-index">01</span>임무 제어</h2>
         <span className="code">{s == null ? '/mission/state 대기' : s}{s != null && !isMissionState(s) ? ' · 미정의' : ''}</span>
       </div>
 
@@ -128,19 +132,21 @@ export function MissionPanel({ store, onCall }: { store: AresStore; onCall: (k: 
       </ol>
 
       <div className="actions">
-        <button className="btn primary lg" onClick={() => onCall('start')} disabled={store.pending.start}
+        <button className="btn primary lg" onClick={() => onCall('start')} disabled={!canSendControl(store.conn.status, store.pending.start)}
           title={SERVICES.start.name}>
           {store.pending.start ? '요청 중…' : '출동'}
         </button>
-        <button className="btn danger lg" onClick={() => onCall('stop')} disabled={store.pending.stop}
+        <button className="btn danger lg" onClick={() => onCall('stop')} disabled={!canSendControl(store.conn.status, store.pending.stop)}
           title={SERVICES.stop.name}>
           {store.pending.stop ? '요청 중…' : '정지'}
         </button>
-        <button className="btn lg wide" onClick={() => onCall('reset')} disabled={store.pending.reset}
+        <button className="btn lg wide" onClick={() => setConfirmReset(true)} disabled={!canSendControl(store.conn.status, store.pending.reset)}
           title={`${SERVICES.reset.name} (테스트용: IDLE + 로봇 시작 위치 복귀)`}>
           {store.pending.reset ? '요청 중…' : '초기화'}
         </button>
       </div>
+      {confirmReset && <div className="reset-confirm" role="group" aria-label="임무 초기화 확인"><p>임무 기록을 지우고 로봇을 시작 위치로 복귀시킵니다.</p><button className="btn danger" disabled={!canSendControl(store.conn.status, store.pending.reset)} onClick={() => { setConfirmReset(false); onCall('reset') }}>초기화 실행</button><button className="btn" onClick={() => setConfirmReset(false)}>취소</button></div>}
+      {store.conn.status !== 'connected' && <p className="control-disabled-note" role="status">ROS 연결 후 제어할 수 있습니다.</p>}
     </section>
   )
 }
@@ -183,11 +189,11 @@ function RobotRow({ store, id, onCall }: { store: AresStore; id: RobotId; onCall
         <div><dt>속도</dt><dd>{v(num(r.speed).toFixed(2), 'm/s')}</dd></div>
       </dl>
       <div className="robot-actions">
-        <button className="btn primary" onClick={() => onCall(startKey)} disabled={store.pending[startKey]}
+        <button className="btn primary" onClick={() => onCall(startKey)} disabled={!canSendControl(store.conn.status, store.pending[startKey])}
           title={`${SERVICES[startKey].name}${id === 1 ? ' (임무 전이면 임무 시작)' : ' (대기 중인 지원 요청으로 출동)'}`}>
           {store.pending[startKey] ? '요청 중…' : t?.paused ? '재출동' : '출동'}
         </button>
-        <button className="btn danger" onClick={() => onCall(stopKey)} disabled={store.pending[stopKey]}
+        <button className="btn danger" onClick={() => onCall(stopKey)} disabled={!canSendControl(store.conn.status, store.pending[stopKey])}
           title={`${SERVICES[stopKey].name} (이 로봇만 그 자리에 정지, 임무는 계속)`}>
           {store.pending[stopKey] ? '요청 중…' : '정지'}
         </button>
@@ -198,8 +204,8 @@ function RobotRow({ store, id, onCall }: { store: AresStore; id: RobotId; onCall
 
 export function RobotsPanel({ store, onCall }: { store: AresStore; onCall: (k: ServiceKind) => void }) {
   return (
-    <section className="panel section">
-      <div className="section-head"><h2>로봇</h2></div>
+    <section className="panel section robots-panel">
+      <div className="section-head"><h2><span className="section-index">03</span>로봇 상태</h2><span className="code">실시간 ODOM</span></div>
       <RobotRow store={store} id={1} onCall={onCall} />
       <div className="divider" />
       <RobotRow store={store} id={2} onCall={onCall} />
@@ -225,13 +231,15 @@ export function CandidatesPanel({ store, onDecide }: {
   store: AresStore
   onDecide: (id: number, decision: number) => void
 }) {
+  const [requestedPage, setPage] = useState(0)
   const cs = [...store.candidates].sort((a, b) =>
     Number(b.status === 'PENDING') - Number(a.status === 'PENDING') || b.id - a.id)
   const waiting = cs.filter((c) => c.status === 'PENDING').length
+  const { items, page, pages } = pageItems(cs, requestedPage, 2)
   return (
-    <section className="panel section victims">
+    <section className="panel section victims candidates-panel">
       <div className="section-head">
-        <h2>요구조자 후보</h2>
+        <h2><span className="section-index">04</span>구조 후보</h2>
         {waiting > 0 && <span className="count has" title="판단을 기다리는 후보">대기 {waiting}</span>}
         <span className="code">{cs.length}건</span>
       </div>
@@ -239,7 +247,7 @@ export function CandidatesPanel({ store, onDecide }: {
         <p className="empty">아직 후보가 없습니다.</p>
       ) : (
         <ul className="cand-list">
-          {cs.map((c) => {
+          {items.map((c) => {
             const st = candidateStatus(c.status)
             const snap = store.snapshots.get(c.id)
             const rep = store.reports.get(c.id)
@@ -264,7 +272,7 @@ export function CandidatesPanel({ store, onDecide }: {
                       <div className="cand-actions">
                         {DECISIONS.map((d) => (
                           <button key={d.code} className={`btn ${d.key === 'CANCEL' ? 'ghost' : 'primary'}`}
-                            disabled={busy} title={`${CONFIRM_VICTIM.name} decision=${d.code}`}
+                             disabled={!canSendControl(store.conn.status, busy)} title={`${CONFIRM_VICTIM.name} decision=${d.code}`}
                             onClick={() => onDecide(c.id, d.code)}>
                             {d.label}
                           </button>
@@ -288,6 +296,7 @@ export function CandidatesPanel({ store, onDecide }: {
           })}
         </ul>
       )}
+      {pages > 1 && <div className="pagination"><button className="btn" aria-label="후보 이전 페이지" disabled={page === 0} onClick={() => setPage(page - 1)}>이전</button><span>{page + 1} / {pages}</span><button className="btn" aria-label="후보 다음 페이지" disabled={page === pages - 1} onClick={() => setPage(page + 1)}>다음</button></div>}
     </section>
   )
 }
@@ -341,7 +350,7 @@ export function CandidateAlert({ store, onDecide }: {
       <div className="cand-actions">
         {DECISIONS.map((d) => (
           <button key={d.code} className={`btn ${d.key === 'CANCEL' ? 'ghost' : 'primary'}`}
-            disabled={busy} title={`${CONFIRM_VICTIM.name} decision=${d.code}`}
+            disabled={!canSendControl(store.conn.status, busy)} title={`${CONFIRM_VICTIM.name} decision=${d.code}`}
             onClick={() => onDecide(c.id, d.code)}>
             {d.label}
           </button>
@@ -382,42 +391,65 @@ export function VictimsPanel({ store }: { store: AresStore }) {
 }
 
 // ---------------------------------------------------------------------------
-const LOG_COLUMNS: { robot: 0 | RobotId; title: string }[] = [
-  { robot: 1, title: '정찰로봇' },
-  { robot: 2, title: '보급로봇' },
-  { robot: 0, title: '임무 · 시스템' },
-]
+export function EventLog({ store, robot, title = '이벤트 로그' }: { store: AresStore; robot?: 0 | RobotId; title?: string }) {
+  const [filter, setFilter] = useState('all')
+  const listRef = useRef<HTMLUListElement>(null)
+  const followRef = useRef(true)
+  const anchorRef = useRef<{ id: string; offset: number } | null>(null)
+  const previousFilter = useRef(filter)
+  const [following, setFollowing] = useState(true)
+  const filtered = selectLogEntries(store.log, robot, filter)
+  const filterId = `log-filter-${robot ?? 'all'}`
 
-export function EventLog({ store }: { store: AresStore }) {
+  const rememberAnchor = () => {
+    const list = listRef.current
+    if (!list) return
+    const top = list.getBoundingClientRect().top
+    const firstVisible = Array.from(list.children).find((child) => child.getBoundingClientRect().bottom > top + 1) as HTMLElement | undefined
+    anchorRef.current = firstVisible?.dataset.logId ? { id: firstVisible.dataset.logId, offset: firstVisible.getBoundingClientRect().top - top } : null
+  }
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    if (followRef.current || previousFilter.current !== filter) {
+      list.scrollTop = 0
+      followRef.current = true
+      setFollowing(true)
+    } else if (anchorRef.current) {
+      const anchor = Array.from(list.children).find((child) => (child as HTMLElement).dataset.logId === anchorRef.current?.id)
+      if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - anchorRef.current.offset
+    }
+    previousFilter.current = filter
+    rememberAnchor()
+  }, [filtered[0]?.id, filtered.length, filter])
+
+  const showLatest = () => {
+    if (listRef.current) listRef.current.scrollTop = 0
+    followRef.current = true
+    setFollowing(true)
+    rememberAnchor()
+  }
+
   return (
-    <section className="panel log">
+    <section className={`panel log ${robot === 0 ? 'control-log' : 'robot-log'}`} aria-label={title}>
       <div className="section-head">
-        <h2>이벤트</h2>
-        <span className="code">최신순</span>
+        <h2>{robot === 0 ? <span className="section-index">05</span> : <i className="robot-swatch" style={{ background: ROBOT_COLORS[robot ?? 1] }} />}{title}<span className="log-total">{filtered.length}</span></h2>
+        <div className="log-tools"><label className={robot == null ? '' : 'visually-hidden'} htmlFor={filterId}>{title} 유형</label><select id={filterId} value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">전체</option><option value="issues">경고·오류</option>{robot == null && <><option value="1">정찰로봇</option><option value="2">보급로봇</option><option value="0">임무·시스템</option></>}</select><button aria-label={`${title} 최신 로그 따라가기`} className={`log-nav log-latest ${following ? 'is-following' : ''}`} aria-pressed={following} title={following ? '새 로그를 자동으로 따라갑니다' : '과거 기록 확인 중 · 클릭하면 최신 로그로 이동'} onClick={showLatest}>{following ? '● 실시간' : '↑ 최신'}</button></div>
       </div>
-      <div className="log-columns">
-        {LOG_COLUMNS.map((col) => {
-          const entries = store.log.filter((e) => e.robot === col.robot)
-          return (
-            <div key={col.robot} className="log-col">
-              <div className="log-col-head">
-                {col.robot !== 0 && <i className="robot-swatch" style={{ background: ROBOT_COLORS[col.robot] }} />}
-                <span>{col.title}</span>
-                <span className="log-count">{entries.length}</span>
-              </div>
-              <ul className="log-list">
-                {entries.map((e) => (
-                  <li key={e.id} className={`k-${e.kind}`}>
-                    <time>{e.sim ?? e.wall}</time>
-                    <i className="log-dot" />
-                    <span>{e.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )
-        })}
-      </div>
+      <ul ref={listRef} className="log-list compact-log" tabIndex={0} aria-label={`${title} 로그 · 최신순 · 스크롤하여 이전 기록 확인`} onScroll={() => { const atTop = (listRef.current?.scrollTop ?? 0) <= 8; followRef.current = atTop; setFollowing(atTop); rememberAnchor() }}>{filtered.length ? filtered.map((e) => <li key={e.id} data-log-id={e.id} className={`k-${e.kind}`}><time title="시뮬레이션 시각 · 미수신 시 PC 시각">{e.sim ?? e.wall}</time><span className="log-source">{e.robot === 0 ? '시스템' : e.robot === 1 ? '정찰' : '보급'}</span><i className="log-dot" /><span className="log-message">{e.text}</span></li>) : <li className="empty">해당 이벤트가 없습니다.</li>}</ul>
     </section>
   )
+}
+
+export function Overview({ store }: { store: AresStore }) {
+  const connected = store.conn.status === 'connected'
+  const online = connected ? Object.values(store.robots).filter((r) => r.online).length : 0
+  const pending = store.candidates.filter((c) => c.status === 'PENDING').length
+  return <section className="overview" aria-label="관제 요약">
+    <div className="overview-item"><span className="overview-icon" aria-hidden="true">⌘</span><div><span className="overview-label">로봇 수신 상태</span><strong>{online}<small> / 2대</small></strong></div><span className={`overview-note ${online === 2 ? 'good' : ''}`}>{connected ? 'ODOM 기준' : 'ROS 미연결'}</span></div>
+    <div className="overview-item"><span className="overview-icon" aria-hidden="true">◎</span><div><span className="overview-label">현재 임무</span><strong className="overview-state">{connected ? stateLabel(store.missionState) : '연결 대기'}</strong></div></div>
+    <div className="overview-item"><span className="overview-icon warning" aria-hidden="true">⚑</span><div><span className="overview-label">후보 확인 대기</span><strong>{pending}<small>건</small></strong></div><span className="overview-note">{connected ? '실시간 후보' : '마지막 수신값'}</span></div>
+    <div className="overview-item"><span className="overview-icon" aria-hidden="true">⌖</span><div><span className="overview-label">ROS 지도 수신</span><strong className="overview-state">{!connected ? '연결 대기' : store.map ? '수신됨' : '수신 대기'}</strong></div><span className="overview-note">{store.mapSource === 'slam' ? '/slam/map' : '/map'}</span></div>
+  </section>
 }

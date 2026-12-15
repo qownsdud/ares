@@ -27,6 +27,7 @@ setup(
             'mission_fsm = ares_mission.mission_fsm_node:main',
             'fake_victim_detector = ares_mission.fake_victim_detector:main',
             'fake_lidar = ares_mission.fake_lidar:main',
+            'fake_mapper = ares_mission.fake_mapper:main',
             'robot_task_server = ares_mission.robot_task_server:main',
         ],
     },

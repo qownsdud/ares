@@ -1,0 +1,60 @@
+# NVIDIA 공식 병원 지도 (maps/carter_hospital_navigation.yaml, 76.6 x 41.8 m) 용 임무 설정.
+# hospital_demo.launch.py 가 쓴다. 좌표는 map 좌표 [m] = Isaac 병원 씬 좌표
+# (int4 의 Isaac 지도와 겹쳐 보니 벽 칸 83% 가 0.3 m 안에서 맞았다. 1 m 만 밀어도 더 나빠진다).
+#
+# 방은 공식 지도 이미지를 보고 골랐고, 두 기지에서 모두 A* 경로가 나오는 곳만 넣었다 (벽 여유 0.40 m 기준).
+# 문이 닫혀 있거나 좁아 못 들어가는 방 (서관 병실 2 · 4 · 6 · 7, 중앙 남측 병실 1 · 2, 동관 병실 2 · 3 · 5) 은 뺐다.
+mission_fsm:
+  ros__parameters:
+    time_limit_s: 600.0               # 병원 전체 (한 바퀴 약 250 m) 를 돌기에 맞춘 시험 시간. 팀 합의 180 s 와 다르다
+    return_timeout_s: 180.0           # 제한 시간 뒤 기지 복귀 최대 대기 [s]. 서관 끝에서 기지까지 약 70 m
+    # 탐색 지점 [x, y, yaw]. 기지 → 동관 → 북쪽 → 서관 순으로 한 바퀴 (아래 fake_victim_detector.rooms 와 같은 순서)
+    explore_waypoints: [  2.30,  4.15, 0.0,     # 중앙 남측 소실
+                         22.05, -1.35, 0.0,     # 동관 남측 병실
+                         24.45, 19.60, 0.0,     # 동관 병실 4
+                         13.00, 34.60, 0.0,     # 동관 대형실
+                        -12.10, 14.15, 0.0,     # 중앙 북측 병실
+                        -27.15, 18.35, 0.0,     # 서관 라운지
+                        -43.65, 19.95, 0.0,     # 서관 병실 3
+                        -46.85, 31.55, 0.0]     # 서관 병실 1
+    explore_names: ['중앙 남측 소실', '동관 남측 병실', '동관 병실 4', '동관 대형실',
+                    '중앙 북측 병실', '서관 라운지', '서관 병실 3', '서관 병실 1']
+    explore_random: true                  # 첫 방은 임무마다 랜덤
+    explore_optimize: true                # 그 방부터 나머지는 기지 복귀까지 최단 동선 (지도 경로 거리, 약 290~300 m)
+    random_seed: -1
+    # 정찰로봇 기지: int4 출발점 (3.4, 1.25) 은 서관 → 보급로봇 기지 복도 한가운데라, 먼저 돌아온 정찰로봇 앞에서
+    # 보급로봇이 15 초씩 멈추기를 되풀이했다. 2.2 m 옆 (보급로봇 경로와 2.6 m 이상 떨어진 자리) 로 옮겼다.
+    robot1_home: [2.8, -0.9, 3.14]        # launch 의 r1_* 와 같게
+    robot2_home: [8.0, -1.6, 3.14]        # int4 보급로봇 기지 (동쪽 로비 구석). launch 의 r2_* 와 같게
+    approach_distance: 0.8
+    max_retries: 1
+    log_dir: ~/ares_logs
+    reset_services: ['/robot1/reset', '/robot2/reset', '/mapper/reset']   # 가짜 Go2 시작 위치 복귀 + 매퍼 지도 비우기 (출동 · 초기화 때)
+    drop_service: ''
+    delivery_wait_s: 2.0
+    confirm_timeout_s: 15.0               # 관제 판단이 없으면 이 시간 뒤 자동 처리
+    confirm_timeout_action: SUPPORT
+    pause_search_on_candidate: true
+    report_timeout_s: 5.0
+
+# 가짜 조난자 탐지: 정찰로봇이 아래 방 안에 들어가야 보인다 (벽 너머는 못 봄)
+fake_victim_detector:
+  ros__parameters:
+    # 방 영역 [x0, y0, x1, y1] — 위 explore_waypoints 와 같은 순서
+    rooms: [ -0.62,  2.18,   4.68,  4.38,     # 중앙 남측 소실
+             20.88, -4.42,  25.42,  2.73,     # 동관 남측 병실
+             20.88, 17.82,  26.83, 21.23,     # 동관 병실 4
+             10.88, 28.82,  20.67, 36.88,     # 동관 대형실
+            -16.48, 12.48,  -6.17, 15.73,     # 중앙 북측 병실
+            -32.38, 14.32, -23.57, 23.73,     # 서관 라운지
+            -48.12, 18.18, -42.08, 21.88,     # 서관 병실 3
+            -48.12, 29.32, -42.08, 32.73]     # 서관 병실 1
+    random_victims: 2                     # 임무마다 서로 다른 방 2곳에 랜덤 배치
+    random_decoys: 1                      # 오탐 후보 1개 ('취소' 시험용)
+    random_seed: -1
+    wall_margin: 1.0
+    victims: [22.0, 19.5,                 # random_victims: 0 일 때 쓰는 고정 위치
+              -27.0, 18.0]
+    view_range: 8.0
+    enter_depth: 0.7
+    camera_fov_deg: 360.0

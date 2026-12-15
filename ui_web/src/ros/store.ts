@@ -5,6 +5,7 @@ import { ODOM_TIMEOUT_MS, VICTIM_MATCH_DIST_M } from '../config/rosNames'
 import type { GoalPose, MapInfo, Point } from '../map/mapGeometry'
 import { clockText, formatStamp } from './time'
 import { VictimTracker } from './victimTracker'
+import { isNewMission } from './trail'
 
 export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 export const LOG_KINDS = ['state', 'victim', 'ok', 'warn', 'error', 'info'] as const
@@ -178,8 +179,17 @@ export class AresStore {
     this.notify()
   }
 
+  /** 지난 임무의 지나온 길 · 계획 경로만 지운다 (요구조자 목록은 그대로). */
+  clearTrails(): void {
+    for (const r of Object.values(this.robots)) {
+      r.trail.length = 0
+      r.plan = []
+    }
+  }
+
   setMissionState(state: string): void {
     if (state === this.missionState) return
+    if (isNewMission(this.missionState, state)) this.clearTrails()
     this.missionState = state
     this.notify()
   }

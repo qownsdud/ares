@@ -2,28 +2,28 @@ import type { MapPalette } from './map/mapGeometry'
 
 /** 캔버스에서 쓰는 색 (styles.css 의 CSS 변수와 같은 값). 색은 의미가 있을 때만 쓴다. */
 export const COLORS = {
-  bg: '#0d1117',
-  surface: '#151b23',
-  surface2: '#1c2430',
-  line: '#262f3b',
-  text: '#e6edf3',
-  text2: '#9aa7b6',
-  text3: '#5f6b7a',
-  accent: '#4c9aff',
-  ok: '#3fb68b',
-  warn: '#e5a23a',
-  err: '#f0616d',
-  robot1: '#4c9aff',
-  robot2: '#f2a33a',
-  victim: '#f0616d',
-  offline: '#5f6b7a',
+  bg: '#f1f5f9',
+  surface: '#edf1f5',
+  surface2: '#f8fafc',
+  line: '#cbd5e1',
+  text: '#0f172a',
+  text2: '#334155',
+  text3: '#475569',
+  accent: '#1d4ed8',
+  ok: '#15803d',
+  warn: '#b45309',
+  err: '#b91c1c',
+  robot1: '#2563eb',
+  robot2: '#0f766e',
+  victim: '#b91c1c',
+  offline: '#64748b',
 } as const
 
 export const ROBOT_COLORS = { 1: COLORS.robot1, 2: COLORS.robot2 } as const
 
-/** 어두운 바닥 + 차분한 슬레이트색 벽 */
+/** 공식 hospital-map.png와 동일: 통행 흰색, 벽 검정, 미탐색 중성 회색. */
 export const MAP_PALETTE: MapPalette = {
-  free: [24, 31, 41],
-  occupied: [104, 120, 140],
-  unknown: [13, 17, 23],
+  free: [255, 255, 255],
+  occupied: [0, 0, 0],
+  unknown: [127, 127, 127],
 }

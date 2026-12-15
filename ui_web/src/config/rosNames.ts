@@ -9,6 +9,8 @@ export const TOPICS = {
   map: { name: '/map', type: 'nav_msgs/msg/OccupancyGrid' },
   /** int4 --slam shadow 일 때만 나온다 (slam_toolbox 지도, 좌표는 map 과 같다) */
   slamMap: { name: '/slam/map', type: 'nav_msgs/msg/OccupancyGrid' },
+  /** 공식 병원 지도 (map_server, hospital_demo). 웹 [공식 병원] 탭 */
+  hospitalMap: { name: '/hospital/map', type: 'nav_msgs/msg/OccupancyGrid' },
   robot1Odom: { name: '/robot1/odom', type: 'nav_msgs/msg/Odometry' },
   robot2Odom: { name: '/robot2/odom', type: 'nav_msgs/msg/Odometry' },
   robot1Plan: { name: '/robot1/plan', type: 'nav_msgs/msg/Path' },

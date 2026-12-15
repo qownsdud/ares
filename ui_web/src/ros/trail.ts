@@ -24,3 +24,16 @@ export function appendTrail(trail: Point[], p: Point, minStep = TRAIL_MIN_STEP_M
   if (trail.length > maxPoints) trail.splice(0, trail.length - maxPoints)
   return true
 }
+
+const NOT_STARTED = ['IDLE', 'DONE', 'ERROR']
+
+/** 새 임무가 시작됐나: 지난 임무의 지나온 길을 지울 때. 정지했다 재출동하거나 지원 뒤 다시 탐색하는 것은 아니다. */
+export function isNewMission(prev: string | null, next: string): boolean {
+  if (prev === next) return false
+  // INITIALIZING 은 아주 짧아 못 받을 수 있다 → 쉬던 상태에서 바로 출동으로 바뀐 것도 새 임무
+  return next === 'INITIALIZING' || (prev !== null && NOT_STARTED.includes(prev) && next === 'DISPATCH_R1')
+}
+
+/** 시뮬레이션이 다시 켜졌나 (시각이 뒤로 감). 순서가 조금 바뀐 메시지는 넘어간다. */
+export const clockRestarted = (prev: number | null | undefined, next: number | null | undefined): boolean =>
+  prev != null && next != null && next < prev - 2
