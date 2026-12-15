@@ -299,6 +299,7 @@ class Bridge(Node):
             elif ok and self.me is token:
                 h.succeed()
             else:
+                self.why_stopped(result, self.nav1_pool, 1)
                 h.abort()
         return result
 
@@ -345,6 +346,14 @@ class Bridge(Node):
                 pool.fault = pool.fault or "mission action did not cancel; ownership unknown"
         pool.take_events()
         return ticket
+
+    def why_stopped(self, result, pool, k):
+        """Nav2 액션 상태를 몰라 멈춘 경우 그 이유를 결과에 싣는다. robot_task_server 가 error_msg 를 그대로
+        mission_fsm 으로 넘기고, mission_fsm 은 /mission/events ('복귀 이동 실패: ...') 로 웹 이벤트 기록에 띄운다"""
+        if pool.fault:
+            result.error_code = 9000
+            result.error_msg = f"robot{k} 정지: Nav2 액션 상태를 몰라 더 움직이지 않음 ({pool.fault})"
+            self.get_logger().error(result.error_msg)
 
     def go_home(self, k, h, alive):
         """기지 복귀는 취소될 때까지 포기하지 않는다. Nav2 복귀가 실패할 때마다 free() 로 빼낸 뒤 Nav2 에 다시 묻는다 (재계획).
@@ -472,6 +481,7 @@ class Bridge(Node):
             elif ok:
                 h.succeed()
             else:
+                self.why_stopped(result, self.nav2_pool, 2)
                 h.abort()
         return result
 

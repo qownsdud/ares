@@ -297,3 +297,15 @@ def test_home_retry_stops_only_when_canceled(bridge,monkeypatch,tmp_path):
     finally:
         fake.stop()
     assert n['home']==6
+
+
+def test_unknown_nav2_state_stops_return_and_says_why(bridge):
+    """복귀 중 Nav2 액션 상태를 모르게 되면 (pool.fault) 멈추고, 그 이유를 결과 error_msg 에 싣는다 → 웹 이벤트 기록"""
+    h=NS(request=NavigateGoal(),is_cancel_requested=False,status=None)
+    h.request.pose.pose.position.x,h.request.pose.pose.position.y=3.4,1.25
+    h.succeed=lambda:setattr(h,'status','success');h.abort=lambda:setattr(h,'status','abort');h.canceled=lambda:None
+    bridge.wait_for_handoff=lambda alive:True
+    bridge.nav1_pool.fault='mission action did not cancel; ownership unknown'
+    result=bridge.execute(h)
+    assert h.status=='abort' and result.error_code==9000
+    assert 'robot1 정지' in result.error_msg and 'ownership unknown' in result.error_msg and bridge.mode=='stop'
