@@ -13,13 +13,16 @@ HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacpjt" / "sc
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
-ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레만 남기고 먼 벽 · 가구를 끔 (test1 과 같음), full = 병원 전체"); ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
+ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레만 남기고 먼 벽 · 가구를 끔 (test1 과 같음), full = 병원 전체")
+ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
+ap.add_argument("--no-fire", action="store_true", help="Level 3 Flow 화재 효과 비활성화")
+ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaacpjt/config/hospital_fire_config.json)")
 A = ap.parse_args()
 sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
@@ -236,10 +239,16 @@ def follow(sq, view, who, r1, r2, eye):
 
 
 def main():
+    import hospital_fire_module
     T1.enable_extension("isaacsim.ros2.bridge"); T1.enable_extension("isaacsim.sensors.rtx"); app.update()
     root = T1.get_assets_root_path(); ctx = omni.usd.get_context(); ctx.open_stage(T1.HOSPITAL_USD)
     for _ in range(5): app.update()
     stage = ctx.get_stage(); far = (-1e4, 1e4); print(f"[SCENE] {T1.prune_hospital_scene(stage, *((far, far) if A.area == 'full' else ()))} 개 끔 ({'병원 전체' if A.area == 'full' else '원본과 같은 정리'})", flush=True)
+    fire_info = hospital_fire_module.apply_level3_fire(
+        stage, config_path=(A.fire_config or None), force_enabled=(False if A.no_fire else None)
+    )
+    print(f"[FIRE] Level3FlowFire: {fire_info}", flush=True)
+    fire_lights = hospital_fire_module.collect_fire_lights(stage)
     if not A.no_people:
         if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
         n_people = T1.spawn_hospital_people(stage, root)
@@ -276,6 +285,8 @@ def main():
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
+        if k % 2 == 0 and fire_lights:
+            hospital_fire_module.update_fire_lights(fire_lights, world.current_time)
         if k % 10 == 0: guard.check()
         if not world.is_playing(): continue
         t = sim_t(); now = world.current_time

@@ -1,0 +1,69 @@
+{
+  "enabled": true,
+  "level": 3,
+  "description": "Level 3 (Hard) Large Indoor Hospital Fire using NVIDIA Flow (omni.flowusd) Fire preset",
+  "preset_source": "omni.flowusd/data/presets/Fire/Fire.usda",
+  "flow": {
+    "layer": 2,
+    "density_cell_size": 0.042,
+    "max_blocks": 12288,
+    "steps_per_second": 60.0,
+    "time_scale": 1.2,
+    "buoyancy_per_temp": 9.0,
+    "buoyancy_per_smoke": 0.45,
+    "cooling_rate": 1.05,
+    "divergence_per_burn": 0.08,
+    "fuel_per_burn": 0.22,
+    "smoke_per_burn": 14.0,
+    "temp_per_burn": 5.5,
+    "vorticity_force_scale": 11.0,
+    "color_scale": 1.85,
+    "ray_march_attenuation": 2.1,
+    "smoke_fade": 0.18,
+    "shadow_attenuation": 1.9
+  },
+  "lighting": {
+    "dim_hospital_lights": true,
+    "hospital_light_scale": 0.03,
+    "fire_light_intensity": 180000.0,
+    "fire_light_color": [1.0, 0.26, 0.03],
+    "enable_fog": true,
+    "fog_color": [0.035, 0.030, 0.028],
+    "fog_distance_density": 0.32
+  },
+  "zones": [
+    {
+      "name": "LobbyReception_Level3",
+      "enabled": true,
+      "description": "Main lobby & reception collapse debris inferno (width ~2.5m, height ~2.0m)",
+      "emitters": [
+        {"pos": [0.45, 2.15, 0.16], "radius": 0.26, "vel": [0.15, -0.10, 1.35]},
+        {"pos": [1.05, 1.85, 0.16], "radius": 0.28, "vel": [-0.10, 0.15, 1.45]},
+        {"pos": [1.65, 2.25, 0.18], "radius": 0.25, "vel": [0.10, 0.10, 1.30]},
+        {"pos": [0.85, 2.45, 1.25], "radius": 0.24, "vel": [-0.15, -0.10, 1.40]},
+        {"pos": [1.55, 2.40, 1.25], "radius": 0.24, "vel": [0.15, -0.15, 1.35]},
+        {"pos": [-0.15, 1.65, 0.15], "radius": 0.22, "vel": [0.10, 0.10, 1.25]}
+      ]
+    },
+    {
+      "name": "HallwayWard_Level3",
+      "enabled": true,
+      "description": "Main corridor & medical debris fire (width ~2.4m, height ~1.9m)",
+      "emitters": [
+        {"pos": [-2.55, 1.30, 0.16], "radius": 0.26, "vel": [0.15, 0.10, 1.35]},
+        {"pos": [-3.25, 1.55, 0.16], "radius": 0.25, "vel": [-0.10, -0.10, 1.30]},
+        {"pos": [-6.25, 2.45, 0.16], "radius": 0.26, "vel": [0.10, -0.15, 1.40]},
+        {"pos": [-6.95, 2.20, 0.16], "radius": 0.24, "vel": [-0.15, 0.10, 1.30]}
+      ]
+    },
+    {
+      "name": "SideRoom_Level3",
+      "enabled": false,
+      "description": "Optional side ward room fire (enable for maximum load)",
+      "emitters": [
+        {"pos": [-8.40, 4.70, 0.16], "radius": 0.26, "vel": [0.10, -0.10, 1.35]},
+        {"pos": [-9.10, 4.95, 0.16], "radius": 0.24, "vel": [-0.10, 0.10, 1.30]}
+      ]
+    }
+  ]
+}

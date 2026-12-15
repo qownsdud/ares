@@ -98,7 +98,7 @@
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
 | `src/ares_ui` | 예전 UI 목업 노드 | `ros2 launch ares_ui ui_demo.launch.py` |
 | `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
-| `int4` | Isaac 로봇 2대 + Nav2 + 탐색 + YOLO 통합 실행 — [RUN_INT4.md](RUN_INT4.md) | `python3 int4/run.py` |
+| `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
 
 <details>
@@ -168,7 +168,7 @@ ares/
 | `ws://localhost:9090` | rosbridge (launch 인자 `port:=` 로 변경) |
 | `http://localhost:5173` | 관제 웹 개발 서버 (`?ws=ws://IP:9090` 으로 다른 PC 의 rosbridge 연결) |
 | `http://localhost:5175` | int4 통합 실행 때 웹 |
-| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (Isaac 브리지 기본 101, int4 기본 77) |
+| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (우리 조는 101 ~ 107. Isaac 브리지 기본 101, int4 기본 102) |
 
 </details>
 
@@ -217,7 +217,7 @@ cd ui_web && npm install && cd ..              # 처음 한 번
 
 ```bash
 # 터미널 1: 임무 노드 + 지도 + 경로 계획·추종 + 가짜 로봇 + rosbridge
-export ROS_DOMAIN_ID=77                        # 팀원과 겹치지 않는 값
+export ROS_DOMAIN_ID=102                       # 팀원과 겹치지 않는 값 (우리 조 101 ~ 107)
 ros2 launch ares_mission hospital_demo.launch.py          # port:=9090  speed:=2.0  fake_victims:=true
 
 # 터미널 2: 관제 웹 → http://localhost:5173 → [출동]

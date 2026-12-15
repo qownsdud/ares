@@ -1,0 +1,9 @@
+# 사람 찾기 (YOLO) 용 가상환경 ~/yolo_venv (python 3.12, 시스템 패키지 안 씀). 이 PC 에서 확인한 버전.
+# rclpy 는 run.py 가 /opt/ros/jazzy 를 source 해서 가져온다.
+# 설치: python3 -m venv ~/yolo_venv && ~/yolo_venv/bin/pip install -r int4/requirements-yolo.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+ultralytics==8.4.234
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+numpy==1.26.4
+opencv-python==4.11.0.86
