@@ -167,7 +167,8 @@ def setup(context):
                 parameters=[value("config"), {
                     **SIM_TIME,
                     "map_topic": "/map_web",
-                    "time_limit_s": float(value("time_limit")),
+                    # 0 = 제한 없음. mission_fsm 은 0 을 받지 않으므로 (time_limit_s > 0) 아주 큰 값으로 넘긴다
+                    "time_limit_s": float(value("time_limit")) or 1e9,
                 }],
             ),
             Node(

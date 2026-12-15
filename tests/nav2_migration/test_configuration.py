@@ -208,3 +208,30 @@ def test_yolo_choice_sets_weights_and_image_size(tmp_path):
     assert '--weights /w/x.pt' in forced['people']
     assert module.yolo_weights('recall',ROOT,home=tmp_path,dry_run=True)==tmp_path/'ares_models/go2_person_yolo11n_recall.pt'
     assert not (tmp_path/'ares_models').exists()            # --print-commands 는 아무것도 꺼내 쓰지 않는다
+
+
+@pytest.mark.parametrize('given,expected',[('0',1e9),('0.0',1e9),('3600',3600.0)])
+def test_time_limit_zero_means_no_limit_for_mission_fsm(given,expected):
+    pytest.importorskip('launch_ros')
+    from launch import LaunchContext
+    from launch.actions import OpaqueFunction
+    spec=importlib.util.spec_from_file_location('nav_launch_t',ROOT/'int4/nav.launch.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    ctx=LaunchContext()
+    for arg in module.generate_launch_description().entities:
+        if hasattr(arg,'default_value') and arg.default_value is not None:
+            ctx.launch_configurations[arg.name]=''.join(s.perform(ctx) for s in arg.default_value)
+    ctx.launch_configurations.update(time_limit=given,rosbridge='false',mission='true')
+    opaque=next(e for e in module.generate_launch_description().entities if isinstance(e,OpaqueFunction))
+    nodes=opaque.execute(ctx)
+    fsm=next(n for n in nodes if getattr(n,'_Node__node_executable',None)=='mission_fsm')
+    params=[p for p in fsm._Node__parameters if isinstance(p,dict)]
+    values={str(k[0].perform(ctx)) if isinstance(k,tuple) else k:v for p in params for k,v in p.items()}
+    limit=[v for k,v in values.items() if 'time_limit_s' in k][0]
+    limit=float(''.join(s.perform(ctx) for s in limit)) if isinstance(limit,(list,tuple)) else float(limit.perform(ctx) if hasattr(limit,'perform') else limit)
+    assert limit==expected
+
+
+def test_negative_time_limit_rejected():
+    with pytest.raises(SystemExit):
+        load_run().main(['--log','/tmp/x','--time-limit','-1','--print-commands'])

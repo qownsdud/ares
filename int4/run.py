@@ -35,7 +35,7 @@ def argument_parser():
     p.add_argument("--imgsz", type=int, default=416, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
-    p.add_argument("--time-limit", type=float, default=600.0)
+    p.add_argument("--time-limit", type=float, default=600.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
     p.add_argument("--note", default=None)
     p.add_argument("--print-commands", action="store_true")
     return p
@@ -160,6 +160,8 @@ def main(argv=None):
     args = argument_parser().parse_args(argv)
     if not 0 < args.max_vx <= 1.5:
         raise SystemExit("--max-vx must be in (0, 1.5] m/s")
+    if args.time_limit < 0:
+        raise SystemExit("--time-limit must be >= 0 (0 = no limit)")
     root = Path(__file__).resolve().parent.parent
     commands = build_commands(args, root)
     if args.print_commands:
