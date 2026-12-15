@@ -45,7 +45,7 @@ detour: 1.6             # 둘레 안에 길이 없어 지도 전체에서 찾았
 # 목표 고정
 arrive: 0.5
 goal_timeout: 35.0
-look_time: 1.0
+look_time: 0.0           # 돈 뒤 서서 보는 시간. 1.0 이면 목표마다 약 1.5 초 섰다 (12/15 PC A 실측). 0 = 돌고 바로 다음 목표 (계획 0.5 초 정지는 남음)
 turn_tol: 12.0
 turn_timeout: 5.0
 blacklist_radius: 1.0
