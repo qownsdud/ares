@@ -136,7 +136,7 @@ def build_commands(args, root: Path, env=None):
                 "/robot1/camera/camera_info", *sim_time)
         commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []),
                                 configured_node=True, remap=fused)
-    if args.slam != "off":
+    if args.stack != "sim" and args.slam != "off":   # --stack sim = 시뮬레이터만 (두 PC 실행 때 PC2 의 SLAM 과 겹치지 않게)
         commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
     if args.stack == "full":
         commands["web"] = f"cd {q(root/'ui_web')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
