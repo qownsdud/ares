@@ -29,7 +29,7 @@ def make_bridge(monkeypatch,drive='nav2'):
         'OccupancyGrid':OccupancyGrid,'NavigateToPose':action(NavigateGoal),
         'ActionClient':ActionClient,'ActionServer':lambda *a,**k:None,'ReentrantCallbackGroup':lambda:None,
         'VictimCandidate':Value,'Odometry':Value,'Image':Value,'Q':None,'LATCH':None,
-        'A':NS(stuck=None,explore_drive=drive,map_hz=1,home=[3.4,1.25],home2=[8.0,-1.6],slam_on=False),'os':__import__('os'),
+        'A':NS(stuck=None,explore_drive=drive,peer='',peer_timeout=1.5,map_hz=1,home=[3.4,1.25],home2=[8.0,-1.6],slam_on=False),'os':__import__('os'),
         'BackUp':action(BackupGoal),'Spin':action(SpinGoal),'Wait':action(WaitGoal),'Duration':Duration,'TFMessage':Value,'rclpy':NS(ok=lambda:True),
         'CancelResponse':NS(ACCEPT=1),'GoalStatus':NS(STATUS_SUCCEEDED=4),'clean':lambda m:m}
     exec(compile(ast.Module(body=[cls],type_ignores=[]),'bridge_class_only','exec'),ns)

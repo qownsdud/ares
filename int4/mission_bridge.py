@@ -47,6 +47,8 @@ ap.add_argument("--merge", type=float, default=2.0)
 ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다")
 ap.add_argument("--map-hz", type=float, default=1.0)
 ap.add_argument("--stuck", type=float, default=None, help="dwa: 탐색 중 이 초 동안 못 움직이면 몸 빼기 (기본 10). nav2: 쓰지 않음 (Nav2 progress_checker)")
+ap.add_argument("--peer", default="", help="노트북 두 대: 이 PC 의 heartbeat (/ares/heartbeat/<peer>) 가 끊기면 robot1 을 세운다 (MULTI_PC.md)")
+ap.add_argument("--peer-timeout", type=float, default=1.5)
 ap.add_argument("--explore-drive", choices=("dwa", "nav2"), default="nav2", help="탐색 중 걷기: dwa = 예전 컨트롤러 (/robot1/cmd_vel_explore), nav2 = nav2_path_follower")
 ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지")
 ap.add_argument("--home2", type=float, nargs=2, default=[8.0, -1.6], help="robot2 기지")
@@ -107,6 +109,9 @@ class Bridge(Node):
         self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
         sub(Twist, "/robot1/cmd_vel_nav", self.relay_velocity)
+        self.peer_seen = None          # --peer 없으면 (한 PC) 보지 않는다
+        if A.peer:
+            sub(String, f"/ares/heartbeat/{A.peer}", lambda _m: setattr(self, "peer_seen", time.monotonic()))
         if self.dwa:
             sub(Twist, "/robot1/cmd_vel_explore", self.relay_explore)
         sub(String, "/robot1/explore_planner_status", lambda m: self.worker_reports.__setitem__("planner", (m.data, time.monotonic())))
@@ -190,14 +195,17 @@ class Bridge(Node):
             nav_ok = (self.mode == "nav" and self.nav1_ticket is not None
                       and self.nav1_ticket.accepted and not self.nav1_ticket.done
                       and not self.nav1_pool.fault)
-            if self.inputs_ready() and (explore_ok or nav_ok):
+            if self.inputs_ready() and (explore_ok or nav_ok) and self.peer_ok():
                 self.last_velocity = time.monotonic()
                 self.cmd.publish(msg)
+
+    def peer_ok(self):
+        return not A.peer or (self.peer_seen is not None and time.monotonic()-self.peer_seen < A.peer_timeout)
 
     def relay_explore(self, msg):
         """dwa: 탐색 중에만, 몸 빼는 중이 아닐 때 예전 컨트롤러의 속도를 그대로 낸다 (Nav2 적용 전 main 과 같음)"""
         with self.command_lock:
-            if self.mode == "explore" and not self.esc:
+            if self.mode == "explore" and not self.esc and self.peer_ok():
                 self.last_velocity = time.monotonic()
                 self.cmd.publish(msg)
 
@@ -234,11 +242,11 @@ class Bridge(Node):
         self.nav2_pool.check_timeouts()
         with self.command_lock:
             dwa_explore = self.dwa and self.mode == "explore"
-            if dwa_explore and self.xy:
+            if dwa_explore and self.xy and self.peer_ok():
                 self.unstick()
             worker_ok = self.mode != "explore" or self.workers_ready()
             inputs_ok = dwa_explore or self.inputs_ready()          # 예전 컨트롤러는 깊이 · 라이다를 직접 본다 (Nav2 입력 점검과 무관)
-            if (self.mode == "stop" or not worker_ok or not inputs_ok
+            if (self.mode == "stop" or not worker_ok or not inputs_ok or not self.peer_ok()
                     or self.nav1_pool.fault
                     or time.monotonic()-self.last_velocity > self.velocity_timeout):
                 self.cmd.publish(Twist())
