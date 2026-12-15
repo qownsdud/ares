@@ -152,7 +152,7 @@ def test_no_custom_path_algorithm_or_velocity_controller_in_new_runtime():
     for name in ('nav2_path_follower.py','nav2_planning.py','nav2_inputs.py'):
         assert 'create_publisher(Twist' not in (ROOT/'int4'/name).read_text()
     bridge=(ROOT/'int4/mission_bridge.py').read_text()          # 몸 빼기는 --explore-drive dwa 탐색 중에만
-    assert bridge.count('self.unstick()')==1 and 'if dwa_explore and self.xy:\n                self.unstick()' in bridge
+    assert bridge.count('self.unstick()')==1 and 'if dwa_explore and self.xy and self.peer_ok():\n                self.unstick()' in bridge
 
 
 def test_every_new_python_source_compiles():
@@ -319,3 +319,16 @@ def test_camera_follows_scout_by_default():
     assert '--view robot1' in sim
     sim=module.build_commands(module.argument_parser().parse_args(['--print-commands','--sim','--view split']),ROOT,{})['sim']
     assert '--view split' in sim and '--view robot1' not in sim
+
+
+GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
+
+
+def test_run_commands_unchanged_since_4dfd885():
+    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지)"""
+    import json
+    module=load_run();env={'DISPLAY':':1'}
+    for case in json.load(open(GOLDEN)):
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands',*case['argv']])
+        got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
+        assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
