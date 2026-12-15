@@ -43,3 +43,15 @@ Collected_*/
 .DS_Store
 *.swp
 *~
+
+/isaacpjt/runs/fire_camera/
+/isaacpjt/runs/flame_data/
+/isaacpjt/runs/flame_seg/
+/isaacpjt/runs/flow_camera/
+/isaacpjt/runs/flow_data/
+/isaacpjt/runs/flow_seg/
+/isaacpjt/runs/level3/
+/isaacpjt/runs/go2_thermal/
+/isaacpjt/runs/fire_style/
+/isaacpjt/runs/bed_thermal/
+/isaacpjt/runs/person_thermal/
