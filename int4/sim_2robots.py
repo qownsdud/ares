@@ -14,7 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레만 남기고 먼 벽 · 가구를 끔 (test1 과 같음), full = 병원 전체")
-ap.add_argument("--people", default="", help="생존자 x,y,yaw[도];... (비우면 test1 기본 3명)")
+ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
@@ -251,7 +251,12 @@ def main():
     fire_lights = hospital_fire_module.collect_fire_lights(stage)
     if not A.no_people:
         if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
-        print("[PEOPLE]", T1.spawn_hospital_people(stage, root), [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
+        n_people = T1.spawn_hospital_people(stage, root)
+        for i, p in enumerate(A.people.split(";") if A.people else []):      # 누운 사람: 발은 (x, y) 에 두고 몸만 눕힌다. side = 머리가 yaw 쪽, prone = 머리가 yaw - 90도 쪽
+            pose = (p.split(",") + ["stand"])[3].strip()
+            if pose == "stand": continue
+            ch = T1.UsdGeom.Xformable(stage.GetPrimAtPath(f"/World/HospitalPeople/Person_{i+1}/Character")); old = ch.GetOrderedXformOps(); up = ch.AddTranslateOp(opSuffix="lie"); up.Set(T1.Gf.Vec3d(0, 0, 0.22 if pose == "side" else 0.14)); turn = (ch.AddRotateYOp if pose == "side" else ch.AddRotateXOp)(opSuffix="lie"); turn.Set(90.0); ch.SetXformOpOrder([up, turn, *old])
+        print("[PEOPLE]", n_people, [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
