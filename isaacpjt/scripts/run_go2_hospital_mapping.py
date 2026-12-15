@@ -404,11 +404,18 @@ def main() -> None:
         else np.array([1.0, 1.0, 1.0], dtype=np.float32)
     )
 
-    if args.full_scene:
-        enable_extension("omni.flowusd")
+    enable_extension("omni.flowusd")
     enable_extension("isaacsim.ros2.bridge")
     enable_extension("isaacsim.sensors.rtx")
     simulation_app.update()
+    import carb.settings
+    _flow_settings = carb.settings.get_settings()
+    _flow_settings.set("/rtx/flow/enabled", True)
+    _flow_settings.set("/rtx/flow/pathTracingEnabled", True)
+    _flow_settings.set("/rtx/flow/rayTracedReflectionsEnabled", True)
+    _flow_settings.set("/rtx/flow/rayTracedTranslucencyEnabled", True)
+    _flow_settings.set("/rtx/flow/rayTracedShadowsEnabled", True)
+    _flow_settings.set("/rtx/flow/maxBlocks", 8192)
 
     assets_root = get_assets_root_path()
     if not assets_root:
