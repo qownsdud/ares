@@ -122,7 +122,7 @@ def methods(source,class_name):
     return {n.name:ast.dump(n,include_attributes=False) for n in cls.body if isinstance(n,ast.FunctionDef)}
 
 
-@pytest.mark.parametrize('name',['fit','aside','on_state','on_people','send_people','relay_map'])
+@pytest.mark.parametrize('name',['fit','aside','on_state','on_people','send_people'])          # relay_map: 병원 전체 지도는 웹 (/map_ui) 으로만 줄여 보낸다 (test_bridge_mocked 에서 따로 확인)
 def test_mission_specific_policy_is_unchanged(name):
     before=methods(original('int4/mission_bridge.py'),'Bridge')
     after=methods((ROOT/'int4/mission_bridge.py').read_text(),'Bridge')
@@ -170,3 +170,17 @@ def test_preflight_plugin_declarations_are_read_only(tmp_path):
     assert module.declared_plugins(tmp_path)=={'alias','pkg::Class'}
     source=(ROOT/'int4/check_nav2_runtime.py').read_text()
     assert 'send_goal_async' not in source and 'rclpy.init(' not in source
+
+
+def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
+    module=load_run()
+    part=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x']),ROOT,{})
+    full=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full']),ROOT,{})
+    assert not any('INT4_BOUNDS' in c for c in part.values()) and '--area' not in part['sim']
+    for name,cmd in full.items():
+        if name not in ('sim','web'):
+            assert 'INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40' in cmd,name
+    assert '--lidar1 ray' in full['sim'] and '--lidar2 ray' in full['sim'] and '--area full' in full['sim']
+    assert '--flat robot1 robot2' in full['filter']
+    kept=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full','--sim','--headless --lidar1 rtx']),ROOT,{})
+    assert '--lidar1 rtx' in kept['sim'] and '--lidar1 ray' not in kept['sim']

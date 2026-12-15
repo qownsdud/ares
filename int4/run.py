@@ -25,6 +25,8 @@ def argument_parser():
     p.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full"))
     p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
     p.add_argument("--slam", default="off", choices=("off", "shadow"))
+    p.add_argument("--area", default="part", choices=("part", "full"),
+                   help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=600.0)
@@ -43,14 +45,23 @@ def build_commands(args, root: Path, env=None):
     yolo = env.get("YOLO_PY", str(Path.home()/"yolo_venv/bin/python"))
     weights = env.get("YOLO_WEIGHTS", str(root/"yolo11n.pt"))
     web = env.get("WEB_PORT", "5175")
+    sim_args = shlex.split(args.sim)
+    area = ""
+    if args.area == "full":
+        # RTX 라이다는 되돌아오지 않은 빛을 빈칸으로 봐서 벽 너머까지 빈 땅으로 찍는다 → 광선 라이다
+        for option in ("--lidar1", "--lidar2"):
+            if not any(a == option or a.startswith(option+"=") for a in sim_args):
+                sim_args += [option, "ray"]
+        sim_args += ["--area", "full"]
+        # 탐색 범위, 지도 범위 (x최소,x최대,y최소,y최대). 탐색기 · Nav2 금지 구역 · 관제 다리가 같은 값을 읽는다
+        area = " INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40"
     ros = (f"source /opt/ros/jazzy/setup.bash && source {q(root/'install/setup.bash')} && "
            f"export ROS_DOMAIN_ID={q(domain)} INT4_OUT={q(logs)} "
-           "OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec ")
+           f"OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2{area} && exec ")
     sim_env = ("unset AMENT_PREFIX_PATH PYTHONPATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH LD_LIBRARY_PATH; "
                "export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp "
                f"LD_LIBRARY_PATH={q(Path(isaac)/'exts/isaacsim.ros2.bridge/jazzy/lib')} "
                f"ROS_DOMAIN_ID={q(domain)} ARES_REC_CTL={q(logs/'rec.ctl')}; exec ")
-    sim_args = shlex.split(args.sim)
     commands = {"sim": sim_env + join(Path(isaac)/"python.sh", home/"sim_2robots.py",
                     "--trace", logs/"trace.csv", *sim_args, *(["--slam-scan"] if args.slam != "off" else []))}
     sim_time = ["--ros-args", "-p", "use_sim_time:=true"]

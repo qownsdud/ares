@@ -12,7 +12,7 @@
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 4) /map → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
-import argparse, json, math, os, threading, time
+import array, argparse, json, math, os, threading, time
 import uuid
 from collections import deque
 import cv2, numpy as np, rclpy
@@ -192,8 +192,24 @@ class Bridge(Node):
             # 웹용 (/map_ui): 5초에 한 번, 본 넓이가 1 m2 넘게 바뀌었을 때만 (웹이 받을 때마다 이벤트 한 줄을 남긴다). 웹은 map_load_time 이 같으면 같은 지도로 보고 다시 그리지 않는다
             if self.ui is None or (t - self.ui[0] > 5 and (a.size != self.ui[1].size or np.count_nonzero(a != self.ui[1]) * m.info.resolution ** 2 > 1)):
                 self.ui = (t, a)
-                m.info.map_load_time = self.get_clock().now().to_msg()
-                self.uip.publish(m)
+                self.uip.publish(self.small(m))
+
+    def small(self, m):
+        """병원 전체 지도 (157만 칸) 는 웹으로 보내기에 크다 → 2 x 2 칸을 하나로 (벽이 하나라도 있으면 벽). /map_web (Nav2) 은 그대로"""
+        m.info.map_load_time = self.get_clock().now().to_msg()
+        if m.info.width * m.info.height < 600000:
+            return m
+        a = np.array(m.data, np.int8).reshape(m.info.height, m.info.width)
+        h, w = (v // 2 * 2 for v in a.shape)
+        a = a[:h, :w].reshape(h // 2, 2, w // 2, 2).max((1, 3))
+        u = OccupancyGrid()
+        u.header = m.header
+        u.info.map_load_time = m.info.map_load_time
+        u.info.origin = m.info.origin
+        u.info.resolution = m.info.resolution * 2
+        u.info.width, u.info.height = w // 2, h // 2
+        u.data = array.array("b", a.tobytes())
+        return u
 
     def execute(self, h):
         token = object()

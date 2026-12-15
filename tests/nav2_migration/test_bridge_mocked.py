@@ -25,7 +25,7 @@ def bridge(monkeypatch):
     cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Bridge')
     ns={'Node':Node,'ActionPool':ActionPool,'Gate':Gate,'status_matches':status_matches,
         'String':Value,'Bool':Value,'threading':threading,'uuid':uuid,'time':time,'math':math,
-        'np':np,'cv2':cv2,'json':json,'deque':deque,'Twist':Twist,'Path':NavPath,
+        'np':np,'cv2':cv2,'array':__import__('array'),'json':json,'deque':deque,'Twist':Twist,'Path':NavPath,
         'OccupancyGrid':OccupancyGrid,'NavigateToPose':action(NavigateGoal),
         'ActionClient':ActionClient,'ActionServer':lambda *a,**k:None,'ReentrantCallbackGroup':lambda:None,
         'VictimCandidate':Value,'Odometry':Value,'Image':Value,'Q':None,'LATCH':None,
@@ -154,3 +154,18 @@ def test_far_west_real_goal_is_not_exploration_sentinel(bridge):
     sent=[];bridge.forward=lambda client,handle,alive,on_accept=None:(sent.append(client),True)[1]
     bridge.execute(h)
     assert sent==[bridge.nav] and h.status=='success' and not bridge.gate.enabled
+
+
+@pytest.mark.parametrize('w,h,small',[(400,300,False),(1640,960,True)])
+def test_web_map_is_halved_only_when_large_and_nav2_map_is_full(bridge,w,h,small):
+    m=OccupancyGrid();m.info.width,m.info.height=w,h
+    a=np.full((h,w),-1,np.int8);a[1,1]=100;a[0,2]=0;m.data=a.ravel().tolist()
+    bridge.map=m;bridge.relay_map()
+    web=bridge.mapp.messages[-1];ui=bridge.uip.messages[-1]
+    assert web.info.width==w and web.info.resolution==.05
+    if small:
+        assert (ui.info.width,ui.info.height,ui.info.resolution)==(w//2,h//2,.1)
+        b=np.array(ui.data,np.int8).reshape(h//2,w//2)
+        assert b[0,0]==100 and b[0,1]==0 and b[1,1]==-1
+    else:
+        assert (ui.info.width,ui.info.resolution)==(w,.05)
