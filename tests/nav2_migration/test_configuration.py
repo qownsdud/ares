@@ -90,7 +90,7 @@ def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow):
         assert ('web' in cmds)==(stack=='full')
     else:
         assert 'nav' not in cmds and 'controller' not in cmds
-    assert ('slam' in cmds)==shadow
+    assert ('slam' in cmds)==(shadow and stack!='sim')   # --stack sim = 시뮬레이터만 (두 PC 실행)
     for command in cmds.values():
         # Shell syntax validation only, no subprocess in the stack is executed.
         subprocess.run(['bash','-n','-c',command],check=True)
