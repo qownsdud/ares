@@ -143,3 +143,14 @@ def test_sentinel_handoff_preserves_first_goal_exploration(bridge,monkeypatch):
     bridge.execute(second)
     assert second.status=='success' and bridge.mode=='stop'
     assert bridge.gate.epoch==epoch+1
+
+
+def test_far_west_real_goal_is_not_exploration_sentinel(bridge):
+    """병원 전체에서는 x < -40 인 진짜 목표 (예: -45, 10) 가 있다. y 도 -40 아래일 때만 탐색 표시로 본다"""
+    h=NS(request=NavigateGoal(),is_cancel_requested=False,status=None)
+    h.request.pose.pose.position.x,h.request.pose.pose.position.y=-45.0,10.0
+    h.succeed=lambda:setattr(h,'status','success');h.abort=lambda:setattr(h,'status','abort');h.canceled=lambda:None
+    bridge.wait_for_handoff=lambda alive:True
+    sent=[];bridge.forward=lambda client,handle,alive,on_accept=None:(sent.append(client),True)[1]
+    bridge.execute(h)
+    assert sent==[bridge.nav] and h.status=='success' and not bridge.gate.enabled

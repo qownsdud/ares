@@ -2,7 +2,7 @@
 """관제 ↔ test1 탐색을 잇는 어댑터 하나.
 
 1) /robot1/navigate (NavigateToPose) 액션 서버
-   - '탐색' 목표 (x < -40, config/mission_int4.yaml 의 표시용 좌표) → 자율 탐색기를 켜고 그 cmd_vel 을 통과시킨다.
+   - '탐색' 목표 (x < -40 그리고 y < -40, config/mission_int4.yaml 의 표시용 좌표) → 자율 탐색기를 켜고 그 cmd_vel 을 통과시킨다.
      첫 번째 (-50) 는 1 m 움직이면 성공 (웹이 '탐색 중' 으로 바뀐다), 두 번째 (-51) 는 탐색기가 다 돌았다고 하면 성공.
    - 그 밖의 목표 (기지 복귀, 길 비켜서기) → robot1 의 Nav2 (/robot1/nav2_navigate) 로 넘긴다.
    - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
@@ -207,7 +207,7 @@ class Bridge(Node):
                 return result
             self.current_robot1_handle = h
             p = h.request.pose.pose.position
-            explore = p.x < -40
+            explore = p.x < -40 and p.y < -40          # 병원 전체 (x 최소 -48.2) 에는 x < -40 인 진짜 목표가 있다
             # Consecutive -50/-51 sentinel goals keep the current exploration
             # epoch. Other transitions cancel and drain BOTH worker action pools.
             continuing = explore and self.mode == "explore" and self.nav1_pool.idle
