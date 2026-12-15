@@ -24,7 +24,8 @@ def argument_parser():
     p.add_argument("--log", required=True)
     p.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full"))
     p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
-    p.add_argument("--slam", default="off", choices=("off", "shadow"))
+    p.add_argument("--slam", default="off", choices=("off", "shadow", "on"),
+                   help="slam_toolbox: shadow = 옆에서 지도만 만들어 비교, on = SLAM 지도와 위치로 실제 주행")
     p.add_argument("--area", default="part", choices=("part", "full"),
                    help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
     p.add_argument("--max-vx", type=float, default=1.0)
@@ -66,8 +67,10 @@ def build_commands(args, root: Path, env=None):
                     "--trace", logs/"trace.csv", *sim_args, *(["--slam-scan"] if args.slam != "off" else []))}
     sim_time = ["--ros-args", "-p", "use_sim_time:=true"]
     configured = sim_time + ["--params-file", str(home/"config/nav2_migration.yaml")]
-    def py(script, *argv, configured_node=False):
-        return ros + join("python3", home/script, *argv, *(configured if configured_node else sim_time))
+    # on: 탐색기 · 관제 다리 (→ Nav2 /map_web, 웹) 는 SLAM 지도 + 깊이 장애물을 합친 /map_fused 를 쓴다
+    fused = ["-r", "/map:=/map_fused"] if args.slam == "on" else []
+    def py(script, *argv, configured_node=False, remap=()):
+        return ros + join("python3", home/script, *argv, *(configured if configured_node else sim_time), *remap)
     if args.stack != "sim":
         flat = []
         for robot in ("robot1", "robot2"):
@@ -78,7 +81,7 @@ def build_commands(args, root: Path, env=None):
                 flat.append(robot)
         commands["filter"] = py("robot_filter.py", *(["--flat", *flat] if flat else []),
                                 *(["--slam"] if args.slam != "off" else []))
-        commands["mapper"] = py("t1_nodes.py", "mapper", "--depth-topic", "/robot1/depth_map",
+        commands["mapper"] = py("t1_nodes.py", "mapper", *(["--slam-on"] if args.slam == "on" else []), "--depth-topic", "/robot1/depth_map",
                 "--camera-info-topic", "/robot1/camera/camera_info", "--scan-topic", "/robot1/scan_map",
                 "--odom-frame", "robot1/odom", "--base-frame", "robot1/base", "--min-obstacle-z", "0.12",
                 "--max-obstacle-z", "1.65", "--depth-max-range", "2.8", "--lidar-max-range", "12.0",
@@ -90,13 +93,14 @@ def build_commands(args, root: Path, env=None):
                 f"time_limit:={args.time_limit}", f"max_vx:={args.max_vx}")
         commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
                 "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,
-                configured_node=True)
+                configured_node=True, remap=fused)
         commands["controller"] = py("nav2_path_follower.py", configured_node=True)
         commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
                 "--weights", weights, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
                 "--depth-topic", "/robot1/camera/depth/image_raw", "--camera-info-topic",
                 "/robot1/camera/camera_info", *sim_time)
-        commands["bridge"] = py("mission_bridge.py", configured_node=True)
+        commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []),
+                                configured_node=True, remap=fused)
     if args.slam != "off":
         commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
     if args.stack == "full":

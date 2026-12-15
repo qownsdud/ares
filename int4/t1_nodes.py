@@ -15,6 +15,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "isaacpjt" / "scripts"))
 kind = sys.argv.pop(1)
+SLAM_ON = "--slam-on" in sys.argv          # 매퍼: SLAM 지도 · 위치로 (run.py --slam on)
+if SLAM_ON:
+    sys.argv.remove("--slam-on")
 OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")))
 OUT.mkdir(parents=True, exist_ok=True)
 from int4_common import exploration_bounds, latched_qos  # noqa: E402
@@ -37,11 +40,11 @@ class Pausable:
 if kind == "mapper":
     import lightweight_depth_mapper as M
 
-    if os.environ.get("INT4_MAP"):          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
+    if os.environ.get("INT4_MAP") or SLAM_ON:          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
         import array
         import time
         import numpy as np
-        B = list(map(float, os.environ["INT4_MAP"].split(",")))
+        B = list(map(float, os.environ.get("INT4_MAP", "0").split(",")))
 
         class Cells:
             def __init__(self, a):
@@ -106,6 +109,55 @@ if kind == "mapper":
                     g[hard] = 100
                     self.full[q] = g
                 return self.full.copy().view(Grid), 0, 0
+        if SLAM_ON:
+            from nav_msgs.msg import Odometry
+
+            class _NoTF:            # map → robot1/odom 은 slam_toolbox 만 낸다
+                def __init__(self, *a): pass
+                def sendTransform(self, *a): pass
+            M.StaticTransformBroadcaster = _NoTF
+
+            class SlamMapper(Mapper):
+                """--slam on: 벽과 빈칸은 slam_toolbox 의 /map 을 쓰고, 이 노드는 SLAM 위치 기준으로 깊이 장애물 (낮은 잔해 · 탁자) 만 쌓는다.
+                내는 것  /map_fused (SLAM 지도 + 깊이 장애물. 탐색기 · Nav2 · 웹이 쓴다),  /slam/map (SLAM 지도 그대로, 웹의 'SLAM 지도' 단추용)"""
+                def __init__(self, *a, **k):
+                    self.slam = None; self.fresh = False; self.sent = -99.0; super().__init__(*a, **k); self.obs = np.full((self._h, self._w), -1, np.int8); self.was2 = np.zeros((self._h, self._w), bool); self.at2 = None
+                    self.destroy_publisher(self._map_pub); self._map_pub = self.create_publisher(M.OccupancyGrid, "/map_fused", LATCH); self._slam_pub = self.create_publisher(M.OccupancyGrid, "/slam/map", LATCH)
+                    self.create_subscription(Odometry, "/robot2/odom", self.on_odom2, M.qos_profile_sensor_data, callback_group=self._pub_cb_group); self.create_subscription(M.OccupancyGrid, "/map", self.on_slam, LATCH, callback_group=self._pub_cb_group)
+
+                def on_odom2(self, m):
+                    """robot2 가 밟은 자리는 빈칸. 라이다 점에서 robot2 를 지우므로 그 자리가 '모름' 으로 남아 기지가 '몸이 안 들어가는 틈' 이 된다 (map → robot2/odom 은 고정, 0)"""
+                    p = m.pose.pose.position
+                    if self.at2 and M.math.hypot(p.x - self.at2[0], p.y - self.at2[1]) < 0.2: return
+                    self.at2 = (p.x, p.y); j, i, r = int((p.x - self._x_min) * self._inv_res), int((p.y - self._y_min) * self._inv_res), int(0.6 * self._inv_res)
+                    with self._lock: self.was2[max(0, i - r):max(0, i + r + 1), max(0, j - r):max(0, j + r + 1)] = True; self.grow(p.x, p.y, 1.0)
+
+                def on_slam(self, m):
+                    """SLAM 지도 (크기 · 원점이 자란다) 를 이 노드의 격자에 옮긴다. 칸 크기는 같고 원점이 칸의 일부만큼 다를 수 있다"""
+                    i = m.info; g = np.asarray(m.data, np.int8).reshape(i.height, i.width); out = np.full((self._h, self._w), -1, np.int8); X = self._x_min + (np.arange(self._w) + .5) * self._res; Y = self._y_min + (np.arange(self._h) + .5) * self._res
+                    c, v = np.floor((X - i.origin.position.x) / i.resolution).astype(int), np.floor((Y - i.origin.position.y) / i.resolution).astype(int); cx, vy = np.flatnonzero((c >= 0) & (c < i.width)), np.flatnonzero((v >= 0) & (v < i.height)); out[np.ix_(vy, cx)] = g[np.ix_(v[vy], c[cx])]
+                    with self._lock: self.slam = out; self.fresh = self._dirty = True; np.greater_equal(out, 0, out=self._lidar_seen)
+                    if self._now_sec() - self.sent > 5.0: self.sent = self._now_sec(); self._slam_pub.publish(m)
+
+                def _lookup_tf_at(self, target, source, stamp):
+                    """센서 시각의 odom → 센서 (정확히) 에 지금의 map → odom 을 곱한다. map → odom 은 천천히 바뀌고 SLAM 이 늦게 내므로 그 시각을 기다리지 않는다"""
+                    if super()._lookup_tf_at(target, source, stamp) is None: return None
+                    try: return self._tf_buffer.lookup_transform_full(self._map_frame, M.Time(), source, M.Time.from_msg(stamp), target)
+                    except M.TransformException: return None
+
+                def _on_scan(self, msg): pass           # 벽은 SLAM 이 맡는다
+
+                def _build_occupancy_array(self):
+                    if self.full is None: self.full = np.full((self._h, self._w), -1, np.int8)
+                    if self.box:
+                        q = (slice(*self.box[:2]), slice(*self.box[2:])); ds, dl = self._depth_seen[q], self._depth_lo[q]; tall = ds & (self._depth_tall_lo[q] >= 1.15); low = ds & (dl >= 1.15) & ~tall; o = np.full(ds.shape, -1, np.int8); o[ds & (dl <= -0.25) & ~tall] = 0; o[low] = 65; o[tall] = 100; self.obs[q] = o
+                    if self.slam is not None and (self.box or self.fresh):
+                        q = (slice(None), slice(None)) if self.fresh else q; self.fresh = False; g, o = self.slam[q].copy(), self.obs[q]; g[(g < 0) & ((o == 0) | self.was2[q])] = 0; g[(o == 65) & (g < 90)] = 65; g[o == 100] = 100; self.full[q] = g
+                    self.box = None; return self.full.copy().view(Grid), 0, 0
+
+                def _publish_map(self):
+                    if self.slam is not None: super()._publish_map()            # SLAM 지도가 오기 전에는 내지 않는다
+            Mapper = SlamMapper
         M.LightweightFusion2DMapper = Mapper
 elif kind == "people":
     import go2_hospital_person_mapper as M

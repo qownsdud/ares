@@ -10,7 +10,7 @@
 3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
    기준: 로봇과 떨어져 3번 이상 봄 + (4번 이상, 또는 신뢰도 0.6 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
-4) /map → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
+4) /map (--slam on 이면 /map_fused 로 바꿔 받음) → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
 import array, argparse, json, math, os, threading, time
 import uuid
@@ -31,6 +31,7 @@ from int4_common import exploration_bounds, latched_qos
 from nav2_runtime import ActionPool, Gate, status_matches
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, String
+from tf2_msgs.msg import TFMessage
 
 BOX = exploration_bounds()
 LATCH = latched_qos()
@@ -42,6 +43,7 @@ ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 �
 ap.add_argument("--map-hz", type=float, default=1.0)
 ap.add_argument("--stuck", type=float, default=None, help="Deprecated: set Nav2 progress_checker.movement_time_allowance instead")
 ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지")
+ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다")
 A, ros = ap.parse_known_args()
 
 
@@ -79,6 +81,9 @@ class Bridge(Node):
         self.grid = None
         self.plan2 = []
         self.yaw = 0.0
+        self.T = (0.0, 0.0, 0.0)          # map → robot1/odom (--slam-on 일 때 slam_toolbox 가 낸다. 아니면 0)
+        self.est = open(os.path.join(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")), "pose_est.csv"), "a") if A.slam_on else None
+        self.est_t = -1.0
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1)
         self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH)
         self.gate_pub = self.create_publisher(String, "/robot1/explore_gate", LATCH)
@@ -101,6 +106,8 @@ class Bridge(Node):
         sub(String, "/detected_people", self.on_people, LATCH)
         sub(Image, "/go2/person_detector/image_annotated", lambda m: setattr(self, "photo", m), 1)
         sub(OccupancyGrid, "/map", lambda m: setattr(self, "map", m), LATCH)
+        if A.slam_on:
+            sub(TFMessage, "/tf", self.on_tf, 50)
         sub(Path, "/robot1/plan_nav2_raw", lambda m: self.mode == "nav" and self.planp.publish(m))
         sub(Path, "/explorer_path", lambda m: self.mode == "explore" and self.planp.publish(m), LATCH)
         self.create_timer(1 / A.map_hz, self.relay_map, callback_group=cb)
@@ -176,9 +183,21 @@ class Bridge(Node):
                 self.cmd.publish(Twist())
 
     def on_odom1(self, m):
-        q = m.pose.pose.orientation
-        self.xy = (m.pose.pose.position.x, m.pose.pose.position.y)
-        self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        q, p = m.pose.pose.orientation, m.pose.pose.position
+        a, b, c = self.T
+        self.xy = (a + p.x * math.cos(c) - p.y * math.sin(c), b + p.x * math.sin(c) + p.y * math.cos(c))
+        self.yaw = c + math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        if self.est and t - self.est_t > 0.2:          # SLAM 위치 · 원래 odom · 고침 (trace.csv 의 정답과 비교용)
+            self.est_t = t
+            self.est.write(f"{t:.2f},{self.xy[0]:.3f},{self.xy[1]:.3f},{self.yaw:.4f},{p.x:.3f},{p.y:.3f},{a:.3f},{b:.3f},{c:.4f}\n")
+            self.est.flush()
+
+    def on_tf(self, m):
+        for x in m.transforms:
+            if x.child_frame_id == "robot1/odom" and x.header.frame_id == "map":
+                t, q = x.transform.translation, x.transform.rotation
+                self.T = (t.x, t.y, 2 * math.atan2(q.z, q.w))
 
 
 

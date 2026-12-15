@@ -184,3 +184,14 @@ def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
     assert '--flat robot1 robot2' in full['filter']
     kept=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full','--sim','--headless --lidar1 rtx']),ROOT,{})
     assert '--lidar1 rtx' in kept['sim'] and '--lidar1 ray' not in kept['sim']
+
+
+def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
+    module=load_run()
+    on=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--slam','on']),ROOT,{})
+    off=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x']),ROOT,{})
+    for name in ('planner','bridge'):
+        assert on[name].endswith('-r /map:=/map_fused') and '/map_fused' not in off[name]
+    assert 'mapper --slam-on' in on['mapper'] and 'mission_bridge.py --slam-on' in on['bridge']
+    assert 'mode:=on' in on['slam'] and '--slam-scan' in on['sim'] and '--slam' in on['filter']
+    assert 'slam' not in off and '/map_fused' not in on['nav'] and '/map_fused' not in on['inputs']

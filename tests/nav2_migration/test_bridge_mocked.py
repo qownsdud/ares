@@ -29,7 +29,7 @@ def bridge(monkeypatch):
         'OccupancyGrid':OccupancyGrid,'NavigateToPose':action(NavigateGoal),
         'ActionClient':ActionClient,'ActionServer':lambda *a,**k:None,'ReentrantCallbackGroup':lambda:None,
         'VictimCandidate':Value,'Odometry':Value,'Image':Value,'Q':None,'LATCH':None,
-        'A':NS(stuck=None,map_hz=1,home=[3.4,1.25]),'rclpy':NS(ok=lambda:True),
+        'A':NS(stuck=None,map_hz=1,home=[3.4,1.25],slam_on=False),'TFMessage':Value,'rclpy':NS(ok=lambda:True),
         'CancelResponse':NS(ACCEPT=1),'GoalStatus':NS(STATUS_SUCCEEDED=4),'clean':lambda m:m}
     exec(compile(ast.Module(body=[cls],type_ignores=[]),'bridge_class_only','exec'),ns)
     node=ns['Bridge']()
@@ -169,3 +169,13 @@ def test_web_map_is_halved_only_when_large_and_nav2_map_is_full(bridge,w,h,small
         assert b[0,0]==100 and b[0,1]==0 and b[1,1]==-1
     else:
         assert (ui.info.width,ui.info.resolution)==(w,.05)
+
+
+def test_slam_correction_moves_odom_pose_into_map(bridge):
+    """--slam-on: SLAM 이 낸 map → robot1/odom 으로 odom 위치를 지도 좌표로 고친다"""
+    tf=NS(child_frame_id='robot1/odom',header=NS(frame_id='map'),
+          transform=NS(translation=NS(x=1.0,y=2.0),rotation=NS(z=math.sin(math.pi/4),w=math.cos(math.pi/4))))
+    bridge.on_tf(NS(transforms=[tf]))
+    odom=NS(header=NS(stamp=NS(sec=1,nanosec=0)),pose=NS(pose=NS(position=NS(x=1.0,y=0.0),orientation=NS(x=0.,y=0.,z=0.,w=1.))))
+    bridge.on_odom1(odom)
+    assert bridge.xy==pytest.approx((1.0,3.0)) and bridge.yaw==pytest.approx(math.pi/2)
