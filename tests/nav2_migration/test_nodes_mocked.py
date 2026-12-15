@@ -231,3 +231,25 @@ def test_depth_node_uses_separate_clearing_and_marking_clouds(monkeypatch):
     assert cloud.point_step==12 and cloud.row_step==12 and len(cloud.data)==12
     assert '/robot1/depth/obstacles' in node.publishers
     assert '/robot1/depth/clearing' in node.publishers
+
+
+@pytest.mark.parametrize('tilt,published',[(20,True),(60,False)])
+def test_tilted_body_keeps_inputs_alive_but_not_fallen(monkeypatch,tilt,published):
+    """14~45도 기울면 빈 점 + 느리게 (입력은 살아 있음), 45도 넘게 넘어지면 원래대로 아무것도 안 낸다"""
+    install(monkeypatch)
+    module=load_module(ROOT/'int4/nav2_inputs.py','inputs_tilt_test')
+    node=module.Nav2Inputs()
+    node.intrinsics,node.info_frame=(100.,100.,4.,4.),'cam'
+    a=math.radians(tilt)/2
+    tf=NS(transform=NS(translation=NS(x=0.,y=0.,z=.3),rotation=NS(x=math.sin(a),y=0.,z=0.,w=math.cos(a))))
+    node.tf=NS(lookup_transform=lambda *x:tf)
+    monkeypatch.setattr(module,'decode_depth',lambda *x:np.ones((8,8),np.float32))
+    monkeypatch.setattr(module,'Time',NS(from_msg=lambda s:s),raising=False)
+    msg=NS(header=NS(frame_id='cam',stamp=NS(sec=1,nanosec=0)),data=b'',height=8,width=8,step=32,encoding='32FC1',is_bigendian=0)
+    node.on_depth(msg)
+    speed=node.publishers['/robot1/speed_limit'].messages
+    clouds=node.publishers['/robot1/depth/obstacles'].messages
+    assert bool(speed)==published and bool(clouds)==published
+    if published:
+        assert clouds[-1].width==0 and speed[-1].speed_limit==node.settings['rough_speed_limit']
+        assert node.last_depth>0

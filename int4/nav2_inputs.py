@@ -22,7 +22,7 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from int4_common import exploration_bounds, latched_qos
-from nav2_geometry import decode_depth, info_origin, keepout_mask, obstacle_mask, project_depth
+from nav2_geometry import decode_depth, info_origin, keepout_mask, obstacle_mask, project_depth, rotation_matrix
 
 
 class Nav2Inputs(Node):
@@ -101,7 +101,12 @@ class Nav2Inputs(Node):
                 points, *self.components(camera), *self.components(base),
                 p["min_obstacle_height"], p["max_obstacle_height"], p["max_forward"])
             if not posture_ok:
-                return
+                # 14도 넘게 기울면 깊이 점은 쓰지 않지만 입력이 끊긴 것으로 보지는 않는다. 끊긴 것으로 보면 모든 이동 명령이 막혀,
+                # 비스듬히 기댄 로봇이 몸을 빼지 못하고 영원히 선다 (v1nav2/run1). 빈 점을 내고 천천히만 걷게 한다.
+                # 정말 넘어진 자세 (약 45도 넘음) 는 원래대로 막는다
+                if rotation_matrix(self.components(base)[1])[2, 2] < 0.7:
+                    return
+                points, marked, rough = points[:0], marked[:0], True
         except (TransformException, ValueError) as exc:
             self.get_logger().warning(f"Depth not forwarded: {exc}", throttle_duration_sec=5.0)
             return
