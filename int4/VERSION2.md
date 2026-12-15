@@ -5,7 +5,9 @@
 
 | 항목 | 기본값 | 바꾸는 옵션 |
 |---|---|---|
-| 이동 | Nav2 (robot1 DWB, robot2 RPP) | (version2 는 Nav2 만) |
+| 정찰로봇 탐색 걷기 | Nav2 적용 전 방식 (`--drive dwa`): SCOPE 원본 A* 길 + DWA 컨트롤러, 끼면 관제 다리가 몸 빼기 (main 135d138 그대로) | `--drive nav2` (FollowPath · Spin, DWB) |
+| 그 밖의 이동 | Nav2: 정찰로봇 기지 복귀 · 비켜서기 (DWB), 보급로봇 (RPP) | - |
+| 화면 | Isaac Sim 창 (정찰로봇을 따라감) + RViz (`int4/config/version2.rviz`) + 웹 브라우저 | `--headless` (셋 다 끔), `--sim "--view robot2\|both\|split\|auto"` |
 | 탐색 목표 | SCOPE | `--explorer legacy` |
 | 위치 추정 | SLAM on (`/map_fused`) | `--slam off` / `shadow` |
 | 구역 | 병원 전체 | `--area part` |
@@ -36,7 +38,8 @@
 | `[mission]` | 복귀를 멈춘 이유를 관제 · 웹에 보이게 |
 | `[defaults]` | 위 기본값 |
 
-넣지 않은 것: main 의 scan_repeat (SCOPE 는 `turn_timeout` 으로 멈추지 않음), main 의 unstick (Nav2 behavior 로 대신함).
+넣지 않은 것 (`--drive nav2` 일 때): main 의 scan_repeat (SCOPE 는 `turn_timeout` 으로 멈추지 않음), main 의 unstick (Nav2 behavior 로 대신함).
+`--drive dwa` (기본) 는 main 135d138 의 `t1_nodes.py` · `scope_explorer.py` 를 `int4/dwa_nodes.py` · `int4/scope_explorer_dwa.py` 로 그대로 옮겨 쓰고, unstick 은 `mission_bridge.py --explore-drive dwa` 에 되살렸다.
 이번에 바꾸지 않은 것: DWB 파라미터 (theta_scale, PreferForward), 카메라 구성.
 
 ## 2. 설치 (다른 PC 에서)
@@ -94,7 +97,7 @@ Isaac 은 병원 장면의 참조 · 재질 · 텍스처, Go2 로봇 (`Isaac/Rob
 
 ## 4. 검증 (2026-12-15)
 
-- 테스트: `tests/nav2_migration` 166 통과 (ROS 켬), `ares_mission` + `ares_planning` 152 통과, `ui_web` vitest 81 통과 · `npm run build` 성공
+- 테스트: `tests/nav2_migration` 166 통과 (12/15 저녁 `--drive` · 화면 기본값 뒤 185) (ROS 켬), `ares_mission` + `ares_planning` 152 통과, `ui_web` vitest 81 통과 · `npm run build` 성공
 - `check_nav2_runtime.py`: 0 failed
 - 시뮬 1회: 기본값 + `--time-limit 3600`, 사람 5명 (main `scope/full_slam_1` 과 같은 배치). 기록: `~/ares_logs/version2_20261215_121239/` (`analysis.txt`, `NOTE.txt`, `shots/`)
 
@@ -107,6 +110,19 @@ Isaac 은 병원 장면의 참조 · 재질 · 텍스처, Go2 로봇 (`Isaac/Rob
 | robot2 | 끼임 0, 물자 전달 3번 | - |
 | RTF | 평균 0.79, 1초 구간 최저 0.60, /clock 최대 간격 0.23 s | 평균 0.78, 최저 0.65 |
 | 노드 오류 · fail-stop | 노드 죽음 없음, fail-stop 없음 | - |
+
+### 4-1. 탐색 걷기를 Nav2 적용 전 방식 (`--drive dwa`) 으로 되돌림 (2026-12-15 저녁)
+Nav2 로 탐색할 때 정찰로봇이 앞이 비어도 자주 섰다. 원인: SCOPE 가 도착 뒤 방향을 맞추라고 하면 `nav2_path_follower.py` (`run_scan`) 가
+0.6 rad Spin 을 상태마다 한 번만 보낸다. 덜 돌았으면 SCOPE `turn_timeout` 5초 + `look_time` 1초 동안 그냥 선다.
+같은 기본 사람 배치, 창 모드, 임무 시작 뒤 sim 116초, 정지 = 명령 속도 0 이 1초 넘게:
+
+| | `--drive nav2` | `--drive dwa` |
+|---|---|---|
+| 걸은 거리 | 14 m (0.12 m/s) | 70 m (0.60 m/s) |
+| 정지 (후보 확인 정지 빼고) | 47 s (40%) | 1 s (1%) |
+| 기록 | `~/ares_logs/version2_20261215_172716_gui` | `~/ares_logs/version2_20261215_174913_dwa` |
+
+그래서 기본값을 `--drive dwa` 로 바꿨다. 기지 복귀 · 비켜서기 · 보급로봇은 그대로 Nav2 다. `--drive nav2` 로 고치려면 `run_scan` 이 SCOPE 의 남은 각도만큼 돌게 해야 한다.
 
 ## 5. 남은 문제 (우선순위 순)
 
