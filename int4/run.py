@@ -1,67 +1,191 @@
 #!/usr/bin/env python3
-"""int4 전체를 띄우고 지켜본다. 하나가 죽으면 다시 띄우고 NIGHT_LOG.md 에 적는다 (tmux 안에서 실행). Ctrl+C 로 모두 끈다.
+"""Run the two-robot test stack. Nav2 replaces int4's custom A*/DWA motion.
 
-    int4/run.py --log ~/ares_media/int4/logs/run1 [--stack sim|walk|explore|nav|full] [--people "x,y,yaw;..."] [--lidar2 ray] ...
-환경변수: ROS_DOMAIN_ID, ISAACSIM_DIR, YOLO_PY (ultralytics 있는 python), YOLO_WEIGHTS, WEB_PORT
+Existing CLI/environment variables are retained. --print-commands is read-only.
+A navigation-process crash stops the whole stack: blindly restarting an action
+client can leave its previously accepted motion goal orphaned in Nav2.
 """
-import argparse, os, shlex, signal, subprocess, sys, time
+from __future__ import annotations
+
+import argparse
+import os
 from pathlib import Path
+import shlex
+import signal
+import subprocess
+import sys
+import time
 
-H = Path(__file__).resolve().parent; R = H.parent; E = os.environ
-ap = argparse.ArgumentParser(); ap.add_argument("--log", required=True); ap.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full")); ap.add_argument("--sim", default="--headless", help="sim_2robots.py 인자")
-ap.add_argument("--slam", default="off", choices=("off", "shadow"), help="slam_toolbox: shadow = 옆에서 지도만 만들고 비교 (기존 지도 · TF 에 영향 없음)"); ap.add_argument("--max-vx", default="1.0"); ap.add_argument("--wall-side", default="left"); ap.add_argument("--time-limit", default="600.0"); ap.add_argument("--note", default=str(R / "NIGHT_LOG.md")); A = ap.parse_args()
-D = Path(A.log).expanduser(); D.mkdir(parents=True, exist_ok=True); DOM = E.get("ROS_DOMAIN_ID", "77"); ISAAC = E.get("ISAACSIM_DIR", str(Path.home() / "isaacsim"))
-YPY = E.get("YOLO_PY", str(Path.home() / "yolo_venv/bin/python")); YW = E.get("YOLO_WEIGHTS", str(R / "yolo11n.pt")); WEB = E.get("WEB_PORT", "5175")
-ros = f"source /opt/ros/jazzy/setup.bash; source {R}/install/setup.bash; export ROS_DOMAIN_ID={DOM} INT4_OUT={D} OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2; exec "
-isaac = (f"unset AMENT_PREFIX_PATH PYTHONPATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH LD_LIBRARY_PATH; export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp LD_LIBRARY_PATH={ISAAC}/exts/isaacsim.ros2.bridge/jazzy/lib "
-         f"ROS_DOMAIN_ID={DOM} ARES_REC_CTL={D}/rec.ctl; exec {ISAAC}/python.sh ")
-st = " --ros-args -p use_sim_time:=true"; t1 = f"python3 {H}/t1_nodes.py "; cam = "--depth-topic {d} --camera-info-topic /robot1/camera/camera_info"
-C = {"sim": isaac + f"{H}/sim_2robots.py --trace {D}/trace.csv {shlex.join(shlex.split(A.sim))}" + (" --slam-scan" if A.slam != "off" else "")}
-if A.stack in ("explore", "full"):
-    C |= {"filter": ros + f"python3 {H}/robot_filter.py" + (" --flat" + " robot1" * ("--lidar1 ray" in A.sim) + " robot2" * ("--lidar2 ray" in A.sim) if "ray" in A.sim else "") + (" --slam" if A.slam != "off" else "") + st,
-          "mapper": ros + t1 + "mapper " + cam.format(d="/robot1/depth_map") + " --scan-topic /robot1/scan_map --odom-frame robot1/odom --base-frame robot1/base --min-obstacle-z 0.12 --max-obstacle-z 1.65 --depth-max-range 2.8 --lidar-max-range 12.0 --autosave-interval 20.0" + st,
-          "planner": ros + t1 + f"planner --base-frame robot1/base --goal-timeout 35.0 --replan-period 1.2 --wall-side {A.wall_side}" + st,
-          "controller": ros + t1 + "controller " + cam.format(d="/robot1/camera/depth/image_raw") + f" --base-frame robot1/base --scan-topic /robot1/scan --max-vx {A.max_vx} --wall-side {A.wall_side}" + st + " -r /cmd_vel:=/robot1/cmd_vel_explore",
-          "people": ros.replace("exec ", "exec nice -n 5 ") + f"{YPY} {H}/t1_nodes.py people --weights {YW} --confidence 0.35 --rgb-topic /robot1/camera/image_raw " + cam.format(d="/robot1/camera/depth/image_raw") + st,
-          "bridge": ros + f"python3 {H}/mission_bridge.py" + st}
-if A.slam != "off": C |= {"slam": ros + f"ros2 launch {H}/slam.launch.py mode:={A.slam}"}
-if A.stack == "full":
-    C |= {"nav": ros + f"ros2 launch {H}/nav.launch.py time_limit:={A.time_limit}", "web": f"cd {R}/ui_web; exec npx vite preview --port {WEB} --strictPort"}
-P, tries = {}, {}
+CRITICAL = {"sim", "filter", "mapper", "planner", "controller", "inputs", "bridge", "nav"}
 
 
-def start(n):
-    f = open(D / f"{n}.log", "ab"); P[n] = subprocess.Popen(["bash", "-c", C[n]], stdout=f, stderr=subprocess.STDOUT, start_new_session=True); tries.setdefault(n, []).append(time.time()); print(time.strftime("%H:%M:%S"), "시작", n, P[n].pid, flush=True)
+def argument_parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--log", required=True)
+    p.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full"))
+    p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
+    p.add_argument("--slam", default="off", choices=("off", "shadow"))
+    p.add_argument("--max-vx", type=float, default=1.0)
+    p.add_argument("--wall-side", choices=("left", "right"), default="left")
+    p.add_argument("--time-limit", type=float, default=600.0)
+    p.add_argument("--note", default=None)
+    p.add_argument("--print-commands", action="store_true")
+    return p
 
 
-def stop(_s=None, _f=None):
-    print("모두 끄는 중", flush=True); (D / "rec.ctl").unlink(missing_ok=True)
+def build_commands(args, root: Path, env=None):
+    env = os.environ if env is None else env
+    home, logs = root/"int4", Path(args.log).expanduser().resolve()
+    q = lambda value: shlex.quote(str(value))
+    join = lambda *values: shlex.join([str(value) for value in values])
+    domain = env.get("ROS_DOMAIN_ID", "77")
+    isaac = env.get("ISAACSIM_DIR", str(Path.home()/"isaacsim"))
+    yolo = env.get("YOLO_PY", str(Path.home()/"yolo_venv/bin/python"))
+    weights = env.get("YOLO_WEIGHTS", str(root/"yolo11n.pt"))
+    web = env.get("WEB_PORT", "5175")
+    ros = (f"source /opt/ros/jazzy/setup.bash && source {q(root/'install/setup.bash')} && "
+           f"export ROS_DOMAIN_ID={q(domain)} INT4_OUT={q(logs)} "
+           "OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec ")
+    sim_env = ("unset AMENT_PREFIX_PATH PYTHONPATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH LD_LIBRARY_PATH; "
+               "export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp "
+               f"LD_LIBRARY_PATH={q(Path(isaac)/'exts/isaacsim.ros2.bridge/jazzy/lib')} "
+               f"ROS_DOMAIN_ID={q(domain)} ARES_REC_CTL={q(logs/'rec.ctl')}; exec ")
+    sim_args = shlex.split(args.sim)
+    commands = {"sim": sim_env + join(Path(isaac)/"python.sh", home/"sim_2robots.py",
+                    "--trace", logs/"trace.csv", *sim_args, *(["--slam-scan"] if args.slam != "off" else []))}
+    sim_time = ["--ros-args", "-p", "use_sim_time:=true"]
+    configured = sim_time + ["--params-file", str(home/"config/nav2_migration.yaml")]
+    def py(script, *argv, configured_node=False):
+        return ros + join("python3", home/script, *argv, *(configured if configured_node else sim_time))
+    if args.stack != "sim":
+        flat = []
+        for robot in ("robot1", "robot2"):
+            option = "--lidar"+robot[-1]
+            is_ray = option+"=ray" in sim_args or any(
+                sim_args[i] == option and sim_args[i+1] == "ray" for i in range(len(sim_args)-1))
+            if is_ray:
+                flat.append(robot)
+        commands["filter"] = py("robot_filter.py", *(["--flat", *flat] if flat else []),
+                                *(["--slam"] if args.slam != "off" else []))
+        commands["mapper"] = py("t1_nodes.py", "mapper", "--depth-topic", "/robot1/depth_map",
+                "--camera-info-topic", "/robot1/camera/camera_info", "--scan-topic", "/robot1/scan_map",
+                "--odom-frame", "robot1/odom", "--base-frame", "robot1/base", "--min-obstacle-z", "0.12",
+                "--max-obstacle-z", "1.65", "--depth-max-range", "2.8", "--lidar-max-range", "12.0",
+                "--autosave-interval", "20.0")
+        commands["inputs"] = py("nav2_inputs.py", configured_node=True)
+        commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
+                f"mission:={'true' if args.stack == 'full' else 'false'}",
+                f"rosbridge:={'true' if args.stack == 'full' else 'false'}",
+                f"time_limit:={args.time_limit}", f"max_vx:={args.max_vx}")
+        commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
+                "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,
+                configured_node=True)
+        commands["controller"] = py("nav2_path_follower.py", configured_node=True)
+        commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
+                "--weights", weights, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
+                "--depth-topic", "/robot1/camera/depth/image_raw", "--camera-info-topic",
+                "/robot1/camera/camera_info", *sim_time)
+        commands["bridge"] = py("mission_bridge.py", configured_node=True)
+    if args.slam != "off":
+        commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
+    if args.stack == "full":
+        commands["web"] = f"cd {q(root/'ui_web')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
+    return commands
+
+
+def stop_processes(processes):
     for sig, wait in ((signal.SIGINT, 12), (signal.SIGTERM, 4), (signal.SIGKILL, 2)):
-        for p in P.values():
-            try: os.killpg(p.pid, sig)
-            except ProcessLookupError: pass
-        t = time.time()
-        while time.time() - t < wait:
-            [p.poll() for p in P.values()]; alive = False
-            for p in P.values():
-                try: os.killpg(p.pid, 0); alive = True
-                except ProcessLookupError: pass
-            if not alive: break
-            time.sleep(0.3)
-    print("끝", flush=True); os._exit(0)
+        for process in processes.values():
+            try:
+                os.killpg(process.pid, sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic()+wait
+        while time.monotonic() < deadline:
+            alive = False
+            for process in processes.values():
+                process.poll()
+                try:
+                    os.killpg(process.pid, 0)
+                    alive = True
+                except ProcessLookupError:
+                    pass
+            if not alive:
+                return
+            time.sleep(0.1)
 
 
-signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGTERM, stop); (D / "cmd.txt").write_text("\n".join(f"{k}: {v}" for k, v in C.items()) + "\n"); (D / "sim.log").unlink(missing_ok=True); start("sim")
-while "[READY]" not in (D / "sim.log").read_text(errors="ignore") and P["sim"].poll() is None: time.sleep(1)
-for n in C:
-    if n != "sim": start(n)
-(D / "up").write_text(str(time.time()))
-while True:
-    time.sleep(1)
-    for n, p in list(P.items()):
-        if p.poll() is None: continue
-        recent = [t for t in tries[n] if time.time() - t < 600]; msg = f"- {time.strftime('%m-%d %H:%M:%S')} `{D.name}` 의 **{n}** 이(가) 꺼짐 (코드 {p.returncode}) → "
-        if len(recent) >= 4: msg += "10분 안에 4번째라 더 띄우지 않음"; P.pop(n)
-        else: msg += "다시 띄움"; start(n)
-        print(msg, flush=True)
-        with open(A.note, "a") as f: f.write(msg + "\n")
+def main(argv=None):
+    args = argument_parser().parse_args(argv)
+    if not 0 < args.max_vx <= 1.5:
+        raise SystemExit("--max-vx must be in (0, 1.5] m/s")
+    root = Path(__file__).resolve().parent.parent
+    commands = build_commands(args, root)
+    if args.print_commands:
+        print("\n".join(f"{name}: {cmd}" for name, cmd in commands.items()))
+        return 0
+    logs = Path(args.log).expanduser().resolve()
+    logs.mkdir(parents=True, exist_ok=True)
+    note = Path(args.note).expanduser() if args.note else root/"NIGHT_LOG.md"
+    processes, starts = {}, {}
+    stopping = False
+    def signal_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+    def start(name):
+        with open(logs/f"{name}.log", "ab") as stream:
+            processes[name] = subprocess.Popen(["bash", "-c", commands[name]], stdout=stream,
+                    stderr=subprocess.STDOUT, start_new_session=True)
+        starts.setdefault(name, []).append(time.monotonic())
+        print(time.strftime("%H:%M:%S"), "시작", name, processes[name].pid, flush=True)
+    signal.signal(signal.SIGINT, signal_stop)
+    signal.signal(signal.SIGTERM, signal_stop)
+    (logs/"cmd.txt").write_text("\n".join(f"{k}: {v}" for k, v in commands.items())+"\n")
+    (logs/"up").unlink(missing_ok=True)
+    (logs/"sim.log").unlink(missing_ok=True)
+    try:
+        start("sim")
+        while not stopping:
+            if processes["sim"].poll() is not None:
+                raise RuntimeError("simulator exited before READY")
+            if "[READY]" in (logs/"sim.log").read_text(errors="ignore"):
+                break
+            time.sleep(1)
+        if stopping:
+            return 0
+        for name in commands:
+            if name != "sim":
+                start(name)
+        (logs/"up").write_text(str(time.time()))  # spawned, not Nav2 lifecycle-ready
+        while not stopping:
+            time.sleep(0.5)
+            for name, process in list(processes.items()):
+                if process.poll() is None:
+                    continue
+                message = f"- {time.strftime('%m-%d %H:%M:%S')} {logs.name}: {name} exited ({process.returncode})"
+                if name in CRITICAL:
+                    with note.open("a") as stream:
+                        stream.write(message+"; stop entire stack (Nav2 ownership safety)\n")
+                    raise RuntimeError(message)
+                recent = [t for t in starts[name] if time.monotonic()-t < 600]
+                if len(recent) >= 4:
+                    processes.pop(name)
+                    message += "; retry limit reached"
+                else:
+                    start(name)
+                    message += "; restarted"
+                with note.open("a") as stream:
+                    stream.write(message+"\n")
+                print(message, flush=True)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        (logs/"up").unlink(missing_ok=True)
+        (logs/"rec.ctl").unlink(missing_ok=True)
+        stop_processes(processes)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

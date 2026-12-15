@@ -1,0 +1,34 @@
+# Non-Nav2 adapter parameters. All original mission/YOLO/map/asset settings remain.
+go2_global_planner:
+  ros__parameters:
+    nav2_request_timeout: 3.0
+    nav2_costmap_timeout: 3.0
+    bounds_margin: 0.45
+nav2_path_follower:
+  ros__parameters:
+    backup_distance: 0.30
+    backup_speed: 0.15
+    backup_time_allowance: 5.0
+    recovery_wait: 0.5
+    scan_yaw: 0.60
+    scan_time_allowance: 1.1
+    max_recoveries_per_goal: 1
+    cancel_timeout: 5.0
+nav2_inputs:
+  ros__parameters:
+    base_frame: robot1/base
+    global_frame: map
+    stride: 4
+    min_range: 0.22
+    max_range: 2.8
+    min_obstacle_height: 0.14
+    max_obstacle_height: 1.50
+    max_forward: 2.6
+    sensor_timeout: 1.0
+    bounds_margin: 0.45
+    rough_speed_limit: 0.35
+mission_bridge:
+  ros__parameters:
+    worker_timeout: 1.0
+    velocity_timeout: 0.5
+    handoff_timeout: 6.0

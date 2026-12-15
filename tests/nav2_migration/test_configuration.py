@@ -1,0 +1,172 @@
+import ast
+import copy
+import importlib.util
+import os
+from pathlib import Path
+import shlex
+import subprocess
+
+import pytest
+import yaml
+from nav2_config import merge_parameters, robot_configuration
+
+ROOT=Path(__file__).resolve().parents[2]
+
+
+def load_run():
+    spec=importlib.util.spec_from_file_location('run_no_side_effects',ROOT/'int4/run.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
+def original(path):
+    directory=os.environ.get('ARES_NAV2_BASE_DIR')
+    if directory:
+        return (Path(directory)/path).read_text()
+    return subprocess.check_output(['git','show',f'0c9571e0d5b76458c7e8dd5b92b4c7a4b4f0ea68:{path}'],cwd=ROOT,text=True)
+
+
+def configs(namespace):
+    text=(ROOT/'int4/config/nav2_int4.yaml').read_text()
+    base=yaml.safe_load(text.replace('{ns}',namespace).replace('{bt_xml}','/unchanged/nav_bt.xml'))
+    override=yaml.safe_load((ROOT/'int4/config/nav2_robot1.yaml').read_text())
+    return base,override
+
+
+def test_robot2_parameters_are_unchanged():
+    base,override=configs('robot2');before=copy.deepcopy(base)
+    assert robot_configuration(base,override,'robot2',.7)==before
+    assert base==before
+
+
+@pytest.mark.parametrize('speed',[.1,.3,.6,1.0,1.5])
+def test_robot1_plugins_costmaps_and_speed(speed):
+    base,override=configs('robot1')
+    result=robot_configuration(base,override,'robot1',speed)
+    controller=result['controller_server']['ros__parameters']
+    assert controller['FollowPath']['plugin']=='dwb_core::DWBLocalPlanner'
+    assert controller['FollowPath']['max_vel_x']==speed
+    assert 'desired_linear_vel' not in controller['FollowPath']
+    assert controller['progress_checker']['plugin']=='nav2_controller::PoseProgressChecker'
+    assert result['planner_server']==base['planner_server']
+    assert result['bt_navigator']==base['bt_navigator']
+    for name in ('global_costmap','local_costmap'):
+        cfg=result[name][name]['ros__parameters']
+        assert cfg['footprint']==base[name][name]['ros__parameters']['footprint']
+        assert cfg['inflation_layer']==base[name][name]['ros__parameters']['inflation_layer']
+        assert cfg['filters']==['keepout_filter']
+        layer=cfg['obstacle_layer']
+        assert layer['scan']==base[name][name]['ros__parameters']['obstacle_layer']['scan']
+        assert layer['depth']['marking'] and not layer['depth']['clearing']
+        assert layer['depth_clear']['clearing'] and not layer['depth_clear']['marking']
+        assert layer['observation_sources']=='scan depth depth_clear'
+
+
+@pytest.mark.parametrize('speed',[0,-1,1.6,float('nan'),float('inf')])
+def test_invalid_speed_rejected(speed):
+    base,over=configs('robot1')
+    with pytest.raises(ValueError):robot_configuration(base,over,'robot1',speed)
+
+
+def test_plugin_change_drops_old_plugin_keys():
+    result=merge_parameters({'node':{'plugin':'old','obsolete':1}}, {'node':{'plugin':'new','param':2}})
+    assert result=={'node':{'plugin':'new','param':2}}
+
+
+@pytest.mark.parametrize('stack',['sim','explore','nav','full'])
+@pytest.mark.parametrize('shadow',[False,True])
+def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow):
+    module=load_run()
+    args=module.argument_parser().parse_args(['--log','/tmp/a b','--stack',stack,
+            '--slam','shadow' if shadow else 'off','--sim','--headless --lidar1=ray --lidar2 ray'])
+    cmds=module.build_commands(args,ROOT,{})
+    if stack!='sim':
+        assert 'nav2_path_follower.py' in cmds['controller']
+        assert 'go2_local_controller' not in str(cmds)
+        assert 'cmd_vel_explore' not in str(cmds)
+        assert '--params-file' in cmds['planner'] and 'nav2_inputs.py' in cmds['inputs']
+        assert '--flat robot1 robot2' in cmds['filter']
+        assert 'mission:=true' in cmds['nav'] if stack=='full' else 'mission:=false' in cmds['nav']
+        assert ('web' in cmds)==(stack=='full')
+    else:
+        assert 'nav' not in cmds and 'controller' not in cmds
+    assert ('slam' in cmds)==shadow
+    for command in cmds.values():
+        # Shell syntax validation only, no subprocess in the stack is executed.
+        subprocess.run(['bash','-n','-c',command],check=True)
+
+
+def test_dry_run_does_not_create_log_directory(tmp_path,capsys):
+    module=load_run();logs=tmp_path/'not_created'
+    assert module.main(['--log',str(logs),'--print-commands'])==0
+    assert not logs.exists()
+    assert 'nav2_path_follower.py' in capsys.readouterr().out
+
+
+def test_paths_and_environment_are_shell_quoted():
+    module=load_run();args=module.argument_parser().parse_args(['--log','/tmp/log;echo BAD'])
+    cmds=module.build_commands(args,Path('/tmp/repo with spaces'),{'YOLO_PY':'/tmp/python;echo BAD',
+        'YOLO_WEIGHTS':'/tmp/weights with spaces.pt','ROS_DOMAIN_ID':'77;echo BAD'})
+    assert "'/tmp/python;echo BAD'" in cmds['people']
+    assert "ROS_DOMAIN_ID='77;echo BAD'" in cmds['mapper']
+    assert "'/tmp/repo with spaces/int4/nav.launch.py'" in cmds['nav']
+
+
+def test_navigation_clients_are_not_blindly_restarted():
+    assert {'controller','bridge','planner','nav','inputs','sim'}.issubset(load_run().CRITICAL)
+
+
+def methods(source,class_name):
+    tree=ast.parse(source)
+    cls=next(n for n in ast.walk(tree) if isinstance(n,ast.ClassDef) and n.name==class_name)
+    return {n.name:ast.dump(n,include_attributes=False) for n in cls.body if isinstance(n,ast.FunctionDef)}
+
+
+@pytest.mark.parametrize('name',['fit','aside','on_state','on_people','send_people','relay_map'])
+def test_mission_specific_policy_is_unchanged(name):
+    before=methods(original('int4/mission_bridge.py'),'Bridge')
+    after=methods((ROOT/'int4/mission_bridge.py').read_text(),'Bridge')
+    assert before[name]==after[name]
+
+
+def test_camera_patrol_selection_is_unchanged():
+    before=methods(original('int4/t1_nodes.py'),'Planner')
+    after=methods((ROOT/'int4/t1_nodes.py').read_text(),'Planner')
+    assert before['_extract_patrol_points']==after['_extract_patrol_points']
+
+
+def test_no_custom_path_algorithm_or_velocity_controller_in_new_runtime():
+    source=(ROOT/'int4/t1_nodes.py').read_text()
+    assert 'M.astar_2d =' not in source and 'import go2_local_controller' not in source
+    planner=(ROOT/'int4/nav2_planning.py').read_text()
+    assert 'astar_2d(' not in planner and 'dilate_mask(' not in planner
+    for name in ('nav2_path_follower.py','nav2_planning.py','nav2_inputs.py'):
+        assert 'create_publisher(Twist' not in (ROOT/'int4'/name).read_text()
+    assert 'def unstick(' not in (ROOT/'int4/mission_bridge.py').read_text()
+
+
+def test_every_new_python_source_compiles():
+    for p in (ROOT/'int4').glob('*.py'):
+        compile(p.read_text(),str(p),'exec')
+
+
+def test_real_ros_action_schema_when_installed():
+    if importlib.util.find_spec('rclpy') is None:
+        pytest.skip('ROS2 Jazzy not installed: actual generated action schemas were not imported')
+    from nav2_msgs.action import ComputePathToPose, FollowPath, SmoothPath, BackUp, Spin, Wait
+    required={ComputePathToPose:['goal','use_start','planner_id'],
+              FollowPath:['path','controller_id','goal_checker_id','progress_checker_id'],
+              SmoothPath:['path','smoother_id','max_smoothing_duration','check_for_collisions'],
+              BackUp:['target','speed','time_allowance'],Spin:['target_yaw','time_allowance'],Wait:['time']}
+    for action,fields in required.items():
+        for field in fields:assert hasattr(action.Goal(),field)
+
+
+def test_preflight_plugin_declarations_are_read_only(tmp_path):
+    spec=importlib.util.spec_from_file_location('check_runtime',ROOT/'int4/check_nav2_runtime.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    (tmp_path/'plugin.xml').write_text('<class_libraries><library><class name="alias" type="pkg::Class"/></library></class_libraries>')
+    (tmp_path/'invalid.xml').write_text('<invalid')
+    assert module.declared_plugins(tmp_path)=={'alias','pkg::Class'}
+    source=(ROOT/'int4/check_nav2_runtime.py').read_text()
+    assert 'send_goal_async' not in source and 'rclpy.init(' not in source
