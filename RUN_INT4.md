@@ -15,7 +15,7 @@ robot1(정찰)이 스스로 돌아다니며 지도를 만들고 사람을 찾는
 | Node 20 이상 | 웹 빌드 |
 | 정책 · 씬 | test1 저장소에 있는 것 그대로 (mixed_74k, 병원 재난 씬) |
 
-`ROS_DOMAIN_ID` 는 팀과 겹치지 않는 값을 쓴다 (기본 77).
+`ROS_DOMAIN_ID` 는 우리 조에 배정된 101 ~ 107 안의 값만 쓴다 (기본 102).
 
 ## 2. 빌드 (처음 한 번)
 ```bash
@@ -28,7 +28,7 @@ cd ui_web && npm ci && npm run build && cd ..
 긴 작업이라 tmux 안에서 한다. 아래 한 줄이 시뮬레이터 · 노드 · 관제 · 웹을 모두 띄우고, 죽은 것이 있으면 다시 띄운다.
 ```bash
 tmux new -s int4
-export ROS_DOMAIN_ID=77
+export ROS_DOMAIN_ID=102
 python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
     --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
@@ -45,10 +45,30 @@ python3 int4/run.py --log ~/ares_logs/int4/run1 --stack full \
 | `--slam shadow` | slam_toolbox 를 옆에서 돌려 비교만 한다 (기본 `off`). 지도 `/slam/map`, TF `/slam/tf`. 탐색에는 영향이 없고 RTF 가 약 0.05 낮아진다 |
 | `--sim "--lidar1 ray ..."` | robot1 의 원래 라이다를 광선 라이다로 바꾼다 (시험용, 기본은 `rtx`) |
 | `--max-vx 1.0` | robot1 탐색 속도 한도 [m/s] |
-| `--time-limit 600.0` | 임무 제한 시간 [s] (원본 180) |
+| `--time-limit 0` | 임무 제한 시간 [s]. 0 = 제한 없음 (기본) |
 | `--sim "--lidar2 rtx"` | robot2 도 RTX 라이다 (RTF 가 0.76 으로 내려간다) |
 | `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 |
 | `INT4_BOUNDS=-11.5,9.0,-2.2,9.5` | 탐색 범위 x최소,x최대,y최소,y최대 |
+
+### SCOPE 탐색기로 병원 전체 돌기 (`--explorer scope`)
+SCOPE 코드는 저장소에 들어 있다. 지도에서 뼈대 길을 뽑을 때 쓰는 `scikit-image` 만 처음 한 번 설치한다.
+기본 탐색기(`legacy`)만 쓰면 설치하지 않아도 된다.
+```bash
+sudo apt install python3-pip python3-numpy python3-scipy   # 이미 있으면 건너뛴다
+python3 -m pip install --target ~/scope_pylibs --no-deps scikit-image==0.25.2 lazy-loader==0.6
+```
+`~/scope_pylibs` 에만 깔리므로 ROS · Isaac Sim 의 파이썬은 바뀌지 않는다. 다른 폴더에 깔았으면 `SCOPE_PYLIBS` 로 알려 준다.
+```bash
+export ROS_DOMAIN_ID=102   # 자기 PC 에 배정된 번호로
+python3 int4/run.py --log ~/ares_logs/int4/scope1 --stack full --explorer scope --area full \
+    --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+```
+| 인자 | 뜻 |
+|---|---|
+| `--explorer legacy` / `scope` | 원래 탐색기 (기본) / SCOPE |
+| `--area part` / `full` | 지금까지 쓰던 구역 (기본) / 병원 전체 |
+
+`No module named 'skimage'` 오류가 나면 위 설치가 안 된 것이다. 설정값은 `int4/config/scope.yaml` 에 있다.
 
 ### 시험 · 녹화 도구 (`int4/tools/`)
 | 파일 | 하는 일 |
@@ -143,7 +163,7 @@ Isaac 녹화는 화면 캡처가 아니라 뷰포트 렌더다: `<run>/rec.ctl` 
 ## SLAM 을 더한 전체 실행 (창 모드, 녹화 없음)
 
 ```bash
-cd ~/ares-int4 && export ROS_DOMAIN_ID=77 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
+cd ~/ares-int4 && export ROS_DOMAIN_ID=102 && L=~/ares_logs/int4slam/live_$(date +%H%M) && mkdir -p $L && python3 int4/run.py --log $L --note $L/restarts.md --stack full --slam shadow --sim "--lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```
 
 웹 http://localhost:5175 의 지도 칸 오른쪽 아래 [매퍼 지도 | SLAM 지도] 로 바꾼다. http://localhost:5175/?map=slam 이면 SLAM 지도로 시작한다. 끄기는 같은 창에서 Ctrl+C.
