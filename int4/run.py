@@ -26,6 +26,8 @@ def argument_parser():
     p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
     p.add_argument("--slam", default="off", choices=("off", "shadow", "on"),
                    help="slam_toolbox: shadow = 옆에서 지도만 만들어 비교, on = SLAM 지도와 위치로 실제 주행")
+    p.add_argument("--explorer", default="legacy", choices=("legacy", "scope"),
+                   help="정찰로봇이 갈 곳을 고르는 방식: legacy = version1 탐색기, scope = int4/scope_explorer.py. 길 · 이동은 둘 다 Nav2")
     p.add_argument("--area", default="part", choices=("part", "full"),
                    help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
     p.add_argument("--max-vx", type=float, default=1.0)
@@ -94,6 +96,8 @@ def build_commands(args, root: Path, env=None):
         commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
                 "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,
                 configured_node=True, remap=fused)
+        if args.explorer == "scope":          # 목표만 SCOPE 가 고르고, 길은 Nav2 ComputePathToPose, 이동은 nav2_path_follower (FollowPath)
+            commands["planner"] = py("scope_explorer.py", "--base-frame", "robot1/base", configured_node=True, remap=fused)
         commands["controller"] = py("nav2_path_follower.py", configured_node=True)
         commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
                 "--weights", weights, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
