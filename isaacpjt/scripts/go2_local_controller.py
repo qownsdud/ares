@@ -17,9 +17,12 @@ Fixes spinning-in-place completely:
 """
 
 import argparse
+import json
 import math
+import os
 import sys
 import threading
+import time
 
 import numpy as np
 import rclpy
@@ -35,6 +38,25 @@ from sensor_msgs.msg import CameraInfo, Image, LaserScan
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
+
+
+# 시험용 설정 (E36): 환경변수 ARES_DWA 에 JSON 으로 바꿀 값만 준다. 없으면 아래 기본값 = 원래 코드 값 그대로
+DWA_DEFAULTS = dict(
+    n_headings=25,        # 방향 후보 수 (-110 ~ +110 도)
+    max_look=2.4,         # 후보 방향 띠를 내다보는 거리 [m]
+    half_width=0.33,      # 띠 반폭 = 몸 반폭 0.19 + 여유 [m]
+    w_goal=1.75,          # 경로 방향과 다르면 깎는 가중치
+    w_free=0.70,          # 열린 거리 (장애물까지) 가중치
+    w_prev=0.30,          # 이전 방향과 다르면 깎는 가중치
+    wz_gain=1.25,         # 고른 방향 → 회전 속도 비례값
+    wz_max=0.95,          # 최대 회전 [rad/s]
+    depth_memory=0.0,     # 0 = 깊이 장애물은 그 순간 한 장만. >0 = 그 초 안에 본 깊이 장애물 칸 (5 cm) 도 채점에 넣는다
+    depth_z_min=0.14,     # 깊이 장애물로 보는 가장 낮은 높이 [m]
+)
+DWA = {**DWA_DEFAULTS, **json.loads(os.environ.get("ARES_DWA") or "{}")}
+unknown = set(DWA) - set(DWA_DEFAULTS)
+if unknown:
+    raise SystemExit(f"ARES_DWA: 모르는 이름 {sorted(unknown)} (쓸 수 있는 것: {sorted(DWA_DEFAULTS)})")
 
 
 class Go2LocalController(Node):
@@ -73,7 +95,7 @@ class Go2LocalController(Node):
         self._local_obs_cells: dict[tuple[int, int], float] = {}  # (ix, iy) -> expire_sim
 
         # Precomputed 25 candidate headings [-110 deg .. +110 deg] for ultra-fast DWA evaluation
-        self._cand_angles = np.deg2rad(np.linspace(-110.0, 110.0, 25)).astype(np.float32)
+        self._cand_angles = np.deg2rad(np.linspace(-110.0, 110.0, int(DWA["n_headings"]))).astype(np.float32)
         self._cand_cos = np.cos(self._cand_angles).astype(np.float32)
         self._cand_sin = np.sin(self._cand_angles).astype(np.float32)
         self._prev_best_theta: float = 0.0
@@ -132,6 +154,16 @@ class Go2LocalController(Node):
         self._marker_pub = self.create_publisher(MarkerArray, "/frontier_markers", 10)
 
         # Dedicated 30 Hz real-time control loop in its own thread group (sim clock)
+        # 계산 시간 기록 (INT4_OUT 이 있으면 dwa_ticks.csv: 1 초 묶음의 평균 · 최대 ms)
+        self._tick_ms: list[float] = []
+        out = os.environ.get("INT4_OUT")
+        self._tick_log = None
+        if out:
+            os.makedirs(out, exist_ok=True)
+            self._tick_log = open(os.path.join(out, "dwa_ticks.csv"), "a")
+            self._tick_log.write("t,mean_ms,max_ms,n\n")
+        if os.environ.get("ARES_DWA"):
+            self.get_logger().info(f"[LOCAL-CTRL] ARES_DWA {json.dumps(DWA)}")
         self._timer = self.create_timer(1.0 / 30.0, self._control_tick, callback_group=self._ctrl_cb_group)
         self.get_logger().info(
             f"[LOCAL-CTRL] MultiThreaded (4 threads, 3 CallbackGroups) DWA 30 Hz controller ready! "
@@ -299,9 +331,9 @@ class Go2LocalController(Node):
 
         not_self = (rel_x > 0.28) | (np.abs(rel_y) > 0.28)
         # Real obstacles (z >= 0.14m within 2.6m) -> DWA smoothly skirts around them without spinning!
-        obs_mask = not_self & (wz >= 0.14) & (wz <= 1.50) & (rel_x > 0.22) & (rel_x < 2.6)
+        obs_mask = not_self & (wz >= float(DWA["depth_z_min"])) & (wz <= 1.50) & (rel_x > 0.22) & (rel_x < 2.6)
         # Low climbable bumps (0.07m <= z < 0.14m): mixed_74k RL steps right over them!
-        rough_mask = not_self & (wz >= 0.07) & (wz < 0.14) & (rel_x > 0.25) & (rel_x < 1.35) & (np.abs(rel_y) <= 0.32)
+        rough_mask = not_self & (wz >= 0.07) & (wz < float(DWA["depth_z_min"])) & (rel_x > 0.25) & (rel_x < 1.35) & (np.abs(rel_y) <= 0.32)
         rough_ahead = int(np.count_nonzero(rough_mask)) >= 8
 
         depth_xy = np.empty((0, 2), dtype=np.float32)
@@ -339,8 +371,8 @@ class Go2LocalController(Node):
         Returns:
             (best_theta, best_free_dist, desired_dir_free_dist)
         """
-        max_look = 2.4
-        half_width = 0.33  # Go2 body half-width (~0.19m) + safety margin
+        max_look = float(DWA["max_look"])
+        half_width = float(DWA["half_width"])  # Go2 body half-width (~0.19m) + safety margin
 
         # Include exact desired_yaw_err (clamped to [-110, 110] deg) as an extra candidate!
         clamped_des = float(np.clip(desired_yaw_err, -1.92, 1.92))
@@ -370,9 +402,9 @@ class Go2LocalController(Node):
         ang_diff_prev = np.abs(np.arctan2(np.sin(angles - self._prev_best_theta), np.cos(angles - self._prev_best_theta)))
 
         scores = (
-            -1.75 * ang_diff_goal
-            + 0.70 * np.minimum(free_dists, 2.0)
-            - 0.30 * ang_diff_prev
+            -float(DWA["w_goal"]) * ang_diff_goal
+            + float(DWA["w_free"]) * np.minimum(free_dists, 2.0)
+            - float(DWA["w_prev"]) * ang_diff_prev
         )
         # Penalize blocked corridors (< 0.55m) heavily so Go2 only picks genuinely passable gaps
         scores = np.where(free_dists < 0.55, scores - 10.0, scores)
@@ -462,6 +494,19 @@ class Go2LocalController(Node):
         self._marker_pub.publish(arr)
 
     def _control_tick(self) -> None:
+        t0 = time.perf_counter()
+        try:
+            self._control_tick_body()
+        finally:
+            if self._tick_log is not None:
+                self._tick_ms.append((time.perf_counter() - t0) * 1e3)
+                if len(self._tick_ms) >= 30:
+                    a = np.asarray(self._tick_ms)
+                    self._tick_log.write(f"{self._now_sec():.2f},{a.mean():.3f},{a.max():.3f},{len(a)}\n")
+                    self._tick_log.flush()
+                    self._tick_ms = []
+
+    def _control_tick_body(self) -> None:
         now_sim = self._now_sec()
         if now_sim <= 0.0:
             return
@@ -571,6 +616,17 @@ class Go2LocalController(Node):
             obs_xy = lidar_xy
         else:
             obs_xy = depth_xy
+        if DWA["depth_memory"] > 0 and obs_cells:
+            # 최근 depth_memory 초 안에 본 깊이 장애물 칸 (칸의 만료 = 본 시각 + 8 초) 을 몸 기준으로 바꿔 함께 채점
+            keep = [c for c, exp in obs_cells.items() if now_sim - (exp - 8.0) <= DWA["depth_memory"]]
+            if keep:
+                cw = (np.asarray(keep, dtype=np.float32) + 0.5) * self._obs_res
+                dx, dy = cw[:, 0] - rx, cw[:, 1] - ry
+                mx = math.cos(yaw) * dx + math.sin(yaw) * dy
+                my = -math.sin(yaw) * dx + math.cos(yaw) * dy
+                near = (np.hypot(mx, my) < 2.6)
+                if np.any(near):
+                    obs_xy = np.vstack((obs_xy.reshape(-1, 2), np.column_stack((mx[near], my[near])).astype(np.float32)))
 
         best_theta, best_free, _ = self._evaluate_dwa_headings(obs_xy, yaw_err)
         self._prev_best_theta = best_theta
@@ -606,7 +662,7 @@ class Go2LocalController(Node):
                 target_vy = 0.0
 
             # Proportional smooth turning toward the open DWA heading (no jerky bang-bang spins!)
-            target_wz = float(np.clip(1.25 * best_theta, -0.95, 0.95))
+            target_wz = float(np.clip(float(DWA["wz_gain"]) * best_theta, -float(DWA["wz_max"]), float(DWA["wz_max"])))
 
         alpha = 0.38
         self._smooth_vx = (1.0 - alpha) * self._smooth_vx + alpha * target_vx
