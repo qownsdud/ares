@@ -44,12 +44,14 @@ python3 int4/run.py --print-commands     # 띄울 명령만 본다 (아무것도
 ### 기본값과 옵션
 | 항목 | 기본 | 다른 값 |
 |---|---|---|
-| 이동 | Nav2 (길 ComputePathToPose, 걷기 FollowPath/DWB, 막힘 BackUp · Spin · Wait) | 없음 (예전 DWA 컨트롤러는 version2 에 없다) |
-| 탐색기 | `--explorer scope` (갈 곳만 SCOPE 가 고르고 길은 Nav2) | `--explorer legacy` (version1 탐색기, 길은 Nav2) |
+| 정찰로봇 탐색 걷기 | `--drive dwa`: Nav2 적용 전 방식 (SCOPE 원본 A* 길 + DWA 컨트롤러 → `/robot1/cmd_vel_explore`, 10초 못 움직이면 관제 다리가 몸 빼기) | `--drive nav2` (길 ComputePathToPose, 걷기 FollowPath/DWB, 막힘 BackUp · Spin · Wait) |
+| 그 밖의 이동 | Nav2: 정찰로봇 기지 복귀 · 비켜서기, 보급로봇 | - |
+| 화면 | Isaac Sim 창 (정찰로봇을 따라감) + RViz (`int4/config/version2.rviz`) + 웹 브라우저. 창을 닫아도 스택은 계속 돈다 | `--headless` (셋 다 끔) |
+| 탐색기 | `--explorer scope` | `--explorer legacy` (version1 탐색기) |
 | SLAM | `--slam on` (slam_toolbox 지도 + 깊이 장애물 = `/map_fused`) | `--slam shadow` (옆에서 비교만), `--slam off` |
 | 구역 | `--area full` (병원 전체, 라이다 둘 다 광선) | `--area part` (로비 둘레, version1) |
 | 시간 제한 | `--time-limit 0` (없음, 시뮬 시간 기준) | `--time-limit 초` |
-| 맵 | 불 맵 (Flow 불 효과 켬) | `--sim "--headless --no-fire"` (같은 씬, 불 효과만 끔) |
+| 맵 | 불 맵 (Flow 불 효과 켬) | `--sim "--no-fire"` (같은 씬, 불 효과만 끔) |
 | YOLO | `--yolo recall --imgsz 640` | `--yolo base --imgsz 416` |
 | ROS_DOMAIN_ID | 102 | `export ROS_DOMAIN_ID=10x` |
 | 기록 | `~/ares_logs/version2_<날짜_시간>` | `--log 폴더` |
@@ -57,8 +59,8 @@ python3 int4/run.py --print-commands     # 띄울 명령만 본다 (아무것도
 | 자주 쓰는 인자 | 뜻 |
 |---|---|
 | `--stack sim` / `explore` / `full` | 시뮬레이터만 / 탐색까지 / 관제 · 웹까지 (기본 full) |
-| `--sim "--headless --people=0.0,0.8,90;5.5,3.2,180,side"` | 생존자 `x,y,방향(도)[,stand\|side\|prone]` 을 `;` 로 잇는다. 첫 값이 음수일 수 있으니 `=` 를 붙인다. `--sim` 을 주면 기본 `--headless` 도 같이 적는다 |
-| `--sim "--view robot1\|robot2\|both\|fix:..."` | 녹화 카메라 (창 모드는 `--headless` 를 빼면 된다) |
+| `--sim "--people=0.0,0.8,90;5.5,3.2,180,side"` | 생존자 `x,y,방향(도)[,stand\|side\|prone]` 을 `;` 로 잇는다. 첫 값이 음수일 수 있으니 `=` 를 붙인다 |
+| `--sim "--view robot1\|robot2\|both\|split\|auto\|fix:..."` | 화면 · 녹화 카메라 (기본 robot1. auto 는 보급로봇이 움직이면 그쪽으로 간다) |
 | `--max-vx 1.0` | robot1 속도 한도 [m/s] |
 | `INT4_BOUNDS`, `INT4_MAP` | 탐색 범위 · 지도 범위 (x최소,x최대,y최소,y최대). `--area` 가 정한다 |
 

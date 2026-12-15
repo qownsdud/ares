@@ -75,16 +75,22 @@ def test_plugin_change_drops_old_plugin_keys():
 
 @pytest.mark.parametrize('stack',['sim','explore','nav','full'])
 @pytest.mark.parametrize('shadow',[False,True])
-def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow):
+@pytest.mark.parametrize('drive',['nav2','dwa'])
+def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow,drive):
     module=load_run()
-    args=module.argument_parser().parse_args(['--log','/tmp/a b','--stack',stack,
+    args=module.argument_parser().parse_args(['--log','/tmp/a b','--stack',stack,'--drive',drive,
             '--slam','shadow' if shadow else 'off','--sim','--headless --lidar1=ray --lidar2 ray'])
     cmds=module.build_commands(args,ROOT,{})
-    if stack!='sim':
+    if stack!='sim' and drive=='nav2':
         assert 'nav2_path_follower.py' in cmds['controller']
         assert 'go2_local_controller' not in str(cmds)
         assert 'cmd_vel_explore' not in str(cmds)
-        assert '--params-file' in cmds['planner'] and 'nav2_inputs.py' in cmds['inputs']
+        assert '--params-file' in cmds['planner']
+    if stack!='sim' and drive=='dwa':          # 탐색 걷기만 Nav2 적용 전 방식. 복귀 · 비켜서기 · 보급로봇용 Nav2 는 그대로 뜬다
+        assert 'dwa_nodes.py controller' in cmds['controller'] and '/cmd_vel:=/robot1/cmd_vel_explore' in cmds['controller']
+        assert '--params-file' not in cmds['planner'] and '--explore-drive dwa' in cmds['bridge']
+    if stack!='sim':
+        assert 'nav2_inputs.py' in cmds['inputs']
         assert '--flat robot1 robot2' in cmds['filter']
         assert 'mission:=true' in cmds['nav'] if stack=='full' else 'mission:=false' in cmds['nav']
         assert ('web' in cmds)==(stack=='full')
@@ -99,6 +105,9 @@ def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow):
 def test_dry_run_does_not_create_log_directory(tmp_path,capsys):
     module=load_run();logs=tmp_path/'not_created'
     assert module.main(['--log',str(logs),'--print-commands'])==0
+    assert not logs.exists()
+    assert 'dwa_nodes.py controller' in capsys.readouterr().out
+    assert module.main(['--log',str(logs),'--print-commands','--drive','nav2'])==0
     assert not logs.exists()
     assert 'nav2_path_follower.py' in capsys.readouterr().out
 
@@ -142,7 +151,8 @@ def test_no_custom_path_algorithm_or_velocity_controller_in_new_runtime():
     assert 'astar_2d(' not in planner and 'dilate_mask(' not in planner
     for name in ('nav2_path_follower.py','nav2_planning.py','nav2_inputs.py'):
         assert 'create_publisher(Twist' not in (ROOT/'int4'/name).read_text()
-    assert 'def unstick(' not in (ROOT/'int4/mission_bridge.py').read_text()
+    bridge=(ROOT/'int4/mission_bridge.py').read_text()          # 몸 빼기는 --explore-drive dwa 탐색 중에만
+    assert bridge.count('self.unstick()')==1 and 'if dwa_explore and self.xy:\n                self.unstick()' in bridge
 
 
 def test_every_new_python_source_compiles():
@@ -245,9 +255,67 @@ def test_version2_defaults_without_any_option(monkeypatch):
     assert Path(args.log).name.startswith('version2_') and Path(args.log).parent==Path.home()/'ares_logs'
     cmds=module.build_commands(args,ROOT,{})
     assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'}
-    assert 'scope_explorer.py' in cmds['planner'] and 'nav2_path_follower.py' in cmds['controller']
+    # 탐색 중 걷기는 Nav2 적용 전 방식 (main 135d138): 원본 SCOPE 탐색기 + DWA 컨트롤러 → /robot1/cmd_vel_explore
+    assert args.drive=='dwa'
+    assert 'scope_explorer_dwa.py' in cmds['planner'] and 'nav2_migration.yaml' not in cmds['planner']
+    assert 'dwa_nodes.py controller' in cmds['controller'] and '/cmd_vel:=/robot1/cmd_vel_explore' in cmds['controller']
+    assert '--explore-drive dwa' in cmds['bridge']
     assert 'mode:=on' in cmds['slam'] and 'time_limit:=0.0' in cmds['nav']
     assert '--area full' in cmds['sim'] and '--no-fire' not in cmds['sim']
     assert 'go2_person_yolo11n_recall.pt --imgsz 640' in cmds['people']
     assert all("ROS_DOMAIN_ID=102" in c for c in cmds.values() if c.startswith(('source','unset')))
     assert all("ROS_DOMAIN_ID=105" in c for n,c in module.build_commands(args,ROOT,{'ROS_DOMAIN_ID':'105'}).items() if n!='web')
+
+
+def test_drive_nav2_keeps_nav2_exploration():
+    """--drive nav2: 탐색도 Nav2 (SCOPE 목표 → ComputePathToPose, nav2_path_follower)"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands','--drive','nav2'])
+    cmds=module.build_commands(args,ROOT,{})
+    assert 'scope_explorer.py' in cmds['planner'] and 'scope_explorer_dwa.py' not in cmds['planner']
+    assert 'nav2_path_follower.py' in cmds['controller'] and '--explore-drive nav2' in cmds['bridge']
+    legacy=module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','nav2','--explorer','legacy']),ROOT,{})
+    assert 't1_nodes.py planner' in legacy['planner']
+
+
+def test_drive_dwa_legacy_explorer_uses_pre_nav2_planner():
+    module=load_run()
+    cmds=module.build_commands(module.argument_parser().parse_args(['--print-commands','--explorer','legacy']),ROOT,{})
+    assert 'dwa_nodes.py planner' in cmds['planner'] and 'dwa_nodes.py controller' in cmds['controller']
+
+
+def test_dwa_files_are_pre_nav2_main_copies():
+    """dwa_nodes.py · scope_explorer_dwa.py 는 Nav2 적용 전 main 의 파일에 머리말만 더한 것 (Nav2 를 부르지 않는다)"""
+    for name in ('dwa_nodes.py','scope_explorer_dwa.py'):
+        src=(ROOT/'int4'/name).read_text()
+        assert 'nav2_planning' not in src and 'Nav2Planning' not in src and 'explore_enable' in src
+    assert 'import go2_local_controller as M' in (ROOT/'int4/dwa_nodes.py').read_text()
+
+
+def test_screens_are_default_and_headless_turns_them_off():
+    """기본: Isaac Sim 창 + RViz + 웹 브라우저. --headless 면 셋 다 없음"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands'])
+    assert not args.headless and '--headless' not in module.build_commands(args,ROOT,{})['sim']
+    gui=module.gui_commands(args,ROOT,{'DISPLAY':':1','ROS_DOMAIN_ID':'104','WEB_PORT':'5180'})
+    assert 'rviz2 -d' in gui['rviz'] and 'version2.rviz' in gui['rviz'] and 'ROS_DOMAIN_ID=104' in gui['rviz']
+    assert (ROOT/'int4/config/version2.rviz').is_file()
+    assert gui['browser']=='xdg-open http://localhost:5180/'
+    off=module.argument_parser().parse_args(['--print-commands','--headless'])
+    assert module.build_commands(off,ROOT,{})['sim'].count('--headless')==1
+    assert module.gui_commands(off,ROOT,{'DISPLAY':':1'})=={}
+    old=module.argument_parser().parse_args(['--print-commands','--sim','--headless --no-fire'])
+    assert module.gui_commands(old,ROOT,{'DISPLAY':':1'})=={}
+    assert module.gui_commands(args,ROOT,{})=={}                       # 화면 (DISPLAY) 이 없으면 띄우지 않는다
+    sim_only=module.argument_parser().parse_args(['--print-commands','--stack','sim'])
+    assert module.gui_commands(sim_only,ROOT,{'DISPLAY':':1'})=={}
+    explore=module.argument_parser().parse_args(['--print-commands','--stack','explore'])
+    assert set(module.gui_commands(explore,ROOT,{'DISPLAY':':1'}))=={'rviz'}
+
+
+def test_camera_follows_scout_by_default():
+    module=load_run()
+    sim=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})['sim']
+    assert '--view robot1' in sim
+    sim=module.build_commands(module.argument_parser().parse_args(['--print-commands','--sim','--view split']),ROOT,{})['sim']
+    assert '--view split' in sim and '--view robot1' not in sim

@@ -6,7 +6,9 @@
      첫 번째 (-50) 는 1 m 움직이면 성공 (웹이 '탐색 중' 으로 바뀐다), 두 번째 (-51) 는 탐색기가 다 돌았다고 하면 성공.
    - 그 밖의 목표 (기지 복귀, 길 비켜서기) → robot1 의 Nav2 (/robot1/nav2_navigate) 로 넘긴다.
    - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
-2) /robot1/cmd_vel 은 여기서만 나간다: 탐색·이동 모두 Nav2 cmd_vel_nav, 멈춤/heartbeat 누락 → 0
+2) /robot1/cmd_vel 은 여기서만 나간다: 이동은 Nav2 cmd_vel_nav, 멈춤/heartbeat 누락 → 0.
+   탐색은 --explore-drive dwa (run.py 기본) 면 예전 DWA 컨트롤러의 cmd_vel_explore 를 통과시키고, A.stuck 초 동안 못 움직이면
+   Nav2 적용 전 main 처럼 2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 몸을 뺀다. --explore-drive nav2 면 Nav2 cmd_vel_nav
 3) /detected_people 에서 새로 확정된 사람만 /victim/candidate 로 한 번씩 (임무 중일 때). 보급로봇을 사람으로 본 것은 뺀다.
    기준: 로봇과 떨어져 3번 이상 봄 + (4번 이상, 또는 신뢰도 0.6 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
@@ -44,7 +46,8 @@ ap.add_argument("--min-hits", type=int, default=4)
 ap.add_argument("--merge", type=float, default=2.0)
 ap.add_argument("--robot-radius", type=float, default=1.0, help="보급로봇 둘레 이 안에서 본 사람은 세지 않는다")
 ap.add_argument("--map-hz", type=float, default=1.0)
-ap.add_argument("--stuck", type=float, default=None, help="Deprecated: set Nav2 progress_checker.movement_time_allowance instead")
+ap.add_argument("--stuck", type=float, default=None, help="dwa: 탐색 중 이 초 동안 못 움직이면 몸 빼기 (기본 10). nav2: 쓰지 않음 (Nav2 progress_checker)")
+ap.add_argument("--explore-drive", choices=("dwa", "nav2"), default="nav2", help="탐색 중 걷기: dwa = 예전 컨트롤러 (/robot1/cmd_vel_explore), nav2 = nav2_path_follower")
 ap.add_argument("--home", type=float, nargs=2, default=[3.4, 1.25], help="robot1 기지")
 ap.add_argument("--home2", type=float, nargs=2, default=[8.0, -1.6], help="robot2 기지")
 ap.add_argument("--slam-on", action="store_true", help="robot1 위치를 SLAM 의 map → robot1/odom 으로 고쳐 쓴다")
@@ -69,7 +72,10 @@ class Bridge(Node):
         self.worker_timeout = float(self.declare_parameter("worker_timeout", 1.0).value)
         self.velocity_timeout = float(self.declare_parameter("velocity_timeout", 0.5).value)
         self.handoff_timeout = float(self.declare_parameter("handoff_timeout", 6.0).value)
-        if A.stuck is not None:
+        self.dwa = A.explore_drive == "dwa"
+        self.stuck = 10.0 if A.stuck is None else A.stuck
+        self.esc, self.still, self.moves = 0.0, None, 0          # dwa 몸 빼기 (Nav2 적용 전 main 의 unstick)
+        if A.stuck is not None and not self.dwa:
             self.get_logger().warning("--stuck is not used: configure the Nav2 progress checker")
         self.mode = "stop"
         self.me = None
@@ -101,6 +107,8 @@ class Bridge(Node):
         self.nav = ActionClient(self, NavigateToPose, "/robot1/nav2_navigate", callback_group=cb)
         sub = lambda t, n, f, q=10: self.create_subscription(t, n, f, q, callback_group=cb)  # noqa: E731
         sub(Twist, "/robot1/cmd_vel_nav", self.relay_velocity)
+        if self.dwa:
+            sub(Twist, "/robot1/cmd_vel_explore", self.relay_explore)
         sub(String, "/robot1/explore_planner_status", lambda m: self.worker_reports.__setitem__("planner", (m.data, time.monotonic())))
         sub(String, "/robot1/explore_follower_status", lambda m: self.worker_reports.__setitem__("follower", (m.data, time.monotonic())))
         sub(Bool, "/robot1/nav2_inputs_ready", lambda m: setattr(self, "inputs_report", (m.data, time.monotonic())))
@@ -139,6 +147,7 @@ class Bridge(Node):
             if self.gate.enabled != desired:
                 self.gate = Gate(self.gate.session, self.gate.epoch+1, desired)
             self.mode = mode
+            self.esc, self.still = 0.0, None
             self.en.publish(Bool(data=desired))  # compatibility/observability
             self.gate_pub.publish(String(data=self.gate.encode()))
             if mode == "stop":
@@ -151,6 +160,8 @@ class Bridge(Node):
         return CancelResponse.ACCEPT
 
     def workers_ready(self, idle=False):
+        if self.dwa:          # 예전 탐색기 · 컨트롤러는 상태를 보고하지 않는다: /robot1/explore_enable 만 따른다
+            return True
         now = time.monotonic()
         return all(name in self.worker_reports
                    and now-self.worker_reports[name][1] < self.worker_timeout
@@ -175,7 +186,7 @@ class Bridge(Node):
 
     def relay_velocity(self, msg):
         with self.command_lock:
-            explore_ok = self.mode == "explore" and self.workers_ready()
+            explore_ok = self.mode == "explore" and not self.dwa and self.workers_ready()
             nav_ok = (self.mode == "nav" and self.nav1_ticket is not None
                       and self.nav1_ticket.accepted and not self.nav1_ticket.done
                       and not self.nav1_pool.fault)
@@ -183,14 +194,51 @@ class Bridge(Node):
                 self.last_velocity = time.monotonic()
                 self.cmd.publish(msg)
 
+    def relay_explore(self, msg):
+        """dwa: 탐색 중에만, 몸 빼는 중이 아닐 때 예전 컨트롤러의 속도를 그대로 낸다 (Nav2 적용 전 main 과 같음)"""
+        with self.command_lock:
+            if self.mode == "explore" and not self.esc:
+                self.last_velocity = time.monotonic()
+                self.cmd.publish(msg)
+
+    def unstick(self):
+        """dwa 탐색 중: A.stuck 초 동안 0.25 m 안에 머물고 0.6 rad 도 못 돌면 잔해에 걸린 것 →
+        2.5 초 동안 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 힘껏 뺀다 (Nav2 적용 전 main 135d138 의 unstick 그대로)"""
+        t = self.get_clock().now().nanoseconds / 1e9
+        if self.esc:
+            if t < self.esc:
+                v = Twist()
+                v.linear.x, v.linear.y = ((-0.8, 0.0), (-0.6, 0.6), (-0.6, -0.6), (0.8, 0.0))[self.moves % 4]
+                self.last_velocity = time.monotonic()
+                self.cmd.publish(v)
+                return
+            self.esc = 0.0
+            self.moves += 1
+            self.still = None
+            self.cmd.publish(Twist())
+        if self.still is None or math.dist(self.xy, self.still[1]) > 0.25:
+            self.still = (t, self.xy, self.yaw)
+            return
+        turned = abs(math.atan2(math.sin(self.yaw - self.still[2]), math.cos(self.yaw - self.still[2])))
+        if turned > 0.6:
+            self.still = (t, self.still[1], self.yaw)
+            return
+        if t - self.still[0] > self.stuck:
+            self.esc = t + 2.5
+            self.get_logger().warning(f"정찰로봇이 ({self.xy[0]:.1f}, {self.xy[1]:.1f}) 에서 {self.stuck:.0f}초 못 움직임 → 몸 빼기 {self.moves % 4 + 1}")
+
     def tick(self):
         # Heartbeat/command loss closes the output. Never leave the simulator
         # holding the last nonzero Twist when a process/server disappears.
         self.nav1_pool.check_timeouts()
         self.nav2_pool.check_timeouts()
         with self.command_lock:
+            dwa_explore = self.dwa and self.mode == "explore"
+            if dwa_explore and self.xy:
+                self.unstick()
             worker_ok = self.mode != "explore" or self.workers_ready()
-            if (self.mode == "stop" or not worker_ok or not self.inputs_ready()
+            inputs_ok = dwa_explore or self.inputs_ready()          # 예전 컨트롤러는 깊이 · 라이다를 직접 본다 (Nav2 입력 점검과 무관)
+            if (self.mode == "stop" or not worker_ok or not inputs_ok
                     or self.nav1_pool.fault
                     or time.monotonic()-self.last_velocity > self.velocity_timeout):
                 self.cmd.publish(Twist())

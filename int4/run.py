@@ -4,11 +4,13 @@
     python3 int4/run.py                     기본값으로 실행 (아래)
     python3 int4/run.py --print-commands    띄울 명령만 보여 준다 (아무것도 만들거나 켜지 않음)
 
-기본값: 이동 Nav2 (길 ComputePathToPose, 걷기 FollowPath, 막힘 BackUp/Spin/Wait), 탐색기 SCOPE,
+기본값: 탐색 중 걷기는 Nav2 적용 전 방식 (--drive dwa: SCOPE 원본 A* 길 + 예전 DWA 컨트롤러, 끼면 관제 다리가 몸 빼기),
+기지 복귀 · 비켜서기 · 보급로봇은 Nav2. --drive nav2 = 탐색도 Nav2 (길 ComputePathToPose, 걷기 FollowPath, 막힘 BackUp/Spin/Wait). 탐색기 SCOPE,
 SLAM on (slam_toolbox 지도 · 위치), 병원 전체 구역, 시간 제한 없음, 불 맵, YOLO recall (640),
 ROS_DOMAIN_ID 102 (환경변수로 덮어씀), 로그 ~/ares_logs/version2_<날짜_시간>.
+화면: Isaac Sim 창 (정찰로봇을 따라감, --sim "--view robot2|both|split|auto" 로 바꿈) + RViz (int4/config/version2.rviz) + 웹 (브라우저로 연다). 화면 없이 돌리려면 --headless.
 예전 방식: --explorer legacy, --slam shadow|off, --area part, --time-limit 초, --yolo base --imgsz 416,
-불 효과 끄기 --sim "--headless --no-fire".
+불 효과 끄기 --sim "--no-fire".
 환경변수: ROS_DOMAIN_ID, ISAACSIM_DIR, YOLO_PY, YOLO_WEIGHTS, WEB_PORT, SCOPE_PYLIBS.
 중요 프로세스 (CRITICAL) 가 죽으면 스택 전체를 멈춘다: 액션 클라이언트를 그냥 다시 띄우면
 Nav2 에 이미 받아들여진 이동 목표의 주인이 사라질 수 있다.
@@ -32,11 +34,15 @@ def argument_parser():
     p.add_argument("--log", default=str(Path.home()/"ares_logs"/time.strftime("version2_%Y%m%d_%H%M%S")),
                    help="기록 폴더 (기본 ~/ares_logs/version2_<날짜_시간>)")
     p.add_argument("--stack", default="full", choices=("sim", "explore", "nav", "full"))
-    p.add_argument("--sim", default="--headless", help="sim_2robots.py arguments")
+    p.add_argument("--sim", default="", help="sim_2robots.py arguments (예: \"--view robot1 --no-fire\")")
+    p.add_argument("--headless", action="store_true",
+                   help="화면 없이: Isaac Sim 창 · RViz · 브라우저를 띄우지 않는다 (기본은 셋 다 띄움)")
     p.add_argument("--slam", default="on", choices=("off", "shadow", "on"),
                    help="slam_toolbox: shadow = 옆에서 지도만 만들어 비교, on = SLAM 지도와 위치로 실제 주행")
     p.add_argument("--explorer", default="scope", choices=("legacy", "scope"),
-                   help="정찰로봇이 갈 곳을 고르는 방식: legacy = version1 탐색기, scope = int4/scope_explorer.py. 길 · 이동은 둘 다 Nav2")
+                   help="정찰로봇이 갈 곳을 고르는 방식: legacy = version1 탐색기, scope = SCOPE. 길 · 걷기는 --drive 가 정한다")
+    p.add_argument("--drive", default="dwa", choices=("dwa", "nav2"),
+                   help="정찰로봇이 탐색할 때 걷는 방식: dwa = Nav2 적용 전 (main 135d138) 원본 길 + DWA 컨트롤러, nav2 = Nav2 FollowPath · Spin")
     p.add_argument("--area", default="full", choices=("part", "full"),
                    help="part = 로비 둘레 (version1 과 같음), full = 병원 전체 (약 76 x 42 m)")
     p.add_argument("--yolo", default="recall", choices=("recall", "base"),
@@ -80,6 +86,10 @@ def build_commands(args, root: Path, env=None):
     weights = env.get("YOLO_WEIGHTS") or str(yolo_weights(args.yolo, root, dry_run=args.print_commands))
     web = env.get("WEB_PORT", "5175")
     sim_args = shlex.split(args.sim)
+    if args.headless and "--headless" not in sim_args:
+        sim_args = ["--headless", *sim_args]
+    if not any(a == "--view" or a.startswith("--view=") for a in sim_args):
+        sim_args += ["--view", "robot1"]          # 화면 · 녹화 카메라는 정찰로봇을 따라간다 (auto 는 보급로봇이 움직이면 그쪽으로 간다)
     area = ""
     if args.area == "full":
         # RTX 라이다는 되돌아오지 않은 빛을 빈칸으로 봐서 벽 너머까지 빈 땅으로 찍는다 → 광선 라이다
@@ -124,23 +134,47 @@ def build_commands(args, root: Path, env=None):
                 f"mission:={'true' if args.stack == 'full' else 'false'}",
                 f"rosbridge:={'true' if args.stack == 'full' else 'false'}",
                 f"time_limit:={args.time_limit}", f"max_vx:={args.max_vx}")
-        commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
-                "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,
-                configured_node=True, remap=fused)
-        if args.explorer == "scope":          # 목표만 SCOPE 가 고르고, 길은 Nav2 ComputePathToPose, 이동은 nav2_path_follower (FollowPath)
-            commands["planner"] = py("scope_explorer.py", "--base-frame", "robot1/base", configured_node=True, remap=fused)
-        commands["controller"] = py("nav2_path_follower.py", configured_node=True)
+        if args.drive == "dwa":          # Nav2 적용 전 그대로: 탐색기가 원본 A* 로 길을 내고 DWA 컨트롤러가 /robot1/cmd_vel_explore 로 걷는다
+            commands["planner"] = py("dwa_nodes.py", "planner", "--base-frame", "robot1/base",
+                    "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side, remap=fused)
+            if args.explorer == "scope":
+                commands["planner"] = py("scope_explorer_dwa.py", "--base-frame", "robot1/base", remap=fused)
+            commands["controller"] = py("dwa_nodes.py", "controller", "--depth-topic", "/robot1/camera/depth/image_raw",
+                    "--camera-info-topic", "/robot1/camera/camera_info", "--base-frame", "robot1/base",
+                    "--scan-topic", "/robot1/scan", "--max-vx", args.max_vx, "--wall-side", args.wall_side,
+                    remap=("-r", "/cmd_vel:=/robot1/cmd_vel_explore"))
+        else:
+            commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",
+                    "--goal-timeout", "35.0", "--replan-period", "1.2", "--wall-side", args.wall_side,
+                    configured_node=True, remap=fused)
+            if args.explorer == "scope":          # 목표만 SCOPE 가 고르고, 길은 Nav2 ComputePathToPose, 이동은 nav2_path_follower (FollowPath)
+                commands["planner"] = py("scope_explorer.py", "--base-frame", "robot1/base", configured_node=True, remap=fused)
+            commands["controller"] = py("nav2_path_follower.py", configured_node=True)
         commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
                 "--weights", weights, "--imgsz", args.imgsz, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
                 "--depth-topic", "/robot1/camera/depth/image_raw", "--camera-info-topic",
                 "/robot1/camera/camera_info", *sim_time)
-        commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []),
+        commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []), "--explore-drive", args.drive,
                                 configured_node=True, remap=fused)
     if args.stack != "sim" and args.slam != "off":   # --stack sim = 시뮬레이터만 (두 PC 실행 때 PC2 의 SLAM 과 겹치지 않게)
         commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
     if args.stack == "full":
         commands["web"] = f"cd {q(root/'ui_web')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
     return commands
+
+
+def gui_commands(args, root: Path, env=None):
+    """화면 (기본): RViz 와 웹 브라우저. 스택 감시 대상이 아니다 (창을 닫아도 스택은 계속 돈다).
+    --headless, 화면 (DISPLAY) 이 없을 때, --stack sim 이면 띄우지 않는다. 시뮬레이터 창은 sim 명령이 띄운다"""
+    env = os.environ if env is None else env
+    if args.headless or args.stack == "sim" or "--headless" in shlex.split(args.sim) or not env.get("DISPLAY"):
+        return {}
+    domain = env.get("ROS_DOMAIN_ID", "102")
+    out = {"rviz": f"source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID={shlex.quote(domain)} && exec "
+                   + shlex.join(["rviz2", "-d", str(root/"int4/config/version2.rviz"), "--ros-args", "-p", "use_sim_time:=true"])}
+    if args.stack == "full":
+        out["browser"] = shlex.join(["xdg-open", f"http://localhost:{env.get('WEB_PORT', '5175')}/"])
+    return out
 
 
 def stop_processes(processes):
@@ -174,12 +208,12 @@ def main(argv=None):
     root = Path(__file__).resolve().parent.parent
     commands = build_commands(args, root)
     if args.print_commands:
-        print("\n".join(f"{name}: {cmd}" for name, cmd in commands.items()))
+        print("\n".join(f"{name}: {cmd}" for name, cmd in {**commands, **gui_commands(args, root)}.items()))
         return 0
     logs = Path(args.log).expanduser().resolve()
     logs.mkdir(parents=True, exist_ok=True)
     note = Path(args.note).expanduser() if args.note else root/"NIGHT_LOG.md"
-    processes, starts = {}, {}
+    processes, starts, screens = {}, {}, {}
     stopping = False
     def signal_stop(_signum, _frame):
         nonlocal stopping
@@ -209,6 +243,11 @@ def main(argv=None):
             if name != "sim":
                 start(name)
         (logs/"up").write_text(str(time.time()))  # spawned, not Nav2 lifecycle-ready
+        for name, command in gui_commands(args, root).items():          # 감시하지 않는다: 창을 닫아도 스택은 그대로
+            with open(logs/f"{name}.log", "ab") as stream:
+                screens[name] = subprocess.Popen(["bash", "-c", command], stdout=stream, stderr=subprocess.STDOUT,
+                                                 start_new_session=True)
+            print(time.strftime("%H:%M:%S"), "화면", name, flush=True)
         while not stopping:
             time.sleep(0.5)
             for name, process in list(processes.items()):
@@ -236,6 +275,7 @@ def main(argv=None):
         (logs/"up").unlink(missing_ok=True)
         (logs/"rec.ctl").unlink(missing_ok=True)
         stop_processes(processes)
+        stop_processes({k: v for k, v in screens.items() if k != "browser"})          # 브라우저 탭은 사용자 것이라 닫지 않는다
     return 0
 
 

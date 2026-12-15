@@ -19,8 +19,7 @@ from ros_doubles import (install, Node, Value, OccupancyGrid, Twist, Path as Nav
 ROOT=Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def bridge(monkeypatch):
+def make_bridge(monkeypatch,drive='nav2'):
     install(monkeypatch)
     tree=ast.parse((ROOT/'int4/mission_bridge.py').read_text())
     cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Bridge')
@@ -30,13 +29,23 @@ def bridge(monkeypatch):
         'OccupancyGrid':OccupancyGrid,'NavigateToPose':action(NavigateGoal),
         'ActionClient':ActionClient,'ActionServer':lambda *a,**k:None,'ReentrantCallbackGroup':lambda:None,
         'VictimCandidate':Value,'Odometry':Value,'Image':Value,'Q':None,'LATCH':None,
-        'A':NS(stuck=None,map_hz=1,home=[3.4,1.25],home2=[8.0,-1.6],slam_on=False),'os':__import__('os'),
+        'A':NS(stuck=None,explore_drive=drive,map_hz=1,home=[3.4,1.25],home2=[8.0,-1.6],slam_on=False),'os':__import__('os'),
         'BackUp':action(BackupGoal),'Spin':action(SpinGoal),'Wait':action(WaitGoal),'Duration':Duration,'TFMessage':Value,'rclpy':NS(ok=lambda:True),
         'CancelResponse':NS(ACCEPT=1),'GoalStatus':NS(STATUS_SUCCEEDED=4),'clean':lambda m:m}
     exec(compile(ast.Module(body=[cls],type_ignores=[]),'bridge_class_only','exec'),ns)
     node=ns['Bridge']()
     node.inputs_report=(True,time.monotonic())
     return node
+
+
+@pytest.fixture
+def bridge(monkeypatch):
+    return make_bridge(monkeypatch)
+
+
+@pytest.fixture
+def dwa_bridge(monkeypatch):
+    return make_bridge(monkeypatch,'dwa')
 
 
 def acknowledge(node,gate=None,idle=False,healthy=True):
@@ -309,3 +318,54 @@ def test_unknown_nav2_state_stops_return_and_says_why(bridge):
     result=bridge.execute(h)
     assert h.status=='abort' and result.error_code==9000
     assert 'robot1 정지' in result.error_msg and 'ownership unknown' in result.error_msg and bridge.mode=='stop'
+
+
+def test_dwa_relays_old_controller_only_while_exploring(dwa_bridge):
+    """--explore-drive dwa: 탐색 중에는 예전 컨트롤러 (/robot1/cmd_vel_explore) 를 통과시키고, Nav2 cmd_vel_nav 는 탐색에 쓰지 않는다"""
+    b=dwa_bridge
+    cmd=Twist();cmd.linear.x=.6
+    count=len(b.cmd.messages);b.relay_explore(cmd)
+    assert len(b.cmd.messages)==count          # 멈춤 상태
+    b.set_mode('explore')
+    b.inputs_report=(False,0.0)               # Nav2 입력 점검이 꺼져 있어도 예전 컨트롤러는 걷는다
+    b.relay_explore(cmd);assert b.cmd.messages[-1].linear.x==.6
+    b.tick();assert b.cmd.messages[-1].linear.x==.6          # 방금 받은 명령은 끊지 않는다
+    nav=Twist();nav.linear.x=.3
+    count=len(b.cmd.messages);b.relay_velocity(nav)
+    assert len(b.cmd.messages)==count
+    b.set_mode('stop');b.relay_explore(cmd)
+    assert b.cmd.messages[-1].linear.x==0
+
+
+def test_dwa_handoff_needs_no_worker_reports(dwa_bridge):
+    assert dwa_bridge.worker_reports=={} and dwa_bridge.workers_ready(idle=True)
+    assert dwa_bridge.wait_for_handoff(lambda:True)
+
+
+def test_dwa_unstick_backs_out_after_stuck_seconds(dwa_bridge):
+    """Nav2 적용 전 main 의 몸 빼기: 10초 동안 0.25 m 안 · 0.6 rad 안이면 2.5초 동안 뒤로"""
+    b=dwa_bridge;b.set_mode('explore');b.xy=(1.0,2.0);b.yaw=0.0
+    b.now_ns=0;b.tick()
+    b.now_ns=int(9.0e9);b.tick();assert not b.esc
+    b.now_ns=int(10.5e9);b.tick();assert b.esc==pytest.approx(13.0)
+    b.now_ns=int(11.0e9);b.tick()
+    assert b.cmd.messages[-1].linear.x==-0.8
+    cmd=Twist();cmd.linear.x=.6;b.relay_explore(cmd)
+    assert b.cmd.messages[-1].linear.x==-0.8   # 몸 빼는 동안 컨트롤러 명령은 막는다
+    b.now_ns=int(13.5e9);b.tick();assert not b.esc and b.moves==1
+
+
+def test_dwa_turning_in_place_is_not_stuck(dwa_bridge):
+    b=dwa_bridge;b.set_mode('explore');b.xy=(0.0,0.0);b.yaw=0.0
+    b.now_ns=0;b.tick()
+    for k in range(1,25):
+        b.yaw=0.7*k;b.now_ns=int(k*1e9);b.tick()
+    assert not b.esc
+
+
+def test_nav2_bridge_ignores_cmd_vel_explore(bridge):
+    assert not bridge.dwa and '/robot1/cmd_vel_explore' not in bridge.subscriptions
+
+
+def test_dwa_bridge_listens_to_cmd_vel_explore(dwa_bridge):
+    assert dwa_bridge.subscriptions['/robot1/cmd_vel_explore']==dwa_bridge.relay_explore
