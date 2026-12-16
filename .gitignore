@@ -35,7 +35,6 @@ Collected_*/
 
 # IDE & OS
 .vscode/
-.claude/
 .idea/
 .DS_Store
 *.swp
@@ -53,5 +52,5 @@ int4/out/
 node_modules
 
 # Synthetic fire hard-negative datasets and training runs
-/isaacpjt/runs/
+/isaacpjt/runs/fire_hardneg_*/
 /isaacpjt/data/fire_vending_negatives/
