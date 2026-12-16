@@ -639,9 +639,10 @@ class Go2LocalController(Node):
                 if np.any(near):
                     obs_xy = np.vstack((obs_xy.reshape(-1, 2), np.column_stack((mx[near], my[near])).astype(np.float32)))
 
-        if DWA["step_cells"] and self._step_xy.shape[0] and now_sim - self._step_t < 2.0:
+        step_xy = self._step_xy          # 한 번만 읽는다: 받는 쪽 (다른 스레드) 이 중간에 바꾸면 x, y 길이가 달라져 죽는다 (12/16 V0_C4_2)
+        if DWA["step_cells"] and step_xy.shape[0] and now_sim - self._step_t < 2.0:
             # 매퍼가 5 Hz 로 주는 로봇 둘레 3 m 의 딛을 수 없는 칸 (E39 안 B). 부풀리기 없이 점으로 넣고 몸 폭 띠 검사에 맡긴다
-            dx, dy = self._step_xy[:, 0] - rx, self._step_xy[:, 1] - ry
+            dx, dy = step_xy[:, 0] - rx, step_xy[:, 1] - ry
             mx = math.cos(yaw) * dx + math.sin(yaw) * dy
             my = -math.sin(yaw) * dx + math.cos(yaw) * dy
             near = np.hypot(mx, my) < 2.6

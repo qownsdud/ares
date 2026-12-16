@@ -41,7 +41,9 @@ def rtf(after_t=0.0):
 def main():
     runs = PLAN["runs"]; timeout = float(PLAN.get("timeout", 180)); first = runs[0]
     sess = {}; c0 = commands(LOG, first["course"], first.get("max_vx", 1.0), window=PLAN.get("window", False), rays=PLAN.get("rays", False))
-    (LOG / "sim.log").unlink(missing_ok=True); start("sim", c0["sim"], LOG / "sim.log", sess)
+    for f in ("trace.csv", "sim.log"):           # 이어 돌릴 때 앞 세션 기록을 덮어쓰지 않는다 (12/16: 덮어써서 7번을 다시 돌림)
+        if (LOG / f).exists(): (LOG / f).rename(LOG / f"{Path(f).stem}_{time.strftime('%H%M%S')}{Path(f).suffix}")
+    start("sim", c0["sim"], LOG / "sim.log", sess)
     try:
         while "[READY]" not in (LOG / "sim.log").read_text(errors="ignore"):
             if sess["sim"].poll() is not None: raise SystemExit("시뮬이 READY 전에 끝남")
