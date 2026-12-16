@@ -370,3 +370,14 @@ def test_step_layer_frame_rule():
     sy,sx,oy,ox=S.frame_step_cells(gx,gy,z,np.full_like(z,2.5))
     assert len(sy)==0 and len(oy)==0
     assert S.HIT<S.OCC<=2*S.HIT          # 한 장으로는 막히지 않고 두 장이면 막힌다
+
+
+def test_step_dwa_option_needs_step_layer():
+    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. 기본 끔."""
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    off,alone,both=cmd(),cmd('--step-dwa'),cmd('--step-layer','--step-dwa')
+    assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
+    assert alone==off
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
+    assert 'INT4_STEP_DWA=1 && exec ' in both['controller']

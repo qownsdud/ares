@@ -35,7 +35,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -52,8 +52,11 @@ DWA_DEFAULTS = dict(
     wz_max=0.95,          # 최대 회전 [rad/s]
     depth_memory=0.0,     # 0 = 깊이 장애물은 그 순간 한 장만. >0 = 그 초 안에 본 깊이 장애물 칸 (5 cm) 도 채점에 넣는다
     depth_z_min=0.14,     # 깊이 장애물로 보는 가장 낮은 높이 [m]
+    step_cells=False,     # True = 매퍼의 딛을 수 없는 칸 (E39 안 B, /robot1/step_cells) 도 장애물 점으로 채점 (run.py --step-dwa)
 )
 DWA = {**DWA_DEFAULTS, **json.loads(os.environ.get("ARES_DWA") or "{}")}
+if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
+    DWA["step_cells"] = True
 unknown = set(DWA) - set(DWA_DEFAULTS)
 if unknown:
     raise SystemExit(f"ARES_DWA: 모르는 이름 {sorted(unknown)} (쓸 수 있는 것: {sorted(DWA_DEFAULTS)})")
@@ -148,6 +151,10 @@ class Go2LocalController(Node):
         self.create_subscription(
             Image, depth_topic, self._on_depth, qos_profile_sensor_data, callback_group=self._depth_cb_group
         )
+        self._step_xy = np.zeros((0, 2), np.float32)            # 매퍼의 딛을 수 없는 칸 중심 (map, x · y)
+        self._step_t = -1e9
+        if DWA["step_cells"]:
+            self.create_subscription(Float32MultiArray, "/robot1/step_cells", self._on_step_cells, 1, callback_group=self._lidar_cb_group)
 
         self._cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self._replan_pub = self.create_publisher(String, "/planner/replan_request", 10)
@@ -261,6 +268,10 @@ class Go2LocalController(Node):
             self._lidar_obs_xy = obs_xy
             self._lidar_clr = (front, left, right, rear)
             self._has_sensor = True
+
+    def _on_step_cells(self, msg: Float32MultiArray) -> None:
+        self._step_xy = np.asarray(msg.data, dtype=np.float32).reshape(-1, 2)
+        self._step_t = self._now_sec()
 
     def _on_depth(self, msg: Image) -> None:
         """3D height-filtered Depth obstacles (z >= 0.24m) + climbable rough-floor detector."""
@@ -627,6 +638,15 @@ class Go2LocalController(Node):
                 near = (np.hypot(mx, my) < 2.6)
                 if np.any(near):
                     obs_xy = np.vstack((obs_xy.reshape(-1, 2), np.column_stack((mx[near], my[near])).astype(np.float32)))
+
+        if DWA["step_cells"] and self._step_xy.shape[0] and now_sim - self._step_t < 2.0:
+            # 매퍼가 5 Hz 로 주는 로봇 둘레 3 m 의 딛을 수 없는 칸 (E39 안 B). 부풀리기 없이 점으로 넣고 몸 폭 띠 검사에 맡긴다
+            dx, dy = self._step_xy[:, 0] - rx, self._step_xy[:, 1] - ry
+            mx = math.cos(yaw) * dx + math.sin(yaw) * dy
+            my = -math.sin(yaw) * dx + math.cos(yaw) * dy
+            near = np.hypot(mx, my) < 2.6
+            if np.any(near):
+                obs_xy = np.vstack((obs_xy.reshape(-1, 2), np.column_stack((mx[near], my[near])).astype(np.float32)))
 
         best_theta, best_free, _ = self._evaluate_dwa_headings(obs_xy, yaw_err)
         self._prev_best_theta = best_theta

@@ -73,6 +73,13 @@ if kind == "mapper":
                 self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
                 if STEP:
                     self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.10 m, 2.0 m 안 점, 두 장 이상 → 100")
+                self.step_at = None
+                if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
+                    from std_msgs.msg import Float32MultiArray
+                    self.step_msg = Float32MultiArray
+                    self.step_pub = self.create_publisher(Float32MultiArray, "/robot1/step_cells", 1)
+                    self.create_timer(0.2, self._publish_step_cells, callback_group=self._pub_cb_group)
+                    self.get_logger().info("[STEP] /robot1/step_cells 발행 (3 m, 5 Hz)")
                 self._tf_listener.unregister()
                 self.tfn = M.rclpy.create_node("mapper_tf")
                 self._tf_listener = M.TransformListener(self._tf_buffer, self.tfn, spin_thread=True)
@@ -132,12 +139,26 @@ if kind == "mapper":
                     self._depth_seen[oy, ox] = True
                     self.grow(bx, by, 2.5)
                     self._dirty = True
+                    self.step_at = (bx, by)
                 self.step_n += 1
                 self.step_ms += (time.perf_counter() - t0) * 1000
                 now = time.time()
                 if now - self.step_log > 10.0:
                     self.step_log = now
                     self.get_logger().info(f"[STEP] 장면 {self.step_n}, 평균 {self.step_ms / self.step_n:.1f} ms, 막힌 칸 {int((self.step >= step_layer.OCC).sum())}")
+
+            def _publish_step_cells(self):
+                if self.step_at is None:
+                    return
+                bx, by = self.step_at
+                r = int(3.0 * self._inv_res)
+                i, j = int((by - self._y_min) * self._inv_res), int((bx - self._x_min) * self._inv_res)
+                i0, j0 = max(0, i - r), max(0, j - r)
+                with self._lock:
+                    yy, xx = np.nonzero(self.step[i0:i + r + 1, j0:j + r + 1] >= step_layer.OCC)
+                xy = np.column_stack((self._x_min + (xx + j0 + 0.5) * self._res, self._y_min + (yy + i0 + 0.5) * self._res))
+                xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
+                self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
 
             def save_map_files(self, tag="latest"):
                 out = super().save_map_files(tag)
