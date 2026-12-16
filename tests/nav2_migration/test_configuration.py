@@ -343,3 +343,30 @@ def test_people_value_may_start_with_minus():
         assert args.people==ppl
         sim=module.build_commands(args,ROOT,{})['sim']
         assert ppl in sim
+
+
+def test_step_layer_option_sets_mapper_env_only():
+    """--step-layer: 매퍼에만 INT4_STEP=1. 기본은 꺼짐 (다른 명령은 그대로)."""
+    module=load_run()
+    off=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})
+    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer']),ROOT,{})
+    assert 'INT4_STEP' not in off['mapper']
+    assert 'INT4_STEP=1 && exec ' in on['mapper']
+    assert {k:v for k,v in on.items() if k!='mapper'}=={k:v for k,v in off.items() if k!='mapper'}
+
+
+def test_step_layer_frame_rule():
+    """E39 안 B: 바닥 위 0.15 m 막대 · 받침은 딛을 수 없음, 평지 · 0.08 m 판 · 경사 (0.05 m / 0.3 m) 는 딛을 수 있음, 2 m 밖 점은 버림."""
+    import sys, numpy as np
+    sys.path.insert(0,str(ROOT/'int4'))
+    import step_layer as S
+    H=np.zeros((60,60),np.float32); H[20:22,5:55]=0.15; H[40:50,40:50]=0.08; H[5:15,30:36]=np.linspace(0,0.05,6)
+    yy,xx=np.mgrid[0:60,0:60]; gx=np.repeat(xx.ravel(),2); gy=np.repeat(yy.ravel(),2); z=np.repeat(H.ravel(),2)
+    sy,sx,oy,ox=S.frame_step_cells(gx,gy,z,np.zeros_like(z))
+    got=np.zeros(H.shape,bool); got[sy,sx]=True
+    assert got[20:22,8:52].all()
+    assert not got[:18].any() and not got[24:].any()
+    assert len(oy)==60*60-got.sum()
+    sy,sx,oy,ox=S.frame_step_cells(gx,gy,z,np.full_like(z,2.5))
+    assert len(sy)==0 and len(oy)==0
+    assert S.HIT<S.OCC<=2*S.HIT          # 한 장으로는 막히지 않고 두 장이면 막힌다

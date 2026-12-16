@@ -62,6 +62,7 @@ def argument_parser(description=None):
     p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
+    p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.10 m 넘게 높으면 100 (기본 끔)")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
     p.add_argument("--people", default="", help="생존자 x,y,방향(도)[,stand|side|prone] 을 ; 로 잇는다 (= --sim \"--people=...\")")
@@ -152,6 +153,8 @@ def build_commands(args, root: Path, env=None):
                 "--odom-frame", "robot1/odom", "--base-frame", "robot1/base", "--min-obstacle-z", "0.12",
                 "--max-obstacle-z", "1.65", "--depth-max-range", "2.8", "--lidar-max-range", "12.0",
                 "--autosave-interval", "20.0")
+        if getattr(args, "step_layer", False):          # E39: 매퍼 환경변수 INT4_STEP=1
+            commands["mapper"] = commands["mapper"].replace(" && exec ", " INT4_STEP=1 && exec ", 1)
         commands["inputs"] = py("nav2_inputs.py", configured_node=True)
         commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
                 f"mission:={'true' if args.stack == 'full' else 'false'}",

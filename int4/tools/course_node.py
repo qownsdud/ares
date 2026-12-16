@@ -78,6 +78,7 @@ class Course(M.Go2GlobalPlanner):
             n = max(2, int(math.hypot(gx - rx, gy - ry) / 0.2)); path = [(rx + (gx - rx) * k / n, ry + (gy - ry) * k / n) for k in range(n + 1)]
             self.res["straight"] = self.res.get("straight", 0) + 1
         self._path_world = path; self._publish_path(); self._publish_state("GO")
+        self.res.setdefault("paths", []).append([round(now - self.t0, 2), [[round(x, 3), round(y, 3)] for x, y in path]])          # A* 길 (받침과의 거리 계산용)
 
     def _teleport(self, now):
         sx, sy, syaw = self.c["start"]

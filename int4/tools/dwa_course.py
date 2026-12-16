@@ -3,6 +3,7 @@
 
     dwa_course.py <기록 폴더> <계획.json>
 계획.json: {"runs": [{"name": "base", "course": "C1", "rep": 1, "dwa": {...ARES_DWA...}, "max_vx": 1.0}, ...], "timeout": 180}
+  "step": true 면 매퍼의 딛을 수 있는 칸 판단 (--step-layer) 을 켠다.
   dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만. "record": true 면 그 한 번을 isaac.mp4 로 녹화. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
 시뮬: 병원 전체, 화면 없음, 사람 없음, robot2 는 먼 방에 세워 둠, SLAM 끔 (매퍼 지도만), --teleport. 컨트롤러 출력은 관제 다리 없이 바로 /robot1/cmd_vel.
 기록: <기록>/sim.log · trace.csv (전체), 한 번마다 폴더에 course.log · mapper.log · controller.log · dwa_ticks.csv · result.json
@@ -18,9 +19,9 @@ LOG = Path(sys.argv[1]).expanduser().resolve(); PLAN = json.loads(Path(sys.argv[
 STOP = LOG / "STOP"          # 이 파일이 생기면 지금 한 번을 끝내고 멈춘다
 
 
-def commands(log, course, max_vx):
+def commands(log, course, max_vx, step=False):
     sx, sy, syaw = COURSES[course]["start"]
-    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", "--headless", "--max-vx", str(max_vx),
+    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", "--headless", "--max-vx", str(max_vx), *(["--step-layer"] if step else []),
                                       f"--sim=--spawns={sx},{sy},{syaw};19.0,30.0,0 --no-people --teleport"])
     return build_commands(a, ROOT)
 
@@ -53,7 +54,7 @@ def main():
             d = LOG / f"{run['name']}_{run['course']}_{run['rep']}"
             if (d / "result.json").exists(): continue
             d.mkdir(exist_ok=True); (d / "teleported").unlink(missing_ok=True); (d / "run.json").write_text(json.dumps(run, ensure_ascii=False))
-            c = commands(d, run["course"], run.get("max_vx", 1.0)); ros = c["mapper"].split("exec ")[0]
+            c = commands(d, run["course"], run.get("max_vx", 1.0), run.get("step", False)); ros = c["mapper"].split("exec ")[0]
             procs = {}
             start("course", ros + "exec " + shlex.join(["python3", str(H / "course_node.py"), run["course"], str(d / "result.json"), "--timeout", str(timeout),
                                                           "--ros-args", "-p", "use_sim_time:=true"]), d / "course.log", procs)
@@ -62,7 +63,7 @@ def main():
             if not (d / "teleported").exists():
                 print(time.strftime("%H:%M:%S"), d.name, "출발점에 못 섬", flush=True); stop_processes(procs); (d / "result.json").write_text(json.dumps(dict(arrived=False, why="teleport 실패"))); continue
             if run.get("record"): (LOG / "rec.ctl").write_text(str(d / "isaac.mp4"))          # 시뮬 화면 녹화 (robot1 을 따라감)
-            start("mapper", c["mapper"], d / "mapper.log", procs)
+            start("mapper", c["mapper"].replace(" && exec ", " INT4_GRID_DUMP=1 && exec ", 1), d / "mapper.log", procs)          # 65 · 100 을 가르는 격자도 저장
             ctl = c["controller"].replace("/cmd_vel:=/robot1/cmd_vel_explore", "/cmd_vel:=/robot1/cmd_vel")
             if run.get("dwa"): ctl = ctl.replace(" && exec ", f" ARES_DWA={shlex.quote(json.dumps(run['dwa']))} && exec ", 1)
             start("controller", ctl, d / "controller.log", procs)
