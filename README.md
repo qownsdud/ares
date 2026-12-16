@@ -98,7 +98,7 @@
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
 | `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
-| `int4` | Isaac 로봇 2대 + Nav2 + 탐색 + YOLO 통합 실행 — [RUN_INT4.md](RUN_INT4.md) | `python3 int4/run.py` |
+| `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
 
 <details>
@@ -167,7 +167,7 @@ ares/
 | `ws://localhost:9090` | rosbridge (launch 인자 `port:=` 로 변경) |
 | `http://localhost:5173` | 관제 웹 개발 서버 (`?ws=ws://IP:9090` 으로 다른 PC 의 rosbridge 연결) |
 | `http://localhost:5175` | int4 통합 실행 때 웹 |
-| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (Isaac 브리지 기본 101, int4 기본 77) |
+| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (우리 조는 101 ~ 107. Isaac 브리지 기본 101, int4 기본 102) |
 
 </details>
 
@@ -216,7 +216,7 @@ cd ui_web && npm install && cd ..              # 처음 한 번
 
 ```bash
 # 터미널 1: 임무 노드 + 지도 + 경로 계획·추종 + 가짜 로봇 + rosbridge
-export ROS_DOMAIN_ID=77                        # 팀원과 겹치지 않는 값
+export ROS_DOMAIN_ID=102                       # 팀원과 겹치지 않는 값 (우리 조 101 ~ 107)
 ros2 launch ares_mission hospital_demo.launch.py          # port:=9090  speed:=2.0  fake_victims:=true
 
 # 터미널 2: 관제 웹 → http://localhost:5173 → [출동]
@@ -499,10 +499,10 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
 <table>
   <tr><th>이름</th><th>주요 업무 · 기술 스택</th></tr>
   <tr>
-    <td align="center" width="130"><b>배영준</b><br/>(팀장)</td>
+    <td align="center" width="130"><b>배준영</b><br/>(팀장)</td>
     <td>
       <ul>
-        <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 (시뮬레이터 · 노드 · 관제 · 웹을 한 번에 띄우고 죽은 노드 재시작)</li>
+        <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 </li>
         <li>Nav2 · slam_toolbox 비교 실험과 통합 시험 기록</li>
         <li>레포 구조 · 빌드 · 개발 환경 정리</li>
       </ul>
@@ -517,7 +517,7 @@ ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
         <li>출동 전 로봇 · 매퍼 초기화와 출동 조건 확인 (지도 · odom · 서버)</li>
         <li>관제 <b>지원 / 취소</b> 판단, 15초 무응답 자동 지원, 보급로봇 출동 · 대기열 · 복귀</li>
         <li>시간 제한 종료와 임무 결과 JSON 저장, 두 로봇 교통 규칙 (양보 · 비켜서기)</li>
-        <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모 (가짜 라이다 · 매퍼 · 탐지)</li>
+        <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모</li>
       </ul>
       <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/> <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white"/> <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white"/> <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/>
     </td>

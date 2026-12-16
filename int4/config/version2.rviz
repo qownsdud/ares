@@ -1,0 +1,103 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: map
+    Background Color: 48; 48; 48
+    Frame Rate: 15
+  Displays:
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: false
+      Marker Scale: 1.5
+    - Class: rviz_default_plugins/Map
+      Name: map_fused
+      Enabled: true
+      Alpha: 1.0
+      Color Scheme: map
+      Topic:
+        Value: /map_fused
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+    - Class: rviz_default_plugins/Map
+      Name: robot1 local costmap
+      Enabled: true
+      Alpha: 0.4
+      Color Scheme: costmap
+      Topic:
+        Value: /robot1/local_costmap/costmap
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+    - Class: rviz_default_plugins/Path
+      Name: robot1 plan
+      Enabled: true
+      Color: 255; 0; 0
+      Line Width: 0.05
+      Line Style: Billboards
+      Topic:
+        Value: /robot1/plan
+    - Class: rviz_default_plugins/Path
+      Name: robot1 local plan
+      Enabled: true
+      Color: 0; 255; 0
+      Line Width: 0.05
+      Line Style: Billboards
+      Topic:
+        Value: /robot1/local_plan
+    - Class: rviz_default_plugins/Path
+      Name: robot2 plan
+      Enabled: true
+      Color: 0; 120; 255
+      Line Width: 0.05
+      Line Style: Billboards
+      Topic:
+        Value: /robot2/plan
+    - Class: rviz_default_plugins/LaserScan
+      Name: robot1 scan
+      Enabled: true
+      Size (m): 0.05
+      Color Transformer: FlatColor
+      Color: 255; 255; 0
+      Topic:
+        Value: /robot1/scan
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/LaserScan
+      Name: robot2 scan
+      Enabled: true
+      Size (m): 0.05
+      Color Transformer: FlatColor
+      Color: 0; 255; 255
+      Topic:
+        Value: /robot2/scan
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/MarkerArray
+      Name: frontiers
+      Enabled: true
+      Topic:
+        Value: /frontier_markers
+    - Class: rviz_default_plugins/MarkerArray
+      Name: people
+      Enabled: true
+      Topic:
+        Value: /person_markers
+    - Class: rviz_default_plugins/MarkerArray
+      Name: robot1 marker
+      Enabled: true
+      Topic:
+        Value: /robot1/marker
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Scale: 12
+      X: -10
+      Y: 16
+Window Geometry:
+  Width: 1400
+  Height: 900

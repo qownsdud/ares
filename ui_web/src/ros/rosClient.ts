@@ -16,7 +16,7 @@ import {
   LOG_KINDS, type AresStore, type Candidate, type LogKind, type RobotId, type RobotTask,
 } from './store'
 import { clockText, formatStamp, stampToSec } from './time'
-import { appendTrail } from './trail'
+import { appendTrail, clockRestarted } from './trail'
 
 // ---- 필요한 필드만 정의한 메시지 타입 ------------------------------------
 interface Stamp { sec: number; nanosec: number }
@@ -230,8 +230,10 @@ export class RosClient {
       r.speed = Math.hypot(v.x, v.y)
       r.hasPose = true
       r.lastRxMs = performance.now()
+      const sim = stampToSec(m.header?.stamp)
+      if (clockRestarted(s.simTimeSec, sim)) s.clearTrails()
       appendTrail(r.trail, r)
-      s.simTimeSec = stampToSec(m.header?.stamp) ?? s.simTimeSec
+      s.simTimeSec = sim ?? s.simTimeSec
       s.notify()
     }
     const odomOpts = { throttle_rate: ODOM_THROTTLE_MS, queue_length: 1 }

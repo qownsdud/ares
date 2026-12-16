@@ -114,6 +114,12 @@ if stage:
             speed_y = 0.14 * (-1.0 if idx % 3 == 0 else 0.7)
             smoke_layers.append((xf, speed_x, speed_y))
 
+    import hospital_fire_module
+    _fe = False if os.environ.get("HOSPITAL_FIRE_ENABLED") == "0" else None
+    fire_info = hospital_fire_module.apply_level3_fire(stage, force_enabled=_fe)
+    print(f"[VIEW] Level3FlowFire: {fire_info}", flush=True)
+    level3_lights = hospital_fire_module.collect_fire_lights(stage)
+
 timeline = omni.timeline.get_timeline_interface()
 timeline.play()
 
@@ -124,6 +130,7 @@ captured = False
 while simulation_app.is_running():
     t = time.monotonic() - t0
     if frame % 2 == 0:
+        hospital_fire_module.update_fire_lights(level3_lights, t)
         for attr, base, phase in fire_lights:
             flicker = 1.0 + 0.22 * math.sin(7.0 * t + phase) + 0.14 * math.sin(14.3 * t + phase * 1.9)
             attr.Set(base * flicker)

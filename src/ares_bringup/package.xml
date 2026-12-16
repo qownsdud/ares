@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ares_bringup</name>
+  <version>0.2.0</version>
+  <description>ARES version2 실행: 노트북 두 대 (pc_a / pc_b) 또는 한 PC (full_mission). 명령은 int4/stack_cmds.py 에서 읽는다</description>
+  <maintainer email="ares@example.com">ares</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

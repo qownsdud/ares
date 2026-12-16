@@ -1,40 +1,214 @@
-"""int4 의 이동 · 관제 · 웹 연결: 로봇마다 Nav2 (지도 = robot1 이 지금 만들고 있는 /map) + 관제 (원본 mission_fsm, robot_task_server) + rosbridge.
-robot2: 관제 → /robot2/navigate (mission_bridge.py 가 목표 자리를 다듬음) → /robot2/nav2_navigate → Nav2 → /robot2/cmd_vel.   robot1: /robot1/navigate 는 mission_bridge.py, Nav2 는 /robot1/nav2_navigate → cmd_vel_nav
-map → robot2/odom 은 여기서 고정 변환, map → robot1/odom 은 매퍼가 낸다 (AMCL 없음: odom 이 시뮬레이터 정답 위치)."""
-import os, tempfile, yaml
+"""Launch the version1 two-robot Nav2, mission, and web bridge stack.
+
+Keep mission action endpoints, TF ownership, and robot2 parameters. Robot1
+adds a smoother and uses a separate overlay; internal path topics are remapped.
+Robot1 exploration uses ComputePathToPose/SmoothPath/FollowPath. Mission goals
+continue to use NavigateToPose; the bridge serializes these two action owners.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from nav2_config import robot_configuration
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+)
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, SetRemap
-from ament_index_python.packages import get_package_share_directory as share
+from nav2_common.launch import ReplaceString, RewrittenYaml
 
-C = os.path.join(os.path.dirname(os.path.realpath(__file__)), "config"); SIM = {"use_sim_time": True}
+CONFIG_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "config")
+SIM_TIME = {"use_sim_time": True}
+ROBOT_NAMESPACES = ("robot1", "robot2")
+
+# Keep package/executable pairs together so the lifecycle list cannot drift
+# from the servers actually launched. Robot1 additionally starts a smoother.
+NAV2_SERVERS = (
+    ("nav2_controller", "controller_server"),
+    ("nav2_planner", "planner_server"),
+    ("nav2_behaviors", "behavior_server"),
+    ("nav2_bt_navigator", "bt_navigator"),
+)
+ACTION_ENDPOINTS = ("send_goal", "cancel_goal", "get_result", "feedback", "status")
 
 
 class NoAlias(yaml.SafeDumper):
-    def ignore_aliases(self, data): return True
+    """Retain version1's alias-free parameter files for ROS consumers.
+
+    nav2_int4.yaml deliberately shares obstacle/inflation settings with YAML
+    anchors. RewrittenYaml can emit those aliases again; do not remove this
+    final serialization step without checking the ROS parameter parser.
+    """
+
+    def ignore_aliases(self, data):
+        return True
 
 
-def setup(ctx):
-    lc = lambda k: LaunchConfiguration(k).perform(ctx)  # noqa: E731
-    text = open(os.path.join(C, "nav2_int4.yaml"), encoding="utf-8").read().replace("{bt_xml}", os.path.join(C, "nav_bt.xml")); out = []
-    for ns in ("robot1", "robot2"):
-        f = tempfile.NamedTemporaryFile("w", prefix=f"int4_{ns}_", suffix=".yaml", delete=False); yaml.dump({ns: yaml.safe_load(text.replace("{ns}", ns))}, f, Dumper=NoAlias, allow_unicode=True); f.close()
-        name = "nav2_navigate"; vel = [("cmd_vel", "cmd_vel_nav")] if ns == "robot1" else []
-        act = [(f"navigate_to_pose/_action/{k}", f"{name}/_action/{k}") for k in ("send_goal", "cancel_goal", "get_result", "feedback", "status")]; names = ["controller_server", "planner_server", "behavior_server", "bt_navigator"]
-        for pkg, exe in zip(("nav2_controller", "nav2_planner", "nav2_behaviors", "nav2_bt_navigator"), names):
-            out.append(Node(package=pkg, executable=exe, name=exe, namespace=ns, output="screen", parameters=[f.name, SIM], remappings=act if exe == "bt_navigator" else vel, respawn=True, respawn_delay=2.0))
-        out.append(Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_nav", namespace=ns, output="screen", parameters=[{**SIM, "autostart": True, "node_names": names, "attempt_respawn_reconnection": True}]))
-    out.append(Node(package="tf2_ros", executable="static_transform_publisher", name="map_to_robot2_odom", arguments=["--frame-id", "map", "--child-frame-id", "robot2/odom"], parameters=[SIM]))
-    if lc("mission") == "true":
-        out += [Node(package="ares_mission", executable="mission_fsm", name="mission_fsm", output="screen", parameters=[lc("config"), {**SIM, "map_topic": "/map_web", "time_limit_s": float(lc("time_limit"))}]),
-                Node(package="ares_mission", executable="robot_task_server", name="robot_task_server", output="screen", parameters=[SIM])]
-    if lc("rosbridge") == "true":       # 웹은 /map 을 구독한다 → 이 묶음에서만 천천히 오는 지도 (/map_ui) 로 바꿔 준다 (웹 코드는 그대로)
-        out.append(GroupAction([SetRemap("/map", "/map_ui"), IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(share("rosbridge_server"), "launch", "rosbridge_websocket_launch.xml")), launch_arguments={"port": lc("port"), "use_sim_time": "true"}.items())]))
-    return out
+def robot_parameters(context, namespace: str) -> str:
+    """Resolve the existing placeholders and namespace through Nav2 utilities.
+
+    The base stays in nav2_int4.yaml/nav_bt.xml; nav2_robot1.yaml overrides only robot1.
+    Materialize once per robot, as in version1, then share the resulting path
+    among the robot's servers. Robot2 remains on its original RPP configuration.
+    """
+    substituted = ReplaceString(
+        source_file=os.path.join(CONFIG_DIR, "nav2_int4.yaml"),
+        replacements={
+            "{bt_xml}": os.path.join(CONFIG_DIR, "nav_bt.xml"),
+            "{ns}": namespace,
+        },
+    ).perform(context)
+    try:
+        namespaced = RewrittenYaml(
+            source_file=substituted,
+            root_key=namespace,
+            param_rewrites={},
+            convert_types=False,
+        ).perform(context)
+    finally:
+        # ReplaceString's intermediate is no longer needed after rewriting.
+        os.unlink(substituted)
+
+    with open(namespaced, encoding="utf-8") as stream:
+        parameters = yaml.safe_load(stream)
+    with open(os.path.join(CONFIG_DIR, "nav2_robot1.yaml"), encoding="utf-8") as stream:
+        override = yaml.safe_load(stream)
+    parameters[namespace] = robot_configuration(
+        parameters[namespace], override, namespace,
+        float(LaunchConfiguration("max_vx").perform(context)))
+    with open(namespaced, "w", encoding="utf-8") as stream:
+        yaml.dump(parameters, stream, Dumper=NoAlias, allow_unicode=True)
+    return namespaced
+
+
+def navigation_nodes(context, namespace: str) -> list:
+    """Build a namespaced stack; only robot1 receives the exploration additions."""
+    parameter_file = robot_parameters(context, namespace)
+    velocity_remaps = [("cmd_vel", "cmd_vel_nav")] if namespace == "robot1" else []
+    action_remaps = [
+        (f"navigate_to_pose/_action/{endpoint}", f"nav2_navigate/_action/{endpoint}")
+        for endpoint in ACTION_ENDPOINTS
+    ]
+    servers = list(NAV2_SERVERS)
+    if namespace == "robot1":
+        servers.insert(2, ("nav2_smoother", "smoother_server"))
+    server_names = [executable for _, executable in servers]
+    nodes = []
+    for package, executable in servers:
+        remaps = list(action_remaps if executable == "bt_navigator" else velocity_remaps)
+        if namespace == "robot1" and executable == "planner_server":
+            remaps.append(("plan", "plan_nav2_raw"))
+        nodes.append(
+            Node(
+                package=package,
+                executable=executable,
+                name=executable,
+                namespace=namespace,
+                output="screen",
+                parameters=[parameter_file, SIM_TIME],
+                remappings=remaps,
+                respawn=True,
+                respawn_delay=2.0,
+            )
+        )
+    nodes.append(
+        Node(
+            package="nav2_lifecycle_manager",
+            executable="lifecycle_manager",
+            name="lifecycle_manager_nav",
+            namespace=namespace,
+            output="screen",
+            parameters=[{
+                **SIM_TIME,
+                "autostart": True,
+                "node_names": server_names,
+                "attempt_respawn_reconnection": True,
+            }],
+        )
+    )
+    return nodes
+
+
+def setup(context):
+    """Keep the original mission/TF/web setup around the Nav2 server stacks."""
+    def value(name):
+        return LaunchConfiguration(name).perform(context)
+
+    actions = []
+    for namespace in ROBOT_NAMESPACES:
+        actions.extend(navigation_nodes(context, namespace))
+
+    # map -> robot1/odom remains the mapper's responsibility, not this launch.
+    actions.append(
+        Node(
+            package="tf2_ros",
+            executable="static_transform_publisher",
+            name="map_to_robot2_odom",
+            arguments=["--frame-id", "map", "--child-frame-id", "robot2/odom"],
+            parameters=[SIM_TIME],
+        )
+    )
+    if value("mission") == "true":
+        actions.extend([
+            Node(
+                package="ares_mission",
+                executable="mission_fsm",
+                name="mission_fsm",
+                output="screen",
+                parameters=[value("config"), {
+                    **SIM_TIME,
+                    "map_topic": "/map_web",
+                    # 0 = 제한 없음. mission_fsm 은 0 을 받지 않으므로 (time_limit_s > 0) 아주 큰 값으로 넘긴다
+                    "time_limit_s": float(value("time_limit")) or 1e9,
+                }],
+            ),
+            Node(
+                package="ares_mission",
+                executable="robot_task_server",
+                name="robot_task_server",
+                output="screen",
+                parameters=[SIM_TIME],
+            ),
+        ])
+    if value("rosbridge") == "true":
+        # Remap only inside the rosbridge group; leave the web code untouched.
+        actions.append(
+            GroupAction([
+                SetRemap("/map", "/map_ui"),
+                IncludeLaunchDescription(
+                    AnyLaunchDescriptionSource(os.path.join(
+                        get_package_share_directory("rosbridge_server"),
+                        "launch",
+                        "rosbridge_websocket_launch.xml",
+                    )),
+                    launch_arguments={
+                        "port": value("port"),
+                        "use_sim_time": "true",
+                    }.items(),
+                ),
+            ])
+        )
+    return actions
 
 
 def generate_launch_description():
-    A = DeclareLaunchArgument
-    return LaunchDescription([A("mission", default_value="true"), A("rosbridge", default_value="true"), A("port", default_value="9090"), A("time_limit", default_value="600.0"), A("config", default_value=os.path.join(C, "mission_int4.yaml")), OpaqueFunction(function=setup)])
+    return LaunchDescription([
+        DeclareLaunchArgument("mission", default_value="true"),
+        DeclareLaunchArgument("rosbridge", default_value="true"),
+        DeclareLaunchArgument("port", default_value="9090"),
+        DeclareLaunchArgument("time_limit", default_value="0", description="임무 제한 시간 [s]. 0 = 제한 없음"),
+        DeclareLaunchArgument("max_vx", default_value="1.0"),
+        DeclareLaunchArgument(
+            "config", default_value=os.path.join(CONFIG_DIR, "mission_int4.yaml")
+        ),
+        OpaqueFunction(function=setup),
+    ])

@@ -1,0 +1,334 @@
+import ast
+import copy
+import importlib.util
+import os
+from pathlib import Path
+import shlex
+import subprocess
+
+import pytest
+import yaml
+from nav2_config import merge_parameters, robot_configuration
+
+ROOT=Path(__file__).resolve().parents[2]
+
+
+def load_run():
+    spec=importlib.util.spec_from_file_location('run_no_side_effects',ROOT/'int4/run.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
+def original(path):
+    directory=os.environ.get('ARES_NAV2_BASE_DIR')
+    if directory:
+        return (Path(directory)/path).read_text()
+    return subprocess.check_output(['git','show',f'0c9571e0d5b76458c7e8dd5b92b4c7a4b4f0ea68:{path}'],cwd=ROOT,text=True)
+
+
+def configs(namespace):
+    text=(ROOT/'int4/config/nav2_int4.yaml').read_text()
+    base=yaml.safe_load(text.replace('{ns}',namespace).replace('{bt_xml}','/unchanged/nav_bt.xml'))
+    override=yaml.safe_load((ROOT/'int4/config/nav2_robot1.yaml').read_text())
+    return base,override
+
+
+def test_robot2_parameters_are_unchanged():
+    base,override=configs('robot2');before=copy.deepcopy(base)
+    assert robot_configuration(base,override,'robot2',.7)==before
+    assert base==before
+
+
+@pytest.mark.parametrize('speed',[.1,.3,.6,1.0,1.5])
+def test_robot1_plugins_costmaps_and_speed(speed):
+    base,override=configs('robot1')
+    result=robot_configuration(base,override,'robot1',speed)
+    controller=result['controller_server']['ros__parameters']
+    assert controller['FollowPath']['plugin']=='dwb_core::DWBLocalPlanner'
+    assert controller['FollowPath']['max_vel_x']==speed
+    assert 'desired_linear_vel' not in controller['FollowPath']
+    assert controller['progress_checker']['plugin']=='nav2_controller::PoseProgressChecker'
+    assert result['planner_server']==base['planner_server']
+    assert result['bt_navigator']==base['bt_navigator']
+    for name in ('global_costmap','local_costmap'):
+        cfg=result[name][name]['ros__parameters']
+        assert cfg['footprint']==base[name][name]['ros__parameters']['footprint']
+        assert cfg['inflation_layer']==base[name][name]['ros__parameters']['inflation_layer']
+        assert cfg['filters']==['keepout_filter']
+        layer=cfg['obstacle_layer']
+        assert layer['scan']==base[name][name]['ros__parameters']['obstacle_layer']['scan']
+        assert layer['depth']['marking'] and not layer['depth']['clearing']
+        assert layer['depth_clear']['clearing'] and not layer['depth_clear']['marking']
+        assert layer['observation_sources']=='scan depth depth_clear'
+
+
+@pytest.mark.parametrize('speed',[0,-1,1.6,float('nan'),float('inf')])
+def test_invalid_speed_rejected(speed):
+    base,over=configs('robot1')
+    with pytest.raises(ValueError):robot_configuration(base,over,'robot1',speed)
+
+
+def test_plugin_change_drops_old_plugin_keys():
+    result=merge_parameters({'node':{'plugin':'old','obsolete':1}}, {'node':{'plugin':'new','param':2}})
+    assert result=={'node':{'plugin':'new','param':2}}
+
+
+@pytest.mark.parametrize('stack',['sim','explore','nav','full'])
+@pytest.mark.parametrize('shadow',[False,True])
+@pytest.mark.parametrize('drive',['nav2','dwa'])
+def test_process_graph_launches_nav2_in_explore_and_full(stack,shadow,drive):
+    module=load_run()
+    args=module.argument_parser().parse_args(['--log','/tmp/a b','--stack',stack,'--drive',drive,
+            '--slam','shadow' if shadow else 'off','--sim','--headless --lidar1=ray --lidar2 ray'])
+    cmds=module.build_commands(args,ROOT,{})
+    if stack!='sim' and drive=='nav2':
+        assert 'nav2_path_follower.py' in cmds['controller']
+        assert 'go2_local_controller' not in str(cmds)
+        assert 'cmd_vel_explore' not in str(cmds)
+        assert '--params-file' in cmds['planner']
+    if stack!='sim' and drive=='dwa':          # 탐색 걷기만 Nav2 적용 전 방식. 복귀 · 비켜서기 · 보급로봇용 Nav2 는 그대로 뜬다
+        assert 'dwa_nodes.py controller' in cmds['controller'] and '/cmd_vel:=/robot1/cmd_vel_explore' in cmds['controller']
+        assert '--params-file' not in cmds['planner'] and '--explore-drive dwa' in cmds['bridge']
+    if stack!='sim':
+        assert 'nav2_inputs.py' in cmds['inputs']
+        assert '--flat robot1 robot2' in cmds['filter']
+        assert 'mission:=true' in cmds['nav'] if stack=='full' else 'mission:=false' in cmds['nav']
+        assert ('web' in cmds)==(stack=='full')
+    else:
+        assert 'nav' not in cmds and 'controller' not in cmds
+    assert ('slam' in cmds)==(shadow and stack!='sim')   # --stack sim = 시뮬레이터만 (두 PC 실행)
+    for command in cmds.values():
+        # Shell syntax validation only, no subprocess in the stack is executed.
+        subprocess.run(['bash','-n','-c',command],check=True)
+
+
+def test_dry_run_does_not_create_log_directory(tmp_path,capsys):
+    module=load_run();logs=tmp_path/'not_created'
+    assert module.main(['--log',str(logs),'--print-commands'])==0
+    assert not logs.exists()
+    assert 'dwa_nodes.py controller' in capsys.readouterr().out
+    assert module.main(['--log',str(logs),'--print-commands','--drive','nav2'])==0
+    assert not logs.exists()
+    assert 'nav2_path_follower.py' in capsys.readouterr().out
+
+
+def test_paths_and_environment_are_shell_quoted():
+    module=load_run();args=module.argument_parser().parse_args(['--log','/tmp/log;echo BAD'])
+    cmds=module.build_commands(args,Path('/tmp/repo with spaces'),{'YOLO_PY':'/tmp/python;echo BAD',
+        'YOLO_WEIGHTS':'/tmp/weights with spaces.pt','ROS_DOMAIN_ID':'77;echo BAD'})
+    assert "'/tmp/python;echo BAD'" in cmds['people']
+    assert "ROS_DOMAIN_ID='77;echo BAD'" in cmds['mapper']
+    assert "'/tmp/repo with spaces/int4/nav.launch.py'" in cmds['nav']
+
+
+def test_navigation_clients_are_not_blindly_restarted():
+    assert {'controller','bridge','planner','nav','inputs','sim'}.issubset(load_run().CRITICAL)
+
+
+def methods(source,class_name):
+    tree=ast.parse(source)
+    cls=next(n for n in ast.walk(tree) if isinstance(n,ast.ClassDef) and n.name==class_name)
+    return {n.name:ast.dump(n,include_attributes=False) for n in cls.body if isinstance(n,ast.FunctionDef)}
+
+
+@pytest.mark.parametrize('name',['fit','aside','on_state','on_people','send_people'])          # relay_map: 병원 전체 지도는 웹 (/map_ui) 으로만 줄여 보낸다 (test_bridge_mocked 에서 따로 확인)
+def test_mission_specific_policy_is_unchanged(name):
+    before=methods(original('int4/mission_bridge.py'),'Bridge')
+    after=methods((ROOT/'int4/mission_bridge.py').read_text(),'Bridge')
+    assert before[name]==after[name]
+
+
+def test_camera_patrol_selection_is_unchanged():
+    before=methods(original('int4/t1_nodes.py'),'Planner')
+    after=methods((ROOT/'int4/t1_nodes.py').read_text(),'Planner')
+    assert before['_extract_patrol_points']==after['_extract_patrol_points']
+
+
+def test_no_custom_path_algorithm_or_velocity_controller_in_new_runtime():
+    source=(ROOT/'int4/t1_nodes.py').read_text()
+    assert 'M.astar_2d =' not in source and 'import go2_local_controller' not in source
+    planner=(ROOT/'int4/nav2_planning.py').read_text()
+    assert 'astar_2d(' not in planner and 'dilate_mask(' not in planner
+    for name in ('nav2_path_follower.py','nav2_planning.py','nav2_inputs.py'):
+        assert 'create_publisher(Twist' not in (ROOT/'int4'/name).read_text()
+    bridge=(ROOT/'int4/mission_bridge.py').read_text()          # 몸 빼기는 --explore-drive dwa 탐색 중에만
+    assert bridge.count('self.unstick()')==1 and 'if dwa_explore and self.xy and self.peer_ok():\n                self.unstick()' in bridge
+
+
+def test_every_new_python_source_compiles():
+    for p in (ROOT/'int4').glob('*.py'):
+        compile(p.read_text(),str(p),'exec')
+
+
+def test_real_ros_action_schema_when_installed():
+    if importlib.util.find_spec('rclpy') is None:
+        pytest.skip('ROS2 Jazzy not installed: actual generated action schemas were not imported')
+    from nav2_msgs.action import ComputePathToPose, FollowPath, SmoothPath, BackUp, Spin, Wait
+    required={ComputePathToPose:['goal','use_start','planner_id'],
+              FollowPath:['path','controller_id','goal_checker_id','progress_checker_id'],
+              SmoothPath:['path','smoother_id','max_smoothing_duration','check_for_collisions'],
+              BackUp:['target','speed','time_allowance'],Spin:['target_yaw','time_allowance'],Wait:['time']}
+    for action,fields in required.items():
+        for field in fields:assert hasattr(action.Goal(),field)
+
+
+def test_preflight_plugin_declarations_are_read_only(tmp_path):
+    spec=importlib.util.spec_from_file_location('check_runtime',ROOT/'int4/check_nav2_runtime.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    (tmp_path/'plugin.xml').write_text('<class_libraries><library><class name="alias" type="pkg::Class"/></library></class_libraries>')
+    (tmp_path/'invalid.xml').write_text('<invalid')
+    assert module.declared_plugins(tmp_path)=={'alias','pkg::Class'}
+    source=(ROOT/'int4/check_nav2_runtime.py').read_text()
+    assert 'send_goal_async' not in source and 'rclpy.init(' not in source
+
+
+def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
+    module=load_run()
+    part=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','part']),ROOT,{})
+    full=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full']),ROOT,{})
+    assert not any('INT4_BOUNDS' in c for c in part.values()) and '--area' not in part['sim']
+    for name,cmd in full.items():
+        if name not in ('sim','web'):
+            assert 'INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40' in cmd,name
+    assert '--lidar1 ray' in full['sim'] and '--lidar2 ray' in full['sim'] and '--area full' in full['sim']
+    assert '--flat robot1 robot2' in full['filter']
+    kept=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full','--sim','--headless --lidar1 rtx']),ROOT,{})
+    assert '--lidar1 rtx' in kept['sim'] and '--lidar1 ray' not in kept['sim']
+
+
+def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
+    module=load_run()
+    on=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--slam','on']),ROOT,{})
+    off=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--slam','off']),ROOT,{})
+    for name in ('planner','bridge'):
+        assert on[name].endswith('-r /map:=/map_fused') and '/map_fused' not in off[name]
+    assert 'mapper --slam-on' in on['mapper'] and 'mission_bridge.py --slam-on' in on['bridge']
+    assert 'mode:=on' in on['slam'] and '--slam-scan' in on['sim'] and '--slam' in on['filter']
+    assert 'slam' not in off and '/map_fused' not in on['nav'] and '/map_fused' not in on['inputs']
+
+
+def test_yolo_choice_sets_weights_and_image_size(tmp_path):
+    module=load_run()
+    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416']),ROOT,{})
+    assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
+    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands'])
+    recall=module.build_commands(args,ROOT,{})
+    assert 'ares_models/go2_person_yolo11n_recall.pt --imgsz 640' in recall['people']
+    forced=module.build_commands(args,ROOT,{'YOLO_WEIGHTS':'/w/x.pt'})
+    assert '--weights /w/x.pt' in forced['people']
+    assert module.yolo_weights('recall',ROOT,home=tmp_path,dry_run=True)==tmp_path/'ares_models/go2_person_yolo11n_recall.pt'
+    assert not (tmp_path/'ares_models').exists()            # --print-commands 는 아무것도 꺼내 쓰지 않는다
+
+
+@pytest.mark.parametrize('given,expected',[('0',1e9),('0.0',1e9),('3600',3600.0)])
+def test_time_limit_zero_means_no_limit_for_mission_fsm(given,expected):
+    pytest.importorskip('launch_ros')
+    from launch import LaunchContext
+    from launch.actions import OpaqueFunction
+    spec=importlib.util.spec_from_file_location('nav_launch_t',ROOT/'int4/nav.launch.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    ctx=LaunchContext()
+    for arg in module.generate_launch_description().entities:
+        if hasattr(arg,'default_value') and arg.default_value is not None:
+            ctx.launch_configurations[arg.name]=''.join(s.perform(ctx) for s in arg.default_value)
+    ctx.launch_configurations.update(time_limit=given,rosbridge='false',mission='true')
+    opaque=next(e for e in module.generate_launch_description().entities if isinstance(e,OpaqueFunction))
+    nodes=opaque.execute(ctx)
+    fsm=next(n for n in nodes if getattr(n,'_Node__node_executable',None)=='mission_fsm')
+    params=[p for p in fsm._Node__parameters if isinstance(p,dict)]
+    values={str(k[0].perform(ctx)) if isinstance(k,tuple) else k:v for p in params for k,v in p.items()}
+    limit=[v for k,v in values.items() if 'time_limit_s' in k][0]
+    limit=float(''.join(s.perform(ctx) for s in limit)) if isinstance(limit,(list,tuple)) else float(limit.perform(ctx) if hasattr(limit,'perform') else limit)
+    assert limit==expected
+
+
+def test_negative_time_limit_rejected():
+    with pytest.raises(SystemExit):
+        load_run().main(['--log','/tmp/x','--time-limit','-1','--print-commands'])
+
+
+def test_version2_defaults_without_any_option(monkeypatch):
+    """옵션 없이: Nav2 + SCOPE + SLAM on + 병원 전체 + 시간 제한 없음 + YOLO recall 640 + 도메인 102"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands'])
+    assert (args.explorer,args.slam,args.area,args.time_limit,args.yolo,args.imgsz)==('scope','on','full',0.0,'recall',640)
+    assert Path(args.log).name.startswith('version2_') and Path(args.log).parent==Path.home()/'ares_logs'
+    cmds=module.build_commands(args,ROOT,{})
+    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'}
+    # 탐색 중 걷기는 Nav2 적용 전 방식 (main 135d138): 원본 SCOPE 탐색기 + DWA 컨트롤러 → /robot1/cmd_vel_explore
+    assert args.drive=='dwa'
+    assert 'scope_explorer_dwa.py' in cmds['planner'] and 'nav2_migration.yaml' not in cmds['planner']
+    assert 'dwa_nodes.py controller' in cmds['controller'] and '/cmd_vel:=/robot1/cmd_vel_explore' in cmds['controller']
+    assert '--explore-drive dwa' in cmds['bridge']
+    assert 'mode:=on' in cmds['slam'] and 'time_limit:=0.0' in cmds['nav']
+    assert '--area full' in cmds['sim'] and '--no-fire' not in cmds['sim']
+    assert 'go2_person_yolo11n_recall.pt --imgsz 640' in cmds['people']
+    assert all("ROS_DOMAIN_ID=102" in c for c in cmds.values() if c.startswith(('source','unset')))
+    assert all("ROS_DOMAIN_ID=105" in c for n,c in module.build_commands(args,ROOT,{'ROS_DOMAIN_ID':'105'}).items() if n!='web')
+
+
+def test_drive_nav2_keeps_nav2_exploration():
+    """--drive nav2: 탐색도 Nav2 (SCOPE 목표 → ComputePathToPose, nav2_path_follower)"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands','--drive','nav2'])
+    cmds=module.build_commands(args,ROOT,{})
+    assert 'scope_explorer.py' in cmds['planner'] and 'scope_explorer_dwa.py' not in cmds['planner']
+    assert 'nav2_path_follower.py' in cmds['controller'] and '--explore-drive nav2' in cmds['bridge']
+    legacy=module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','nav2','--explorer','legacy']),ROOT,{})
+    assert 't1_nodes.py planner' in legacy['planner']
+
+
+def test_drive_dwa_legacy_explorer_uses_pre_nav2_planner():
+    module=load_run()
+    cmds=module.build_commands(module.argument_parser().parse_args(['--print-commands','--explorer','legacy']),ROOT,{})
+    assert 'dwa_nodes.py planner' in cmds['planner'] and 'dwa_nodes.py controller' in cmds['controller']
+
+
+def test_dwa_files_are_pre_nav2_main_copies():
+    """dwa_nodes.py · scope_explorer_dwa.py 는 Nav2 적용 전 main 의 파일에 머리말만 더한 것 (Nav2 를 부르지 않는다)"""
+    for name in ('dwa_nodes.py','scope_explorer_dwa.py'):
+        src=(ROOT/'int4'/name).read_text()
+        assert 'nav2_planning' not in src and 'Nav2Planning' not in src and 'explore_enable' in src
+    assert 'import go2_local_controller as M' in (ROOT/'int4/dwa_nodes.py').read_text()
+
+
+def test_screens_are_default_and_headless_turns_them_off():
+    """기본: Isaac Sim 창 + RViz + 웹 브라우저. --headless 면 셋 다 없음"""
+    module=load_run()
+    args=module.argument_parser().parse_args(['--print-commands'])
+    assert not args.headless and '--headless' not in module.build_commands(args,ROOT,{})['sim']
+    gui=module.gui_commands(args,ROOT,{'DISPLAY':':1','ROS_DOMAIN_ID':'104','WEB_PORT':'5180'})
+    assert 'rviz2 -d' in gui['rviz'] and 'version2.rviz' in gui['rviz'] and 'ROS_DOMAIN_ID=104' in gui['rviz']
+    assert (ROOT/'int4/config/version2.rviz').is_file()
+    assert gui['browser']=='xdg-open http://localhost:5180/'
+    off=module.argument_parser().parse_args(['--print-commands','--headless'])
+    assert module.build_commands(off,ROOT,{})['sim'].count('--headless')==1
+    assert module.gui_commands(off,ROOT,{'DISPLAY':':1'})=={}
+    old=module.argument_parser().parse_args(['--print-commands','--sim','--headless --no-fire'])
+    assert module.gui_commands(old,ROOT,{'DISPLAY':':1'})=={}
+    assert module.gui_commands(args,ROOT,{})=={}                       # 화면 (DISPLAY) 이 없으면 띄우지 않는다
+    sim_only=module.argument_parser().parse_args(['--print-commands','--stack','sim'])
+    assert module.gui_commands(sim_only,ROOT,{'DISPLAY':':1'})=={}
+    explore=module.argument_parser().parse_args(['--print-commands','--stack','explore'])
+    assert set(module.gui_commands(explore,ROOT,{'DISPLAY':':1'}))=={'rviz'}
+
+
+def test_camera_follows_scout_by_default():
+    module=load_run()
+    sim=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})['sim']
+    assert '--view robot1' in sim
+    sim=module.build_commands(module.argument_parser().parse_args(['--print-commands','--sim','--view split']),ROOT,{})['sim']
+    assert '--view split' in sim and '--view robot1' not in sim
+
+
+GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
+
+
+def test_run_commands_unchanged_since_4dfd885():
+    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지)"""
+    import json
+    module=load_run();env={'DISPLAY':':1'}
+    for case in json.load(open(GOLDEN)):
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands',*case['argv']])
+        got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
+        assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']

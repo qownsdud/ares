@@ -1,0 +1,139 @@
+# Applied ONLY to robot1, over version1's unchanged nav2_int4.yaml.
+# Starting values for simulation validation, not hardware-qualified tuning.
+controller_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: false
+    min_y_velocity_threshold: 0.001
+    progress_checker:
+      plugin: nav2_controller::PoseProgressChecker
+      required_movement_radius: 0.25
+      required_movement_angle: 0.6
+      movement_time_allowance: 10.0
+    # Entire plugin block replaces RPP, rather than retaining RPP-only keys.
+    FollowPath:
+      plugin: dwb_core::DWBLocalPlanner
+      debug_trajectory_details: false
+      min_vel_x: 0.0
+      max_vel_x: 1.0             # --max-vx overrides this and max_speed_xy
+      min_vel_y: -0.25
+      max_vel_y: 0.25
+      max_vel_theta: 0.9
+      min_speed_xy: 0.0
+      max_speed_xy: 1.0
+      min_speed_theta: 0.0
+      acc_lim_x: 1.0
+      acc_lim_y: 0.8
+      acc_lim_theta: 1.5
+      decel_lim_x: -1.0
+      decel_lim_y: -0.8
+      decel_lim_theta: -1.5
+      vx_samples: 15
+      vy_samples: 5
+      vtheta_samples: 20
+      sim_time: 1.5
+      linear_granularity: 0.05
+      angular_granularity: 0.025
+      transform_tolerance: 0.3
+      short_circuit_trajectory_evaluation: true
+      stateful: true
+      critics: [Oscillation, ObstacleFootprint, PathAlign, GoalAlign, PathDist, GoalDist, PreferForward]
+      ObstacleFootprint.scale: 0.02
+      PathAlign.scale: 24.0
+      PathAlign.forward_point_distance: 0.1
+      GoalAlign.scale: 20.0
+      GoalAlign.forward_point_distance: 0.1
+      PathDist.scale: 24.0
+      GoalDist.scale: 20.0
+      PreferForward.scale: 1.0
+      PreferForward.penalty: 1.0
+
+smoother_server:
+  ros__parameters:
+    use_sim_time: true
+    costmap_topic: global_costmap/costmap_raw
+    footprint_topic: global_costmap/published_footprint
+    robot_base_frame: robot1/base
+    transform_tolerance: 0.3
+    smoother_plugins: [simple_smoother]
+    simple_smoother:
+      plugin: nav2_smoother::SimpleSmoother
+      tolerance: 1.0e-10
+      max_its: 1000
+      do_refinement: true
+
+behavior_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: false
+    behavior_plugins: [wait, backup, spin]
+    spin:
+      plugin: nav2_behaviors::Spin
+    max_rotational_vel: 0.9
+    min_rotational_vel: 0.2
+    rotational_acc_lim: 1.5
+
+# The retained original YAML already supplies frames, footprint, map, scan,
+# obstacle/inflation layer parameters. Add depth and bounds to both costmaps.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      filters: [keepout_filter]
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        enabled: true
+        filter_info_topic: /robot1/keepout_info
+        transform_tolerance: 0.3
+      obstacle_layer:
+        observation_sources: scan depth depth_clear
+        depth:
+          topic: /robot1/depth/obstacles
+          data_type: PointCloud2
+          marking: true
+          clearing: false
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          obstacle_max_range: 3.0
+          observation_persistence: 0.0
+          expected_update_rate: 1.0
+        depth_clear:
+          topic: /robot1/depth/clearing
+          data_type: PointCloud2
+          marking: false
+          clearing: true
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          raytrace_min_range: 0.0
+          raytrace_max_range: 3.0
+          observation_persistence: 0.0
+          expected_update_rate: 1.0
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      filters: [keepout_filter]
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        enabled: true
+        filter_info_topic: /robot1/keepout_info
+        transform_tolerance: 0.3
+      obstacle_layer:
+        observation_sources: scan depth depth_clear
+        depth:
+          topic: /robot1/depth/obstacles
+          data_type: PointCloud2
+          marking: true
+          clearing: false
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          obstacle_max_range: 3.0
+          observation_persistence: 0.0
+          expected_update_rate: 1.0
+        depth_clear:
+          topic: /robot1/depth/clearing
+          data_type: PointCloud2
+          marking: false
+          clearing: true
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          raytrace_min_range: 0.0
+          raytrace_max_range: 3.0
+          observation_persistence: 0.0
+          expected_update_rate: 1.0

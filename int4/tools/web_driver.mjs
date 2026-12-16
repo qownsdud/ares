@@ -13,7 +13,7 @@ const t0 = Date.now(); const log = (s) => { const l = `${((Date.now() - t0) / 10
 const shot = async (f, o = { format: 'jpeg', quality: 85 }) => { const r = await cdp('Page.captureScreenshot', o); if (r?.data) writeFileSync(f, Buffer.from(r.data, 'base64')) }
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false }); let stop = false
 const quit = async () => { stop = true; await film; log('끝'); ws.close(); ch.kill(); process.exit(0) }
-const film = (async () => { while (!stop) { const a = Date.now(); await shot(`${fr}/${a}.jpg`); await zz(Math.max(0, 250 - (Date.now() - a))) } })(); process.on('SIGINT', quit); process.on('SIGTERM', quit)
+const film = (async () => { while (!stop && !process.env.NOFILM) { const a = Date.now(); await shot(`${fr}/${a}.jpg`); await zz(Math.max(0, 250 - (Date.now() - a))) } })(); process.on('SIGINT', quit); process.on('SIGTERM', quit)
 const click = (txt) => ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('${txt}')&&!b.disabled); if(b){b.click();return true} return false})()`)
 let last = '', seen = 0, done = 0
 const started = async () => !/대기 중|준비 안/.test((await ev(`document.body.innerText`) ?? '').slice(0, 400))
