@@ -72,7 +72,7 @@ if kind == "mapper":
                 self.step = np.zeros((self._h, self._w), np.float32) if STEP else None          # 딛을 수 있는 칸 판단 (--step-layer, 기본 끔)
                 self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
                 if STEP:
-                    self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.10 m, 2.0 m 안 점, 두 장 이상 → 100")
+                    self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.12 m, 2.0 m 안 점, 두 장 이상 → 100")
                 self.step_at = None
                 self.step_dump = [] if STEP and os.environ.get("INT4_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
                 if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz

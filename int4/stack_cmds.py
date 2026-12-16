@@ -62,7 +62,7 @@ def argument_parser(description=None):
     p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
-    p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.10 m 넘게 높으면 100 (기본 끔)")
+    p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100 (기본 끔)")
     p.add_argument("--step-dwa", action="store_true", help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다 (기본 끔)")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
