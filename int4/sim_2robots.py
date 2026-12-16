@@ -23,6 +23,7 @@ ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robo
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
 ap.add_argument("--step-rays", action="store_true", help="robot1 아래로 기울인 광선 라이다 (E39, 안 B 높이 지도 입력). 바닥 0.3~2.5 m, 18줄 × 360, 약 2.5 Hz → /robot1/step_rays (PointCloud2, robot1/odom)")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
+ap.add_argument("--stand-mode", choices=("freeze", "policy"), default="policy", help="멈춰 있을 때: policy (기본) = 정책을 계속 돌리며 속도 0 (걸을 때 높이 그대로), freeze = 원래처럼 0.3 s 뒤 기본 자세 고정 (KP 25 로는 약 10 cm 주저앉고 출렁임). 두 로봇 모두")
 ap.add_argument("--no-fire", action="store_true", help="Level 3 Flow 화재 효과 비활성화")
 ap.add_argument("--fire-test", action="store_true", help="정찰로봇 시작 경로에 실제 바닥 Flow 화염 밀집 구역 추가")
 ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaacpjt/config/hospital_fire_config.json)")
@@ -117,7 +118,7 @@ class Robot:
             if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
             # 원본은 명령이 0 이 되는 즉시 정책을 끄고 서 있는 자세로 고정한다 → 걷던 중이면 앞으로 넘어진다. 몸이 멈출 때까지는 정책이 걷게 둔다
             still = np.all(np.abs(self.cmd) < 0.04); v = float(np.linalg.norm(self.art.get_linear_velocity()[:2])); self.calm = self.calm + 1 if still and v < 0.15 else (0 if not still or v > 0.3 else self.calm)
-            if still and self.calm >= 15: self.act[:] = 0; self.target = self.q0.copy()
+            if still and self.calm >= 15 and A.stand_mode == "freeze": self.act[:] = 0; self.target = self.q0.copy()
             else:
                 w = (quat_to_rot_matrix(quat).T @ self.art.get_angular_velocity()).astype(np.float32)
                 o = np.concatenate([w * 0.25, g, self.cmd * CMD_SCALE, q[self.s2m] - T1.MOE_DEFAULT_POS, qd[self.s2m] * 0.05, self.act]).astype(np.float32)
