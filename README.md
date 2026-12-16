@@ -23,6 +23,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
 ![rosbridge](https://img.shields.io/badge/rosbridge-22314E?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
 ![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 
@@ -96,7 +97,6 @@
 | `src/ares_planning` | A\* 경로 계획 (`path_planner`), 지도 읽기·부풀리기 | `ros2 launch ares_planning web_nav_demo.launch.py` |
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
-| `src/ares_ui` | 예전 UI 목업 노드 | `ros2 launch ares_ui ui_demo.launch.py` |
 | `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
 | `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
@@ -106,19 +106,18 @@
 
 ```text
 ares/
+├── ui_web/                   # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
 ├── src/                      # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
 │   ├── ares_interfaces/      # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
-│   ├── ares_mission/         # mission_fsm · robot_task_server · fake_victim_detector · fake_lidar · fake_mapper
+│   ├── ares_mission/         # mission_fsm · robot_task_server · mission_recorder · 가짜 탐지 · 라이다 · 매퍼
 │   │   ├── config/           # mission.yaml (Isaac) · mission_demo.yaml · mission_carter_hospital.yaml (공식 병원)
-│   │   ├── launch/           # mission_demo · hospital_demo · mission_real
+│   │   ├── launch/           # mission_demo · hospital_demo · mission_real · control_station
 │   │   └── maps/             # carter_hospital_navigation.{yaml,png} (NVIDIA 공식 병원 지도)
 │   ├── ares_planning/        # path_planner (A*) · grid_map · path_utils
-│   ├── ares_control/         # path_follower (Pure Pursuit) · fake_go2
-│   └── ares_ui/              # ui_mock (예전 목업)
-├── ui_web/                   # 관제 웹 (COLCON_IGNORE)
+│   └── ares_control/         # path_follower (Pure Pursuit) · fake_go2
 ├── int4/                     # Isaac 2대 통합 실행 · SLAM 기록 · 도구
 ├── isaacpjt/                 # Isaac Sim 씬 · 정책 · 스크립트 (COLCON_IGNORE, Isaac 내장 Python 3.11)
-├── docs/                     # 설계 문서 · 화면 캡처
+├── docs/                     # 다이어그램 · 화면 캡처 (images/)
 ├── build/ install/ log/      # colcon 산출물 (커밋하지 않음)
 └── RUN_INT4.md               # int4 실행 안내
 ```
@@ -307,7 +306,6 @@ npm run dev        # http://localhost:5173  (다른 PC의 rosbridge: http://loca
 
 웹에서는 지도 오른쪽 아래 **목표 지정**(또는 `G` 키)을 켜고 지도를 클릭합니다. 누른 채 끌면 목표 방향을 정합니다.
 벽·미지 칸을 클릭하면 발행하지 않고 경고를 띄웁니다. 상태는 지도 오른쪽 위 배지에 표시되고, `NO_PATH`는 빨간색입니다.
-이 데모에서는 `ui_mock`을 실행하지 않습니다 (`ui_demo.launch.py`는 예전처럼 따로 쓸 수 있고, `mock_follow_goal:=false`로 직선 이동을 끌 수 있습니다).
 
 ### 웹 없이 확인 (터미널 3)
 

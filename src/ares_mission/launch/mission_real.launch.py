@@ -116,6 +116,11 @@ def _setup(context):
         Node(package='ares_mission', executable='robot_task_server', name='robot_task_server',
              output='screen', parameters=[common]),
     ]
+    if cfg('record').lower() in ('1', 'true'):
+        # 11. 관제 · 임무 기록 → SQLite (기본 ~/ares_logs/ares.db)
+        actions.append(Node(package='ares_mission', executable='mission_recorder', name='mission_recorder',
+                            output='screen', parameters=[{**common, 'db_path': cfg('db_path'),
+                                                          'robots': [r[0] for r in ROBOTS[:n_robots]]}]))
     for ns, odom, base, home_key in ROBOTS[:n_robots]:
         map_topic = f'/{ns}/costmap' if scan else '/map'
         actions += [
@@ -167,6 +172,9 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('rosbridge', default_value='true'),
         DeclareLaunchArgument('port', default_value='9090'),
+        DeclareLaunchArgument('record', default_value='true',
+                              description='true: 관제 · 임무 기록을 SQLite 에 남긴다 (mission_recorder)'),
+        DeclareLaunchArgument('db_path', default_value=os.path.join('~', 'ares_logs', 'ares.db')),
         OpaqueFunction(function=_setup),
         rosbridge,
     ])

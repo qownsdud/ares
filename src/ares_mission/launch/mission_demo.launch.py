@@ -22,7 +22,6 @@
     Isaac 으로 바꿀 때는 fake_lidar 대신 Isaac 이 /robotN/scan 을 내면 된다 (나머지 그대로).
     obstacles:=false 면 예전처럼 /map 만 쓴다.
 
-ui_mock(ares_ui)과 같이 띄우지 않는다 (/start_mission, /mission/state 가 겹친다).
 """
 
 from launch import LaunchDescription
@@ -160,6 +159,11 @@ def _setup(context):
                  parameters=[{**common, 'start_x': x, 'start_y': y, 'start_yaw': yaw,
                               'odom_frame': odom, 'base_frame': base}]),
         ]
+    if cfg('record').lower() in ('1', 'true'):
+        # 11. 관제 · 임무 기록 → SQLite (기본 ~/ares_logs/ares.db)
+        actions.append(Node(package='ares_mission', executable='mission_recorder', name='mission_recorder',
+                            output='screen', parameters=[{**common, 'db_path': cfg('db_path'),
+                                                          'robots': ['robot1', 'robot2']}]))
     if use_mapper:
         actions.append(Node(package='ares_mission', executable='fake_mapper', name='fake_mapper', output='screen',
                             parameters=[{**common, 'prior_map_topic': prior, 'map_topic': '/map',
@@ -185,6 +189,9 @@ def generate_launch_description():
         DeclareLaunchArgument('fake_victims', default_value='true',
                               description='정찰로봇이 숨긴 요구조자 근처에 가면 자동 발견 (false 면 /victims 직접 발행)'),
         DeclareLaunchArgument('port', default_value='9090'),
+        DeclareLaunchArgument('record', default_value='true',
+                              description='true: 관제 · 임무 기록을 SQLite 에 남긴다 (mission_recorder)'),
+        DeclareLaunchArgument('db_path', default_value=os.path.join('~', 'ares_logs', 'ares.db')),
         DeclareLaunchArgument('prior_map_topic', default_value='/map',
                               description='미리 아는 지도 토픽. /map 이 아니면 /map 은 fake_mapper 가 LiDAR 로 채운다'),
         DeclareLaunchArgument('speed', default_value='2.0',

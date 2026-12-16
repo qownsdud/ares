@@ -1,4 +1,4 @@
-from ares_ui import mission_states as ms
+from ares_mission import mission_states as ms
 
 
 def test_all_states_have_labels():

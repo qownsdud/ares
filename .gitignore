@@ -35,12 +35,13 @@ Collected_*/
 
 # IDE & OS
 .vscode/
+.claude/
 .idea/
 .DS_Store
 *.swp
 *~
 
-# Web UI (ui_web, from main)
+# Web UI (ui_web)
 node_modules/
 dist/
 *.local
