@@ -1,0 +1,7 @@
+UI frames sampled 40 unique 40
+overall frames 323 dispatch range 36.0 285.0
+seconds, frames, wall hz, depth count, human, fire, both, avg proc time 53.50063395500183 250 4.660788216649693 250 249 244 243 0.1726248
+robot1 rtf 0.6612812321507996 xy [3.484 1.244] [0.38  0.247] max displacement 3.260187878021756 falls 0.0
+moving 32 fire 26 both 25 first/last [38.] [285.]
+robot2 rtf 0.6612812321507996 xy [ 8.083 -1.6  ] [2.41  0.366] max displacement 6.012874603714932 falls 0.0
+moving 87 fire 81 both 81 first/last [147.] [234.]

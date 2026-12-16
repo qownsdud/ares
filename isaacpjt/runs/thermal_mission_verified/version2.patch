@@ -1,0 +1,231 @@
+--- a/int4/run.py
++++ b/int4/run.py
+@@ -50,6 +50,7 @@
+     p.add_argument("--yolo", default="recall", choices=("recall", "base"),
+                    help="recall = 팀원이 12/14 에 다시 학습한 가중치 (origin/test1, 640 으로 학습), base = 학습 전 yolo11n")
+     p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
++    p.add_argument("--thermal-source", type=Path, help="test1 scripts folder for the Depth thermal mission")
+     p.add_argument("--thermal-camera", action="store_true", help="RGB 에서 사람·화염을 분할해 합성 열화상 토픽을 발행")
+     p.add_argument("--thermal-weights", default=os.environ.get("THERMAL_FIRE_WEIGHTS", ""),
+                    help="화염 segmentation best.pt (또는 THERMAL_FIRE_WEIGHTS)")
+@@ -98,6 +99,10 @@
+     rosbridge_port = env.get("ROSBRIDGE_PORT", "9090")
+     web = env.get("WEB_PORT", "5175")
+     sim_args = shlex.split(args.sim)
++    if args.thermal_source:
++        if args.thermal_camera or args.rqt_cameras:
++            raise SystemExit("Choose a single thermal publisher")
++        sim_args += ["--thermal-source", str(args.thermal_source.resolve())]
+     if args.headless and "--headless" not in sim_args:
+         sim_args = ["--headless", *sim_args]
+     if not any(a == "--view" or a.startswith("--view=") for a in sim_args):
+@@ -172,6 +177,11 @@
+                                 configured_node=True, remap=fused)
+     if args.stack != "sim" and args.slam != "off":   # --stack sim = 시뮬레이터만 (두 PC 실행 때 PC2 의 SLAM 과 겹치지 않게)
+         commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
++    if args.thermal_source:
++        commands["thermal"] = ros + join("env", "OMP_WAIT_POLICY=PASSIVE", yolo,
++            args.thermal_source.resolve()/"go2_thermal_ros.py", "--flow", "--camera", "/robot1/camera", *sim_time)
++        commands["camera_views"] = ros + join("ros2", "run", "rqt_image_view", "rqt_image_view",
++            "/robot1/camera/thermal/pair")
+     if args.thermal_camera:
+         if not args.thermal_weights or not args.thermal_person_weights:
+             raise SystemExit(
+--- a/int4/sim_2robots.py
++++ b/int4/sim_2robots.py
+@@ -27,7 +27,14 @@
+ ap.add_argument("--bed-fires", type=int, default=5, help="매트리스 위 무작위 WispyFire 위치 수 (0 = 끔)")
+ ap.add_argument("--bed-fire-seed", type=int, default=None, help="매트리스 선택 재현용 seed (생략하면 실행마다 무작위)")
+ ap.add_argument("--fire-positions", default="", help="추가 WispyFire 월드 좌표 x,y,z 목록 (세미콜론으로 구분; z는 표면 높이)")
++ap.add_argument("--thermal-source", type=Path, help="test1 WispyFire corridor scripts")
+ A = ap.parse_args()
++if A.thermal_source:
++    if A.no_rgb or A.no_fire or A.fire_test or A.fire_positions:
++        ap.error("Thermal corridor requires RGB and its own fire layout")
++    A.bed_fires = 0
++    A.fire_test = True
++CAMERA_PITCH = 6 if A.thermal_source else 18
+ if A.bed_fires < 0: ap.error("--bed-fires must be >= 0")
+ sys.path[:0] = [str(HERE), str(SCRIPTS)]
+ from bedside_fire_utils import parse_fire_positions
+@@ -35,6 +42,13 @@
+     FIRE_POSITIONS = parse_fire_positions(A.fire_positions)
+ except ValueError as exc:
+     ap.error(str(exc))
++if A.thermal_source:
++    sys.path.append(str(A.thermal_source))
++    from wispy_fire_layout import corridor_fire_layout
++    # BedsideWispyFire accepts surface heights and adds 0.19 m internally.
++    FIRE_POSITIONS = [(0.90, 1.95, 0.14)] + [
++        (x, y, z - 0.19) for _, _, (x, y, z) in corridor_fire_layout(A.bed_fire_seed or 0)
++    ]
+ if FIRE_POSITIONS and A.no_fire:
+     ap.error("--fire-positions requires Level 3 fire to be enabled")
+ sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
+@@ -254,7 +268,7 @@
+         self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
+         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
+         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
+-        a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
++        a = math.radians(CAMERA_PITCH) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
+         st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.tfs.publish(TFMessage(transforms=st))
+ 
+     @staticmethod
+@@ -301,6 +315,8 @@
+ def main():
+     import hospital_fire_module
+     fire_config = hospital_fire_module.load_fire_config(A.fire_config or None)
++    if A.thermal_source:
++        fire_config["zones"] = []  # Only the tracked WispyFire effects.
+     if not A.no_fire:
+         T1.enable_extension("omni.flowusd")
+         hospital_fire_module.apply_flow_rtx_settings(fire_config)
+@@ -374,7 +390,7 @@
+     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
+     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
+     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
+-    r1, r2 = robots; a = math.radians(18) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
++    r1, r2 = robots; a = math.radians(CAMERA_PITCH) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
+     cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
+                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
+     cam.set_clipping_range(0.05, 50.0)
+@@ -404,6 +420,9 @@
+     for r in robots: r.read()
+     from omni.physx import get_physx_scene_query_interface
+     ros = Ros(robots); sq = get_physx_scene_query_interface()
++    if A.thermal_source:
++        from thermal_flow import FlowSamples
++        samples = FlowSamples(ros.n, "/robot1/camera", CAMERA_PITCH, stage)
+     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
+     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
+     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
+@@ -423,6 +442,8 @@
+             r.cmd[:] = 0.65 * r.cmd + 0.35 * r.want                # 원본과 같은 부드럽게 하기
+             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
+             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
++        if A.thermal_source and k % 4 == 0:
++            samples.publish(bed_fire.effects, r1, ros.stamp(t))
+         ros.publish(t)
+         c0 = time.perf_counter()
+         for ns, sw in sweeps.items():
+diff --git a/ui_web/src/App.tsx b/ui_web/src/App.tsx
+index ca633b2..a5254f8 100644
+--- a/ui_web/src/App.tsx
++++ b/ui_web/src/App.tsx
+@@ -1,3 +1,4 @@
++import { ThermalPair } from './components/ThermalPair'
+ import { useEffect, useMemo } from 'react'
+ import { MapCanvas } from './components/MapCanvas'
+ import { CandidateAlert, CandidatesPanel, EventLog, MissionPanel, RobotsPanel, TopBar, VictimsPanel, Overview } from './components/Panels'
+@@ -37,6 +38,7 @@ export default function App() {
+         <div className="map-column">
+           <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)}
+             onMapSource={(m) => client.setMapSource(m)} />
++          {store.thermalPair && <ThermalPair frame={store.thermalPair} />}
+           <div className="robot-log-grid" aria-label="로봇별 로그">
+             <EventLog store={store} robot={1} title="정찰로봇" />
+             <EventLog store={store} robot={2} title="지원로봇" />
+diff --git a/ui_web/src/config/rosNames.ts b/ui_web/src/config/rosNames.ts
+index 346a05f..85a4392 100644
+--- a/ui_web/src/config/rosNames.ts
++++ b/ui_web/src/config/rosNames.ts
+@@ -6,6 +6,7 @@
+ export const DEFAULT_WS_URL = 'ws://localhost:9090'
+ 
+ export const TOPICS = {
++  thermalPair: { name: "/robot1/camera/thermal/pair/compressed", type: "sensor_msgs/msg/CompressedImage" },
+   map: { name: '/map', type: 'nav_msgs/msg/OccupancyGrid' },
+   /** int4 --slam shadow 일 때만 나온다 (slam_toolbox 지도, 좌표는 map 과 같다) */
+   slamMap: { name: '/slam/map', type: 'nav_msgs/msg/OccupancyGrid' },
+diff --git a/ui_web/src/dashboard.css b/ui_web/src/dashboard.css
+index e09fd35..1d26d7b 100644
+--- a/ui_web/src/dashboard.css
++++ b/ui_web/src/dashboard.css
+@@ -207,3 +207,17 @@ h2 { font-size: 14px; color: #0f172a; font-weight: 650; letter-spacing: -.2px; }
+ .log .log-latest.is-following { color: #15803d; border-color: #bbf7d0; background: #f0fdf4; }
+ @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation: none!important; transition: none!important; } }
+ .map-legend .legend-note { font-weight: 700; color: #0f172a; }
++
++.map-column:has(.thermal-panel) { grid-template-rows: minmax(155px, 1fr) auto 118px; }
++.thermal-panel, .thermal-panel dialog { background: #101c2d; color: #f1f5f9; border: 0; border-radius: 8px; padding: 0; }
++.thermal-panel header { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 5px 10px; background: #1b2c43; }
++.thermal-panel strong { margin-right: auto; }
++.thermal-panel button { background: #314762; color: white; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; }
++.thermal-panel img { display: block; width: 100%; height: clamp(132px, 22vh, 305px); object-fit: contain; }
++.thermal-panel p { text-align: center; font-size: 13px; padding: 10px; }
++.thermal-panel dialog { width: min(95vw, 1100px); margin: auto; }
++.thermal-panel dialog::backdrop { background: #0f172aac; }
++.thermal-panel dialog img { height: auto; max-height: 75vh; }
++@media (max-width: 760px) {
++  .map-column:has(.thermal-panel) { height: 978px; grid-template-rows: minmax(0,1fr) auto 366px; }
++}
+diff --git a/ui_web/src/ros/rosClient.ts b/ui_web/src/ros/rosClient.ts
+index 389ee0f..c63fd86 100644
+--- a/ui_web/src/ros/rosClient.ts
++++ b/ui_web/src/ros/rosClient.ts
+@@ -220,6 +220,11 @@ export class RosClient {
+     })
+     this.goalTopic.advertise()
+     this.subscribeMap(ros)
++    this.sub<{ data: string }>(ros, TOPICS.thermalPair, (m) => {
++      if (typeof m.data !== "string" || !m.data) return
++      s.thermalPair = { src: "data:image/jpeg;base64," + m.data, received: performance.now() }
++      s.notify()
++    }, { queue_length: 1 })
+     const odom = (id: RobotId) => (m: OdometryMsg) => {
+       const r = s.robots[id]
+       const p = m.pose.pose
+diff --git a/ui_web/src/ros/store.ts b/ui_web/src/ros/store.ts
+index 6daeba6..36887c4 100644
+--- a/ui_web/src/ros/store.ts
++++ b/ui_web/src/ros/store.ts
+@@ -116,6 +116,7 @@ export class AresStore {
+   /** 후보 목록 (mission_fsm 기준) */
+   candidates: Candidate[] = []
+   /** 후보 id → 스냅샷 data URL (/victim/candidate 에서) */
++  thermalPair: { src: string; received: number } | null = null
+   snapshots = new Map<number, string>()
+   /** 후보 id → 최종 보고 */
+   reports = new Map<number, VictimReport>()
+@@ -160,6 +161,7 @@ export class AresStore {
+ 
+   setConn(status: ConnStatus, url: string, attempt: number): void {
+     this.conn = { status, url, attempt }
++    if (status !== "connected") this.thermalPair = null
+     this.notify()
+   }
+ 
+diff --git a/ui_web/src/components/ThermalPair.tsx b/ui_web/src/components/ThermalPair.tsx
+new file mode 100644
+index 0000000..009f9a2
+--- /dev/null
++++ b/ui_web/src/components/ThermalPair.tsx
+@@ -0,0 +1,28 @@
++import { useEffect, useRef, useState } from 'react'
++
++export function ThermalPair({ frame }: { frame: { src: string; received: number } }) {
++  const dialog = useRef<HTMLDialogElement>(null)
++  const [collapsed, setCollapsed] = useState(false)
++  const [stale, setStale] = useState(false)
++  useEffect(() => {
++    setStale(false)
++    const id = window.setTimeout(() => setStale(true), 3500)
++    return () => window.clearTimeout(id)
++  }, [frame])
++  const pair = stale ? <p role="status">영상 수신 대기 중</p> :
++    <img src={frame.src} alt="왼쪽 정찰로봇 전방 RGB, 오른쪽 사람과 화염의 합성 열화상" />
++  return <section className={'thermal-panel panel' + (collapsed ? ' collapsed' : '')}>
++    <header>
++      <strong>정찰로봇 · RGB / 합성 열화상</strong>
++      <button onClick={() => setCollapsed(!collapsed)}>{collapsed ? '펼치기' : '접기'}</button>
++      <button onClick={() => dialog.current?.showModal()}>확대</button>
++    </header>
++    {!collapsed && pair}
++    <dialog ref={dialog} aria-label="정찰로봇 실시간 영상">
++      <header><strong>정찰로봇 · RGB / 합성 열화상</strong>
++        <button onClick={() => dialog.current?.close()}>닫기</button></header>
++      {pair}
++      <p>배경 22°C · 거리로 명암 표시 · 사람 29.9–34°C · 화염 22–1,000°C · 색상은 합성 온도에 따라 구간별로 표시됩니다.</p>
++    </dialog>
++  </section>
++}

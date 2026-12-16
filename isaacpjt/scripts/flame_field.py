@@ -3,7 +3,7 @@
 import numpy as np
 
 
-def field(mask, bgr, *, smooth_edges=False):
+def field(mask, bgr=None, *, smooth_edges=False):
     temp = np.full(mask.shape, np.nan, np.float32)
     y, x = np.nonzero(mask)
     if not y.size:
@@ -28,6 +28,9 @@ def field(mask, bgr, *, smooth_edges=False):
     gain = np.exp(-0.5 * ((h - 0.35) / 0.30) ** 2) * (
         0.45 + 0.55 * np.exp(-0.5 * ((r - 0.6) / 0.25) ** 2)
     )
+    if bgr is None:
+        temp[y, x] = 22 + 978 * gain
+        return temp
     # Soft modulation by visible flame color, not a radiometric calibration.
     b, g, red = bgr[y, x].astype("f").T
     strength = np.clip((red - b) / 100, 0, 1) * np.clip(g / 210, 0, 1)

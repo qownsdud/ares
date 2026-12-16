@@ -74,7 +74,6 @@ thermal_pid=$!
 sim_args=(
     --full-scene
     --wispy-fire-test
-    --no-people
     --no-lidar
     --camera-hd
     --headlight-intensity
