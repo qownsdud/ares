@@ -24,7 +24,7 @@ STOP = LOG / "STOP"          # 이 파일이 생기면 지금 한 번을 끝내�
 
 def commands(log, course, max_vx, step=False, step_dwa=False, window=False, step_src="depth", rays=False, astar_lethal=None, astar_ceil=False):
     sx, sy, syaw = COURSES[course]["start"]
-    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", *([] if window else ["--headless"]), "--max-vx", str(max_vx), *(["--step-layer"] if step else []), *(["--step-dwa"] if step_dwa else []), "--step-src", step_src, *(["--astar-lethal", str(astar_lethal)] if astar_lethal is not None else []), *(["--astar-ceil"] if astar_ceil else []),
+    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", *([] if window else ["--headless"]), "--max-vx", str(max_vx), "--dwa-half-width", "0.33", "--dwa-depth-memory", "0", *(["--step-layer"] if step else []), *(["--step-dwa"] if step_dwa else []), "--step-src", step_src, *(["--astar-lethal", str(astar_lethal)] if astar_lethal is not None else []), *(["--astar-ceil"] if astar_ceil else []),
                                       f"--sim=--spawns={sx},{sy},{syaw};19.0,30.0,0 --no-people --teleport" + (" --view robot1" if window else "") + (" --step-rays" if rays else "")])
     return build_commands(a, ROOT)
 

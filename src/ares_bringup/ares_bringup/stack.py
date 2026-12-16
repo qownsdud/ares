@@ -24,7 +24,7 @@ import stack_cmds  # noqa: E402
 # launch 인자 → stack_cmds 옵션 (이름 · 기본값은 run.py 와 같다)
 ARGS = [("area", "full"), ("slam", "on"), ("explorer", "scope"), ("drive", "dwa"), ("yolo", "recall"), ("imgsz", "640"), ("yolo_conf", "0.35"),
         ("time_limit", "0.0"), ("max_vx", "1.0"), ("wall_side", "left"), ("people", ""), ("sim", ""), ("headless", "false"),
-        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", "")]
+        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", ""), ("dwa_half_width", "0.25"), ("dwa_depth_memory", "8.0")]
 
 
 def argv_from(values, pc):
@@ -36,6 +36,7 @@ def argv_from(values, pc):
         argv += ["--"+k.replace("_", "-"), str(v[k])]
     if v["people"]:
         argv += ["--people", v["people"]]
+    argv += ["--dwa-half-width", v["dwa_half_width"], "--dwa-depth-memory", v["dwa_depth_memory"]]
     if v["dwa_config"]:
         argv += ["--dwa-config", v["dwa_config"]]
     if v["sim"]:

@@ -325,11 +325,12 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 
 def test_run_commands_unchanged_since_4dfd885():
-    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지)"""
+    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
+    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
     for case in json.load(open(GOLDEN)):
-        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands',*case['argv']])
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
 
@@ -380,7 +381,7 @@ def test_step_dwa_option_needs_step_layer():
     assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
     assert alone==off
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
-    assert 'INT4_STEP_DWA=1 && exec ' in both['controller']
+    assert ' INT4_STEP_DWA=1 ' in both['controller']
 
 
 def test_step_src_option_adds_floor_rays():
@@ -410,9 +411,9 @@ def test_width_options_default_unchanged():
     import json, shlex
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
-    base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28')
+    base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28','--dwa-depth-memory','0')
     assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
-    assert 'ARES_DWA' not in base['controller']
+    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0}   # version3 기본
     assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
     v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28}
 
