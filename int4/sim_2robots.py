@@ -21,6 +21,7 @@ ap.add_argument("--teleport", action="store_true", help="시험용: /sim/telepor
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
+ap.add_argument("--step-rays", action="store_true", help="robot1 아래로 기울인 광선 라이다 (E39, 안 B 높이 지도 입력). 바닥 0.3~2.5 m, 18줄 × 360, 약 2.5 Hz → /robot1/step_rays (PointCloud2, robot1/odom)")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 ap.add_argument("--no-fire", action="store_true", help="Level 3 Flow 화재 효과 비활성화")
 ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaacpjt/config/hospital_fire_config.json)")
@@ -129,6 +130,36 @@ class Sweep:
         return np.inf
 
 
+class FloorRays:
+    """아래로 기울인 광선 라이다 (줄 · 간격 근거는 step_layer.floor_ray_rings). 몸 위 0.47 m 에서 쏘고 몸 기울기는 따르지 않는다 (SLAM 평면 라이다 Sweep 과 같은 방식).
+    한 바퀴를 parts 프레임에 나눠 쏘고, 맞은 점을 지도 (= robot1/odom) 좌표로 모아 한 바퀴마다 낸다. 자기 몸에 맞으면 그 뒤로 다시 쏜다"""
+    def __init__(self, sq, r, parts=20):              # 한 바퀴 20 프레임 (약 2.5 Hz): 10 이면 RTF 0.93 → 0.69 (12/16 점검)
+        sys.path.insert(0, str(HERE)); import step_layer as S
+        rs, deg = S.floor_ray_rings(); el = np.radians(deg); az = np.arange(S.RAY_AZ) * 2 * math.pi / S.RAY_AZ
+        E, Z = np.meshgrid(el, az, indexing="ij"); self.el, self.az = E.ravel(), Z.ravel(); self.len = (S.RAY_H / np.sin(self.el)) * 1.3
+        self.sq, self.r, self.h, self.parts, self.j, self.buf = sq, r, S.RAY_H, parts, 0, []
+
+    def tick(self):
+        n = len(self.el); i = np.arange(self.j * n // self.parts, (self.j + 1) * n // self.parts); o = (float(self.r.pos[0]), float(self.r.pos[1]), self.h); yaw = self.r.yaw
+        ce = np.cos(self.el[i]); D = np.column_stack((ce * np.cos(self.az[i] + yaw), ce * np.sin(self.az[i] + yaw), -np.sin(self.el[i])))
+        for d, L in zip(D, self.len[i]):
+            k = self.cast(o, d, L)
+            if k is not None: self.buf.append((o[0] + d[0] * k, o[1] + d[1] * k, o[2] + d[2] * k))
+        self.j += 1
+        if self.j < self.parts: return None
+        self.j = 0; out = np.array(self.buf, np.float32).reshape(-1, 3); self.buf = []; return out
+
+    def cast(self, o, d, L):
+        t = 0.0
+        for _ in range(6):
+            h = self.sq.raycast_closest((o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t), (float(d[0]), float(d[1]), float(d[2])), L - t)
+            if not h["hit"]: return None
+            t += h["distance"]
+            if not str(h["collision"]).startswith(self.r.path + "/"): return t
+            t += 0.02
+        return None
+
+
 def sim_t():
     try: return float(og.Controller.get(og.Controller.attribute("/Int4/T.outputs:simulationTime")))
     except Exception: return 0.0
@@ -194,6 +225,9 @@ class Ros:
         self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
+        if A.step_rays:
+            from sensor_msgs.msg import PointCloud2, PointField
+            self.PC, self.PF = PointCloud2, PointField; self.rays = n.create_publisher(PointCloud2, "/robot1/step_rays", 2)
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
         if A.teleport:
             from std_msgs.msg import String
@@ -222,6 +256,11 @@ class Ros:
             p.position.x, p.position.y, p.position.z = map(float, r.pos); p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z = map(float, r.q)
             m.twist.twist.linear.x, m.twist.twist.linear.y = float(r.v[0]), float(r.v[1]); m.twist.twist.angular.z = float(r.w[2]); self.odom[r.ns].publish(m)
         for _ in range(4): self.ex.spin_once(timeout_sec=0)
+
+    def send_rays(self, t, xyz):
+        m = self.PC(); m.header.stamp = self.stamp(t); m.header.frame_id = "robot1/odom"; m.height = 1; m.width = len(xyz)
+        m.fields = [self.PF(name=c, offset=4 * k, datatype=self.PF.FLOAT32, count=1) for k, c in enumerate("xyz")]
+        m.is_bigendian = False; m.point_step = 12; m.row_step = 12 * len(xyz); m.is_dense = True; m.data = xyz.astype("<f4").tobytes(); self.rays.publish(m)
 
     def send_scan(self, t, rng, ns="robot2"):
         m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = f"{ns}/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
@@ -287,6 +326,7 @@ def main():
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
+    floor_rays = FloorRays(sq, r1) if A.step_rays else None; ray2_ms = 0.0
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
@@ -307,6 +347,10 @@ def main():
             o = sw.tick()
             if o is not None: ros.send_scan(t, o, ns)
         ray_ms += (time.perf_counter() - c0) * 1e3
+        if floor_rays is not None:
+            c1 = time.perf_counter(); xyz = floor_rays.tick()
+            if xyz is not None: ros.send_rays(t, xyz)
+            ray2_ms += (time.perf_counter() - c1) * 1e3
         # 보기용 카메라: 뒤에서 부드럽게 따라간다
         view = A.view
         if view == "auto":
@@ -316,7 +360,7 @@ def main():
         eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
         if win2: win2.eye = follow(sq, view, r2, r1, r2, win2.eye); set_camera_view(eye=win2.eye[0], target=win2.eye[1], camera_prim_path=win2.cam, viewport_api=win2.api)
         if now - log_t > 5:
-            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임", flush=True); log_t = now; last_w, last_s = wt, now
+            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임" + (f" | 바닥 광선 {ray2_ms / max(k, 1):.1f} ms/프레임" if floor_rays is not None else ""), flush=True); log_t = now; last_w, last_s = wt, now
         if not A.no_cap:
             late = (now - s0) - (time.time() - w0)
             if late > 0: time.sleep(min(late, 0.05))

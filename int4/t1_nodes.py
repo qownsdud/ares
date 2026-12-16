@@ -46,6 +46,7 @@ if kind == "mapper":
         import numpy as np
         B = list(map(float, os.environ.get("INT4_MAP", "0").split(",")))
         STEP = os.environ.get("INT4_STEP", "") not in ("", "0")          # --step-layer
+        STEP_SRC = os.environ.get("INT4_STEP_SRC", "depth")             # --step-src: 안 B 높이 지도 입력 depth | ray | both
         import step_layer
 
         class Cells:
@@ -74,6 +75,10 @@ if kind == "mapper":
                 if STEP:
                     self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.12 m, 2.0 m 안 점, 두 장 이상 → 100")
                 self.step_at = None
+                if STEP and STEP_SRC in ("ray", "both"):           # 시뮬 --step-rays 의 아래로 기울인 광선 라이다
+                    from sensor_msgs.msg import PointCloud2
+                    self.create_subscription(PointCloud2, "/robot1/step_rays", self._on_step_rays, 2, callback_group=self._pub_cb_group)
+                    self.get_logger().info(f"[STEP] 입력: {STEP_SRC} (/robot1/step_rays)")
                 self.step_dump = [] if STEP and os.environ.get("INT4_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
                 if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
                     from std_msgs.msg import Float32MultiArray
@@ -101,8 +106,17 @@ if kind == "mapper":
 
             def _on_depth(self, msg):
                 super()._on_depth(msg)
-                if self.step is not None:
+                if self.step is not None and STEP_SRC in ("depth", "both"):
                     self._step_frame(msg)
+
+            def _on_step_rays(self, msg):
+                """광선 라이다 한 바퀴 (robot1/odom = 지도 좌표의 x, y, z) → 같은 판단. 광선은 칸마다 점이 적어 한 점이어도 쓴다"""
+                tf_base = self._lookup_tf_at(self._odom_frame, self._base_frame, msg.header.stamp)
+                if tf_base is None or msg.width == 0:
+                    return
+                P = np.frombuffer(msg.data, dtype="<f4").reshape(-1, 3).T
+                bx, by = float(tf_base.transform.translation.x), float(tf_base.transform.translation.y)
+                self._step_apply(P, bx, by, min_pts=1, src=1)
 
             def _step_frame(self, msg):
                 """E39 안 B: 장면마다 판단해 로그 오즈로 쌓는다 (step_layer.py). 원본과 같은 점 · 같은 TF · 같은 기울기 거름"""
@@ -127,16 +141,22 @@ if kind == "mapper":
                 tc, qc = tf_cam.transform.translation, tf_cam.transform.rotation
                 P = self._quat_to_rot(qc.x, qc.y, qc.z, qc.w) @ np.vstack(((us[ok] - cx) * Z / fx, (vs[ok] - cy) * Z / fy, Z)) + np.array([[tc.x], [tc.y], [tc.z]], dtype=np.float32)
                 bx, by = float(tf_base.transform.translation.x), float(tf_base.transform.translation.y)
+                self._step_apply(P, bx, by, min_pts=2, src=0, t0=t0)
+
+            def _step_apply(self, P, bx, by, min_pts, src, t0=None):
+                t0 = t0 or time.perf_counter()
                 dist = np.hypot(P[0] - bx, P[1] - by)
                 keep = dist > 0.30
                 gx = np.floor((P[0][keep] - self._x_min) * self._inv_res).astype(np.int64)
                 gy = np.floor((P[1][keep] - self._y_min) * self._inv_res).astype(np.int64)
                 inb = (gx >= 0) & (gx < self._w) & (gy >= 0) & (gy < self._h)
-                sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res)
+                sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts)
                 if self.step_dump is not None:
                     w2 = dist[keep][inb] <= 2.0
-                    self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32)))
+                    self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32), src))
+                t1 = time.perf_counter(); self.step_calc_ms = getattr(self, "step_calc_ms", 0.0) + (t1 - t0) * 1000
                 with self._lock:
+                    self.step_wait_ms = getattr(self, "step_wait_ms", 0.0) + (time.perf_counter() - t1) * 1000
                     self.step[sy, sx] = np.clip(self.step[sy, sx] + step_layer.HIT, step_layer.LO, step_layer.HI)
                     self.step[oy, ox] = np.clip(self.step[oy, ox] - step_layer.MISS, step_layer.LO, step_layer.HI)
                     self._depth_seen[sy, sx] = True
@@ -149,7 +169,7 @@ if kind == "mapper":
                 now = time.time()
                 if now - self.step_log > 10.0:
                     self.step_log = now
-                    self.get_logger().info(f"[STEP] 장면 {self.step_n}, 평균 {self.step_ms / self.step_n:.1f} ms, 막힌 칸 {int((self.step >= step_layer.OCC).sum())}")
+                    self.get_logger().info(f"[STEP] 장면 {self.step_n}, 평균 {self.step_ms / self.step_n:.1f} ms (계산 {self.step_calc_ms / self.step_n:.1f}, 잠금 대기 {self.step_wait_ms / self.step_n:.1f}), 막힌 칸 {int((self.step >= step_layer.OCC).sum())}")
 
             def _publish_step_cells(self):
                 if self.step_at is None:
@@ -176,7 +196,7 @@ if kind == "mapper":
                 if tag == "latest" and self.step_dump:
                     try:
                         D = self.step_dump; n = np.array([len(f[3]) for f in D])
-                        np.savez_compressed(OUT / "step_frames.npz", t=np.array([f[0] for f in D]), bx=np.array([f[1] for f in D]), by=np.array([f[2] for f in D]), n=n,
+                        np.savez_compressed(OUT / "step_frames.npz", src=np.array([f[7] for f in D]), t=np.array([f[0] for f in D]), bx=np.array([f[1] for f in D]), by=np.array([f[2] for f in D]), n=n,
                                             gx=np.concatenate([f[3] for f in D]), gy=np.concatenate([f[4] for f in D]), z=np.concatenate([f[5] for f in D]), d=np.concatenate([f[6] for f in D]),
                                             x_min=self._x_min, y_min=self._y_min, res=self._res)
                     except Exception as e:

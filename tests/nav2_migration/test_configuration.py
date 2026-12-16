@@ -381,3 +381,25 @@ def test_step_dwa_option_needs_step_layer():
     assert alone==off
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
     assert 'INT4_STEP_DWA=1 && exec ' in both['controller']
+
+
+def test_step_src_option_adds_floor_rays():
+    """--step-src ray|both: 매퍼 INT4_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--step-src','ray')
+    assert dep==base and alone==cmd()
+    assert 'INT4_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
+    assert 'INT4_STEP=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
+    assert 'INT4_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
+
+
+def test_floor_ray_rings_cover_thin_bar():
+    """아래로 기울인 줄: 0.3~2.5 m, 이웃 줄 바닥 간격 ≤ 막대 폭 + 두께 × r / h, 가로 1° 는 2.5 m 에서 6 cm 보다 좁다."""
+    import math, sys
+    sys.path.insert(0,str(ROOT/'int4')); import step_layer as S
+    r,deg=S.floor_ray_rings()
+    assert abs(r[0]-0.30)<1e-9 and abs(r[-1]-2.5)<1e-9 and len(r)<=20
+    assert all(b-a<=S.BAR_W+S.BAR_T*a/S.RAY_H+1e-9 for a,b in zip(r,r[1:]))
+    assert 2.5*2*math.pi/S.RAY_AZ<S.BAR_W
+    assert all(abs(math.degrees(math.atan2(S.RAY_H,x))-d)<1e-6 for x,d in zip(r,deg))

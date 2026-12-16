@@ -52,3 +52,20 @@ def frame_step_cells(gx, gy, z, dist, res=0.05, rmax=2.0, radius=0.15, rise=0.12
     sy, sx = np.nonzero(step)
     oy, ox = np.nonzero(seen & ~step)
     return sy + y0, sx + x0, oy + y0, ox + x0
+
+
+# ---- 아래로 기울인 광선 라이다 (시뮬 --step-rays, 매퍼 INT4_STEP_SRC=ray|both) ----
+RAY_H = 0.47              # 광선이 나가는 높이 [m] (바닥 기준, 몸 위. SLAM 평면 라이다와 같은 높이, 몸 기울기는 따르지 않음)
+RAY_AZ = 360              # 한 줄의 가로 광선 수 (1°): 2.0 m 에서 3.5 cm, 2.5 m 에서 4.4 cm 간격 → 6 cm 받침이 가로로 빠지지 않음
+BAR_W, BAR_T = 0.06, 0.03  # 막아야 할 가장 가는 것: 의자 받침 폭 6 cm, 두께 (보수적으로 3 cm)
+
+
+def floor_ray_rings(r0=0.30, r1=2.5, h=RAY_H, w=BAR_W, t=BAR_T):
+    """바닥에 닿는 거리 r 의 줄들 (아래로 내린 각도). 이웃 줄 사이 (바닥에서 잰 간격) 가
+    막대 폭 + 두께 / tan(내린 각) = w + t * r / h 보다 작으면, 막대가 어느 방향으로 놓여도 한 줄은 그 윗면이나 옆면에 맞는다.
+    (막대 높이 z 에서는 간격이 (h - z) / h 배로 더 좁다 → 바닥 기준이 더 보수적)"""
+    rs = [r0]
+    while rs[-1] < r1:
+        rs.append(rs[-1] + w + t * rs[-1] / h)
+    rs = np.array(rs[:-1] + [r1])
+    return rs, np.degrees(np.arctan2(h, rs))

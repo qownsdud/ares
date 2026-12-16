@@ -64,6 +64,7 @@ def argument_parser(description=None):
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
     p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100 (기본 끔)")
     p.add_argument("--step-dwa", action="store_true", help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다 (기본 끔)")
+    p.add_argument("--step-src", choices=("depth", "ray", "both"), default="depth", help="--step-layer 의 높이 지도 입력: depth (깊이 카메라) | ray (시뮬의 아래로 기울인 광선 라이다, --step-rays) | both")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
     p.add_argument("--people", default="", help="생존자 x,y,방향(도)[,stand|side|prone] 을 ; 로 잇는다 (= --sim \"--people=...\")")
@@ -115,6 +116,8 @@ def build_commands(args, root: Path, env=None):
         sim_args = ["--headless", *sim_args]
     if not any(a == "--view" or a.startswith("--view=") for a in sim_args):
         sim_args += ["--view", "robot1"]          # 화면 · 녹화 카메라는 정찰로봇을 따라간다 (auto 는 보급로봇이 움직이면 그쪽으로 간다)
+    if getattr(args, "step_layer", False) and getattr(args, "step_src", "depth") != "depth" and "--step-rays" not in sim_args:
+        sim_args += ["--step-rays"]                 # E39: 아래로 기울인 광선 라이다 (안 B 높이 지도 입력)
     area = ""
     if args.area == "full":
         # RTX 라이다는 되돌아오지 않은 빛을 빈칸으로 봐서 벽 너머까지 빈 땅으로 찍는다 → 광선 라이다
@@ -155,7 +158,9 @@ def build_commands(args, root: Path, env=None):
                 "--max-obstacle-z", "1.65", "--depth-max-range", "2.8", "--lidar-max-range", "12.0",
                 "--autosave-interval", "20.0")
         if getattr(args, "step_layer", False):          # E39: 매퍼 환경변수 INT4_STEP=1
-            commands["mapper"] = commands["mapper"].replace(" && exec ", " INT4_STEP=1" + (" INT4_STEP_PUB=1" if getattr(args, "step_dwa", False) else "") + " && exec ", 1)
+            src = getattr(args, "step_src", "depth")
+            commands["mapper"] = commands["mapper"].replace(" && exec ", " INT4_STEP=1" + (" INT4_STEP_PUB=1" if getattr(args, "step_dwa", False) else "")
+                                                            + (f" INT4_STEP_SRC={src}" if src != "depth" else "") + " && exec ", 1)
         commands["inputs"] = py("nav2_inputs.py", configured_node=True)
         commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
                 f"mission:={'true' if args.stack == 'full' else 'false'}",
