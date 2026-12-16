@@ -41,7 +41,7 @@ Collected_*/
 *.swp
 *~
 
-# Web UI (frontend)
+# Web UI (ui_web)
 node_modules/
 dist/
 *.local

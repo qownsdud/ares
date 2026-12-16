@@ -1,4 +1,4 @@
-# ARES 관제 웹 UI (frontend)
+# ARES 관제 웹 UI (ui_web)
 
 Vite + React + TypeScript로 만든 관제 화면입니다.
 `roslib`으로 rosbridge(WebSocket)에 연결해 지도, 로봇 2대, 경로, 요구조자, 임무 상태를 보여 줍니다.
@@ -25,7 +25,7 @@ ros2 launch ares_mission hospital_demo.launch.py
 # ros2 launch ares_planning web_nav_demo.launch.py
 
 # 터미널 2
-cd frontend
+cd ui_web
 npm install        # 처음 한 번
 npm run dev        # http://localhost:5173
 ```
