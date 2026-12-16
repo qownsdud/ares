@@ -52,6 +52,26 @@ bed_surface.py는 병상 로컬 좌표에서 Section1 삼각형의 상단을 1 c
 | light | 보조 광원 강도 |
 | eye, target | 시험 카메라와 주시점의 월드 좌표. 화원 이동 시 함께 조절한다. |
 
+## Go2 WispyFire 합성 학습 데이터
+
+Isaac Sim이 설치된 환경에서 저장소 루트 기준으로 실행한다. 기본 실행은 세 월드 위치에서 각각 양성 240장과 음성 40장을 Go2 전방 RGB 카메라로 캡처한다.
+
+```bash
+python3 isaacpjt/scripts/generate_wispy_multisite_dataset.py
+```
+
+기본 런처는 `~/isaacsim/python.sh`이며 다른 설치 경로는 `ISAAC_SIM_ROOT`로 지정한다. 위치별 새 시뮬레이션은 Flow를 300프레임 예열한 뒤 캡처한다. 배경 소품은 화원과 카메라 사이 시야를 가리지 않도록 배치한다. 시험용 소량 생성은 별도 출력 경로를 지정한다.
+
+```bash
+python3 isaacpjt/scripts/generate_wispy_multisite_dataset.py \
+  --count-per-site 12 --negative-count-per-site 4 --frames-per-view 2 \
+  --output /tmp/wispy_multisite_pilot
+```
+
+최종 데이터는 `isaacpjt/runs/wispy_curriculum_multisite`에 저장된다. `images/`와 `labels/`는 YOLO segmentation 형식이고, `previews/`에는 마스크 오버레이, `frames.jsonl`에는 프레임별 위치·난이도·카메라 정보, `generation.json`에는 사이트별 집계가 기록된다. 각 위치는 별도 Isaac Sim 프로세스에서 렌더링하며 easy에서 hard로 거리·시점·조명·중립색 소품을 단계적으로 변화시킨다. 화염 없는 음성 프레임도 포함한다.
+
+라벨은 통제된 어두운 장면에서 RGB의 주황/파랑 픽셀과 연결 성분으로 생성한 pseudo-label이며 수작업 정답 마스크가 아니다. 학습 전에 `previews/`를 검토하고, 실제 Go2 카메라의 별도 held-out 이미지로 성능을 평가해야 한다. 합성 데이터만으로 실제 환경의 인식 성능을 보장하지 않는다.
+
 ## 검증 방법
 
 두 조건을 한 프로세스에서 순차 실행한다. 조건별 190회 준비 업데이트 후 정지 화면과 센서 배열을 저장한다.

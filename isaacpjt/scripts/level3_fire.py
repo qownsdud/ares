@@ -17,14 +17,15 @@ class Level3Fire:
         self.lights = []
         if not cfg["enabled"]:
             return
+        self.root = cfg.get("root", ROOT)
         preset = ensure_preset()
         settings = carb.settings.get_settings()
         settings.set("/rtx/flow/enabled", True)
         settings.set("/rtx/flow/maxBlocks", cfg["max_blocks"])
-        UsdGeom.Xform.Define(stage, ROOT)
+        UsdGeom.Xform.Define(stage, self.root)
 
         def ref(name, src):
-            prim = stage.DefinePrim(ROOT + "/" + name)
+            prim = stage.DefinePrim(self.root + "/" + name)
             prim.GetReferences().AddReference(str(preset), "/WispyFire/" + src)
             prim.GetAttribute("layer").Set(3)
             return prim
@@ -58,14 +59,15 @@ class Level3Fire:
         off = ref("Offscreen", "flowOffscreen")
         color = off.GetChild("colormap")
         color.GetAttribute("colorScale").Set(2.1)
-        color.GetAttribute("xPoints").Set([0, 0.04, 0.25, 0.53, 0.81, 1])
+        color.GetAttribute("xPoints").Set([0, 0.04, 0.16, 0.25, 0.40, 0.60, 1])
         color.GetAttribute("rgbaPoints").Set(
             [
                 Gf.Vec4f(*c)
                 for c in [
                     (0.0, 0.0, 0.0, 0.18),
-                    (0.001, 0.001, 0.001, 0.82),
-                    (0.02, 0.014, 0.012, 0.92),
+                    (0.001, 0.006, 0.04, 0.50),
+                    (0.0, 0.05, 0.35, 0.90),
+                    (0.0, 0.35, 1.5, 1.0),
                     (2, 0.075, 0.004, 0.95),
                     (13, 2.2, 0.05, 0.96),
                     (42, 13, 1.3, 0.93),
@@ -74,7 +76,7 @@ class Level3Fire:
         )
         ray = ref("Render", "flowRender").GetChild("rayMarch")
         ray.GetAttribute("attenuation").Set(5.8)
-        self.strands = stage.DefinePrim(ROOT + "/RisingStrands", "FlowEmitterPoint")
+        self.strands = stage.DefinePrim(self.root + "/RisingStrands", "FlowEmitterPoint")
         for key, value in {
             "layer": 3,
             "coupleRateSmoke": 65.0,
@@ -109,7 +111,7 @@ class Level3Fire:
             )
         from pxr import Sdf
 
-        cap = stage.DefinePrim(ROOT + "/UpperSmoke", "FlowEmitterBox")
+        cap = stage.DefinePrim(self.root + "/UpperSmoke", "FlowEmitterBox")
         types = Sdf.ValueTypeNames
         for key, ty, value in [
             ("layer", types.Int, 3),
@@ -124,7 +126,7 @@ class Level3Fire:
             ("coupleRateVelocity", types.Float, 3.0),
         ]:
             cap.CreateAttribute(key, ty).Set(value)
-        fill = UsdLux.SphereLight.Define(stage, ROOT + "/Bounce")
+        fill = UsdLux.SphereLight.Define(stage, self.root + "/Bounce")
         fill.AddTranslateOp().Set(Gf.Vec3d(x, y + 0.85, cfg["ceiling_z"] - 0.6))
         fill.CreateRadiusAttr(0.18)
         fill.CreateTreatAsPointAttr(True)
@@ -132,7 +134,7 @@ class Level3Fire:
         fill.CreateIntensityAttr(0.27 * self.power)
         for i in [-1, 1]:
             light = UsdLux.SphereLight.Define(
-                stage, ROOT + ("/Left" if i < 0 else "/Right")
+                stage, self.root + ("/Left" if i < 0 else "/Right")
             )
             light.AddTranslateOp().Set(
                 Gf.Vec3d(x + i * width * 0.27, y - 0.25, z + 0.64)
@@ -143,7 +145,7 @@ class Level3Fire:
             self.lights.append(light.CreateIntensityAttr())
         if self.surface:
             # Warm bounce on the outer rail, outside the mattress occlusion.
-            rail = UsdLux.SphereLight.Define(stage, ROOT + "/RailBounce")
+            rail = UsdLux.SphereLight.Define(stage, self.root + "/RailBounce")
             rail.AddTranslateOp().Set(Gf.Vec3d(x, y - 1.18, z + 0.12))
             rail.CreateRadiusAttr(0.22)
             rail.CreateTreatAsPointAttr(True)
@@ -154,7 +156,7 @@ class Level3Fire:
             self.ceiling = cap.GetAttribute("position")
             self.ceiling_origin = self.ceiling.Get()
             self.anchors = []
-            for child in stage.GetPrimAtPath(ROOT).GetChildren():
+            for child in stage.GetPrimAtPath(self.root).GetChildren():
                 if child.IsA(UsdLux.SphereLight):
                     attr = child.GetAttribute("xformOp:translate")
                     self.anchors.append((attr, attr.Get()))
@@ -230,6 +232,8 @@ class Level3Fire:
             + 0.15 * np.sin(wave * 1.3 + q)
             + 0.10 * np.sin(phase - h * 14)
         )
+        blue_base = np.clip((0.42 - h) / 0.10, 0, 1)
+        heat = heat * (1 - blue_base) + 0.23 * blue_base
         # A low undulating bed of embers joins the roots of adjacent flames.
         a = self.seam
         base = np.column_stack(
@@ -246,7 +250,7 @@ class Level3Fire:
         if self.surface:
             self._follow_bed()
             pts = self.surface.project(pts, np.asarray(self.origin, dtype="f"))
-        heat = np.concatenate((heat.ravel(), 1.36 + 0.3 * np.cos(42 * a - 6 * t)))
+        heat = np.concatenate((heat.ravel(), 0.23 + 0.02 * np.cos(42 * a - 6 * t)))
         self.strands.GetAttribute("pointPositions").Set(
             Vt.Vec3fArray.FromNumpy(pts.reshape(-1, 3))
         )

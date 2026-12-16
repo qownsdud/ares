@@ -79,6 +79,8 @@ def run(app, args):
         out = base / "runs/person_thermal/postures"
         args.person = True
         cfg["postures"] = True
+    if args.output is not None:
+        out = args.output.expanduser().resolve()
     out.mkdir(exist_ok=True, parents=True)
     ctx = omni.usd.get_context()
     ctx.open_stage(str(base / "scenes/hospital_fire_disaster.usd"))
@@ -205,6 +207,7 @@ if __name__ == "__main__":
     parser.add_argument("--postures", action="store_true")
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--fd", type=int)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     from isaacsim import SimulationApp
 

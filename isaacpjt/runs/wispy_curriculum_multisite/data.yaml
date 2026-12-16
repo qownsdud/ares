@@ -1,0 +1,5 @@
+path: /home/rokey/ares/isaacpjt/runs/wispy_curriculum_multisite
+train: images/train
+val: images/val
+names:
+  0: fire

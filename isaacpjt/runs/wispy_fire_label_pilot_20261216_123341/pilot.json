@@ -1,0 +1,122 @@
+{
+  "purpose": "Small visual review pilot; not a training dataset.",
+  "source_scene": "/home/rokey/ares/isaacpjt/scenes/hospital_fire_disaster.usd",
+  "fire_position_world_m": [
+    0.7,
+    1.65,
+    0.33
+  ],
+  "camera": "Go2 front_camera RGB, 640x480",
+  "conditions": {
+    "dark": "Scene lights disabled; only WispyFire's local orange light sources remain.",
+    "orange_lighting": "Original hospital and disaster scene restored."
+  },
+  "label_method": "Projected FlowEmitterPoint geometry with approximate depth clipping.",
+  "label_status": "UNVERIFIED PROPOSAL ONLY; do not merge or train from these masks.",
+  "frames": [
+    {
+      "condition": "dark",
+      "view": "front",
+      "robot_xy_m": [
+        3.4,
+        1.25
+      ],
+      "yaw_deg": 171.57,
+      "candidate_mask_pixels": 10857,
+      "rgb": "rgb/dark/dark_front.png",
+      "proposal_mask": "proposal_masks/dark/dark_front.png",
+      "overlay": "overlays/dark/dark_front.png"
+    },
+    {
+      "condition": "dark",
+      "view": "oblique_left",
+      "robot_xy_m": [
+        3.2,
+        2.1
+      ],
+      "yaw_deg": -175.53,
+      "candidate_mask_pixels": 13975,
+      "rgb": "rgb/dark/dark_oblique_left.png",
+      "proposal_mask": "proposal_masks/dark/dark_oblique_left.png",
+      "overlay": "overlays/dark/dark_oblique_left.png"
+    },
+    {
+      "condition": "dark",
+      "view": "oblique_right",
+      "robot_xy_m": [
+        3.6,
+        0.4
+      ],
+      "yaw_deg": 162.41,
+      "candidate_mask_pixels": 10332,
+      "rgb": "rgb/dark/dark_oblique_right.png",
+      "proposal_mask": "proposal_masks/dark/dark_oblique_right.png",
+      "overlay": "overlays/dark/dark_oblique_right.png"
+    },
+    {
+      "condition": "dark",
+      "view": "partial_occlusion",
+      "robot_xy_m": [
+        4.0,
+        0.4
+      ],
+      "yaw_deg": 171.86,
+      "candidate_mask_pixels": 7853,
+      "rgb": "rgb/dark/dark_partial_occlusion.png",
+      "proposal_mask": "proposal_masks/dark/dark_partial_occlusion.png",
+      "overlay": "overlays/dark/dark_partial_occlusion.png"
+    },
+    {
+      "condition": "orange_lighting",
+      "view": "front",
+      "robot_xy_m": [
+        3.4,
+        1.25
+      ],
+      "yaw_deg": 171.57,
+      "candidate_mask_pixels": 9794,
+      "rgb": "rgb/orange_lighting/orange_lighting_front.png",
+      "proposal_mask": "proposal_masks/orange_lighting/orange_lighting_front.png",
+      "overlay": "overlays/orange_lighting/orange_lighting_front.png"
+    },
+    {
+      "condition": "orange_lighting",
+      "view": "oblique_left",
+      "robot_xy_m": [
+        3.2,
+        2.1
+      ],
+      "yaw_deg": -175.53,
+      "candidate_mask_pixels": 14320,
+      "rgb": "rgb/orange_lighting/orange_lighting_oblique_left.png",
+      "proposal_mask": "proposal_masks/orange_lighting/orange_lighting_oblique_left.png",
+      "overlay": "overlays/orange_lighting/orange_lighting_oblique_left.png"
+    },
+    {
+      "condition": "orange_lighting",
+      "view": "oblique_right",
+      "robot_xy_m": [
+        3.6,
+        0.4
+      ],
+      "yaw_deg": 162.41,
+      "candidate_mask_pixels": 9309,
+      "rgb": "rgb/orange_lighting/orange_lighting_oblique_right.png",
+      "proposal_mask": "proposal_masks/orange_lighting/orange_lighting_oblique_right.png",
+      "overlay": "overlays/orange_lighting/orange_lighting_oblique_right.png"
+    },
+    {
+      "condition": "orange_lighting",
+      "view": "partial_occlusion",
+      "robot_xy_m": [
+        4.0,
+        0.4
+      ],
+      "yaw_deg": 171.86,
+      "candidate_mask_pixels": 7427,
+      "rgb": "rgb/orange_lighting/orange_lighting_partial_occlusion.png",
+      "proposal_mask": "proposal_masks/orange_lighting/orange_lighting_partial_occlusion.png",
+      "overlay": "overlays/orange_lighting/orange_lighting_partial_occlusion.png"
+    }
+  ]
+}

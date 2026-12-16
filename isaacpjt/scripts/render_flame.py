@@ -8,7 +8,7 @@ GO2_USD = Path(__file__).resolve().parents[1] / "assets/go2/go2_from_urdf.usd"
 OUT = GO2_USD.parents[2] / "runs/flow_camera"
 
 
-def run(app, frames):
+def run(app, frames, output_dir):
     import carb
     import numpy as np
     import omni.replicator.core as rep
@@ -23,7 +23,7 @@ def run(app, frames):
     settings.set("/rtx/flow/enabled", True)
     settings.set("/rtx/flow/maxBlocks", 4096)
 
-    OUT.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     context = omni.usd.get_context()
     app.update()
     stage = context.get_stage()
@@ -138,18 +138,19 @@ def run(app, frames):
         for _ in range(5):
             app.update()
         frame = np.asarray(rgb.get_data())
-        Image.fromarray(frame[:, :, :3]).save(OUT / f"rgb{k}.png")
+        Image.fromarray(frame[:, :, :3]).save(output_dir / f"rgb{k}.png")
         print("FLOW", k, flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--frames", type=int, default=24)
+    parser.add_argument("--output", type=Path, default=OUT)
     args = parser.parse_args()
     from isaacsim import SimulationApp
 
     app = SimulationApp({"headless": True})
     try:
-        run(app, args.frames)
+        run(app, args.frames, args.output.expanduser())
     finally:
         app.close()

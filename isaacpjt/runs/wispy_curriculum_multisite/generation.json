@@ -1,0 +1,48 @@
+{
+  "source_asset": "/home/rokey/ares/isaacpjt/runs/level3/assets/WispyFire.usda",
+  "source_script": "/home/rokey/ares/isaacpjt/scripts/generate_wispy_curriculum_dataset.py",
+  "camera": "Go2 front_camera RGB",
+  "image_size": {
+    "width": 640,
+    "height": 480
+  },
+  "positive_frames": 720,
+  "negative_frames": 120,
+  "fire_sites": [
+    {
+      "position_world_m": [
+        0.0,
+        0.0,
+        0.33
+      ],
+      "positive_frames": 240,
+      "negative_frames": 40
+    },
+    {
+      "position_world_m": [
+        1.0,
+        0.6,
+        0.33
+      ],
+      "positive_frames": 240,
+      "negative_frames": 40
+    },
+    {
+      "position_world_m": [
+        -1.1,
+        -0.8,
+        0.33
+      ],
+      "positive_frames": 240,
+      "negative_frames": 40
+    }
+  ],
+  "difficulty_views": {
+    "easy": 72,
+    "medium": 63,
+    "hard": 45
+  },
+  "mean_blue_pixels": 264.2111111111111,
+  "label_method": "RGB orange/blue connected components in a controlled neutral scene",
+  "warning": "Synthetic-only pretraining data. Inspect previews and validate on held-out real Go2 frames."
+}

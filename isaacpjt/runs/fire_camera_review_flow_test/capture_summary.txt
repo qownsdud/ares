@@ -1,0 +1,9 @@
+Flow floor-fire camera review
+Accepted detection frames: 200
+Paired RGB/thermal PNGs: 200 pairs
+Source topic: /go2/camera/image_raw
+Scene: 8 real FlowEmitterSphere emitters in the floor test zone
+Detector used for these saved pairs: baseline wispy_seg checkpoint
+Acceptance: confidence >= 0.60, mask area <= 20% of frame
+Thermal PNGs are synthetic visualizations of the accepted RGB fire masks, not physical thermal-camera measurements.
+The newer fire_hardneg_run1-2 checkpoint produced no accepted captures in this run; on the sampled RGB frame its top confidence was 0.404 (< 0.60).

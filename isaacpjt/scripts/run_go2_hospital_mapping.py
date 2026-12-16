@@ -11,6 +11,7 @@ The support robot's navigation node supplies the /robot2 TF frames and chooses v
 
 import argparse
 import math
+import secrets
 import traceback
 from pathlib import Path
 
@@ -53,9 +54,32 @@ parser.add_argument(
     default=15000.0,
     help="Go2 front-camera light intensity in lumens (set 0 to test without the headlight)",
 )
+parser.add_argument(
+    "--fire-test",
+    action="store_true",
+    help="Add concentrated floor Flow fires along the Go2 camera path",
+)
+parser.add_argument(
+    "--wispy-fire-test",
+    action="store_true",
+    help="Place animated WispyFire assets at random corridor sites in three lighting zones",
+)
+parser.add_argument(
+    "--fire-seed",
+    type=int,
+    help="Reproducible random seed for --wispy-fire-test (otherwise generated per run)",
+)
 args, _ = parser.parse_known_args()
 if args.headlight_intensity < 0:
     parser.error("--headlight-intensity must be non-negative")
+if args.fire_test and not args.full_scene:
+    parser.error("--fire-test requires --full-scene to keep Flow fire enabled")
+if args.wispy_fire_test and not args.full_scene:
+    parser.error("--wispy-fire-test requires --full-scene")
+if args.fire_test and args.wispy_fire_test:
+    parser.error("Choose either --fire-test or --wispy-fire-test")
+if args.fire_seed is not None and not args.wispy_fire_test:
+    parser.error("--fire-seed requires --wispy-fire-test")
 
 from isaacsim import SimulationApp
 
@@ -78,7 +102,7 @@ from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.viewports import set_camera_view
 from isaacsim.sensors.camera import Camera
 from isaacsim.storage.native import get_assets_root_path
-from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
@@ -203,6 +227,86 @@ def spawn_hospital_people(stage, assets_root: str) -> int:
     return spawned
 
 
+def add_floor_fire_test_zone(stage) -> tuple[str, int]:
+    root = "/World/Disaster/FlowFire/Go2ThermalFireZone"
+    if not stage.GetPrimAtPath("/World/Disaster/FlowFire").IsValid():
+        raise RuntimeError("The full hospital scene has no FlowFire pipeline")
+    UsdGeom.Xform.Define(stage, root)
+
+    positions = [
+        (x, y, 0.14)
+        for x in (2.45, 1.90, 1.35, 0.80)
+        for y in (0.90, 1.55)
+    ]
+    types = Sdf.ValueTypeNames
+    for index, position in enumerate(positions):
+        emitter = stage.DefinePrim(f"{root}/Emitter_{index:02d}", "FlowEmitterSphere")
+        for name, value_type, value in [
+            ("enabled", types.Bool, True),
+            ("layer", types.Int, 0),
+            ("position", types.Float3, Gf.Vec3f(*position)),
+            ("radius", types.Float, 0.18),
+            ("radiusIsWorldSpace", types.Bool, True),
+            ("allocationScale", types.Float, 1.0),
+            ("temperature", types.Float, 2.1),
+            ("coupleRateTemperature", types.Float, 9.0),
+            ("fuel", types.Float, 0.82),
+            ("coupleRateFuel", types.Float, 2.2),
+            ("smoke", types.Float, 0.95),
+            ("coupleRateSmoke", types.Float, 3.2),
+            ("velocity", types.Float3, Gf.Vec3f(0.0, 0.0, 0.85)),
+            ("coupleRateVelocity", types.Float, 2.0),
+            ("velocityIsWorldSpace", types.Bool, True),
+        ]:
+            emitter.CreateAttribute(name, value_type).Set(value)
+    return root, len(positions)
+
+
+def add_wispy_fire_corridor_test(stage, seed: int):
+    from level3_fire import Level3Fire
+    from wispy_fire_layout import corridor_fire_layout
+
+    flow_fire = stage.GetPrimAtPath("/World/Disaster/FlowFire")
+    if not flow_fire.IsValid():
+        raise RuntimeError("The full hospital scene has no FlowFire pipeline")
+    flow_fire.SetActive(False)
+
+    root = "/World/WispyFireCorridorTest"
+    UsdGeom.Xform.Define(stage, root)
+    layout = corridor_fire_layout(seed)
+    fires = []
+    for name, difficulty, position in layout:
+        fire_root = f"{root}/{name}"
+        fires.append(
+            Level3Fire(
+                stage,
+                {
+                    "enabled": True,
+                    "root": fire_root,
+                    "position": list(position),
+                    "width_m": 0.95,
+                    "height_m": 1.25,
+                    "ceiling_z": 2.95,
+                    "smoke": 0.22,
+                    "cell_m": 0.02,
+                    "max_blocks": 4096,
+                    "light": 0.0,
+                    "rail_bounce": 0.0,
+                },
+            )
+        )
+        print(
+            f"[WISPY] Placed {name} difficulty={difficulty} at "
+            f"({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f})",
+            flush=True,
+        )
+    print(
+        f"[WISPY] Random layout seed={seed}; stage lights were not modified.",
+        flush=True,
+    )
+    return fires
+
+
 def prune_hospital_scene(
     stage,
     x_bounds: tuple[float, float] = (-18.0, 10.0),
@@ -270,10 +374,12 @@ def create_go2_ros2_graph(
     lidar_prim_path: str | None = None,
     lidar_frame_id: str | None = None,
     publish_rgb: bool = True,
+    rgb_render_product: str | None = None,
 ) -> None:
     render_product = camera.get_render_product_path()
     if not render_product:
         raise RuntimeError("Go2 front camera render product is unavailable")
+    rgb_product = rgb_render_product or render_product
 
     # Depth ~12-15 Hz (skip 3), RGB ~7-8 Hz (skip 6) to keep Isaac Sim GPU FPS crisp
     depth_skip = 3
@@ -346,7 +452,7 @@ def create_go2_ros2_graph(
         create_nodes.append(("CameraImage", "isaacsim.ros2.bridge.ROS2CameraHelper"))
         set_values.extend(
             [
-                ("CameraImage.inputs:renderProductPath", render_product),
+                ("CameraImage.inputs:renderProductPath", rgb_product),
                 ("CameraImage.inputs:topicName", "/go2/camera/image_raw"),
                 ("CameraImage.inputs:type", "rgb"),
                 ("CameraImage.inputs:frameId", "FrontCamera"),
@@ -488,11 +594,25 @@ def create_support_go2_ros2_graph(
     )
 
 
-def set_chase_camera(pos: np.ndarray, yaw: float) -> None:
+def set_chase_camera(
+    pos: np.ndarray,
+    yaw: float,
+    *,
+    viewport_api=None,
+    distance: float = CHASE_DIST,
+    side_offset: float = 0.0,
+) -> None:
     fx, fy = math.cos(yaw), math.sin(yaw)
-    eye = np.array([pos[0] - CHASE_DIST * fx, pos[1] - CHASE_DIST * fy, pos[2] + CHASE_HEIGHT])
+    side_x, side_y = -fy, fx
+    eye = np.array(
+        [
+            pos[0] - distance * fx + side_offset * side_x,
+            pos[1] - distance * fy + side_offset * side_y,
+            pos[2] + CHASE_HEIGHT,
+        ]
+    )
     target = np.array([pos[0] + 0.8 * fx, pos[1] + 0.8 * fy, pos[2] + 0.25])
-    set_camera_view(eye=eye, target=target)
+    set_camera_view(eye=eye, target=target, viewport_api=viewport_api)
 
 
 def main() -> None:
@@ -521,6 +641,19 @@ def main() -> None:
     enable_extension("isaacsim.ros2.bridge")
     enable_extension("isaacsim.sensors.rtx")
     simulation_app.update()
+    if args.full_scene:
+        import carb.settings
+
+        flow_settings = carb.settings.get_settings()
+        for key in (
+            "/rtx/flow/enabled",
+            "/rtx/flow/pathTracingEnabled",
+            "/rtx/flow/rayTracedReflectionsEnabled",
+            "/rtx/flow/rayTracedTranslucencyEnabled",
+            "/rtx/flow/rayTracedShadowsEnabled",
+        ):
+            flow_settings.set(key, True)
+        flow_settings.set("/rtx/flow/maxBlocks", 8192)
 
     assets_root = get_assets_root_path()
     if not assets_root:
@@ -541,6 +674,20 @@ def main() -> None:
             "(FlowFire + East/West/North wings removed; Lobby + Main Hall retained; all active obstacle colliders ON).",
             flush=True,
         )
+
+    if args.fire_test:
+        zone_path, emitter_count = add_floor_fire_test_zone(stage)
+        print(
+            f"[FIRE] Floor test zone: {zone_path}, "
+            f"real Flow emitters={emitter_count}, "
+            "area=x[0.80,2.45] y[0.90,1.55] z=0.14m",
+            flush=True,
+        )
+
+    wispy_fires = []
+    if args.wispy_fire_test:
+        fire_seed = args.fire_seed if args.fire_seed is not None else secrets.randbits(32)
+        wispy_fires = add_wispy_fire_corridor_test(stage, fire_seed)
 
     if not args.no_people:
         n_people = spawn_hospital_people(stage, assets_root)
@@ -678,12 +825,66 @@ def main() -> None:
         )
 
     world.reset()
+    rgb_render_product = None
+    overview_viewport = None
+    sensor_viewport_window = None
+    if args.wispy_fire_test:
+        from omni.kit.viewport.utility import create_viewport_window, get_active_viewport
+
+        overview_viewport = get_active_viewport()
+        if overview_viewport is None:
+            raise RuntimeError("No active viewport is available for the hospital overview")
+        overview_pos, overview_quat = robot.get_world_pose()
+        overview_rotation = quat_to_rot_matrix(overview_quat)
+        overview_yaw = math.atan2(
+            float(overview_rotation[1, 0]), float(overview_rotation[0, 0])
+        )
+        set_chase_camera(
+            overview_pos,
+            overview_yaw,
+            viewport_api=overview_viewport,
+            distance=5.5,
+            side_offset=1.0,
+        )
+        sensor_viewport_window = create_viewport_window(
+            "Go2 RGB Camera", width=cam_res[0], height=cam_res[1]
+        )
+        if sensor_viewport_window is None:
+            raise RuntimeError("Could not open a separate Go2 RGB camera viewport")
+        camera_viewport = sensor_viewport_window.viewport_api
+        if camera_viewport is None:
+            raise RuntimeError("Could not create the Go2 RGB camera viewport")
+        camera_viewport.camera_path = camera.prim.GetPath()
+        camera_viewport.resolution = cam_res
+        for _ in range(12):
+            simulation_app.update()
+        rgb_render_product = camera_viewport.get_render_product_path()
+        if not rgb_render_product:
+            raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
+        print(
+            "[VIEW] Hospital overview and separate Go2 RGB camera view are open.",
+            flush=True,
+        )
+    elif args.fire_test:
+        from omni.kit.viewport.utility import get_active_viewport
+
+        viewport = get_active_viewport()
+        if viewport is None:
+            raise RuntimeError("No active viewport is available for fire rendering")
+        viewport.camera_path = camera.prim.GetPath()
+        viewport.resolution = cam_res
+        for _ in range(12):
+            simulation_app.update()
+        rgb_render_product = viewport.get_render_product_path()
+        if not rgb_render_product:
+            raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
     create_go2_ros2_graph(
         camera,
         lidar_render_product=lidar_rp_path,
         lidar_prim_path=lidar_prim_path,
         lidar_frame_id=lidar_frame_id,
         publish_rgb=not args.no_rgb,
+        rgb_render_product=rgb_render_product,
     )
     create_support_go2_ros2_graph(
         support_camera,
@@ -854,6 +1055,13 @@ def main() -> None:
         flush=True,
     )
 
+    if wispy_fires:
+        print("[WISPY] Warming up animated Flow fire...", flush=True)
+        for _ in range(150):
+            for fire in wispy_fires:
+                fire.update(world.current_time)
+            world.step(render=True)
+
     command_attributes = [
         (
             og.Controller.attribute("/ROS2_Go2/SubscribeTwist.outputs:linearVelocity"),
@@ -866,10 +1074,16 @@ def main() -> None:
     ]
     last_log_time = world.current_time
     while simulation_app.is_running():
+        if world.is_playing():
+            for fire in wispy_fires:
+                fire.update(world.current_time)
         world.step(render=True)
         if not world.is_playing():
             continue
 
+        pos, quat = robot.get_world_pose()
+        R_wb = quat_to_rot_matrix(quat)
+        yaw = math.atan2(float(R_wb[1, 0]), float(R_wb[0, 0]))
         for state, (lin_attr, ang_attr) in zip(robot_states, command_attributes):
             lin_vec = og.Controller.get(lin_attr)
             ang_vec = og.Controller.get(ang_attr)
@@ -885,10 +1099,15 @@ def main() -> None:
             cmd_vel[1] = 0.65 * cmd_vel[1] + 0.35 * target_vy
             cmd_vel[2] = 0.65 * cmd_vel[2] + 0.35 * target_wz
 
-        pos, quat = robot.get_world_pose()
-        R_wb = quat_to_rot_matrix(quat)
-        yaw = math.atan2(float(R_wb[1, 0]), float(R_wb[0, 0]))
-        if not args.headless:
+        if not args.headless and args.wispy_fire_test:
+            set_chase_camera(
+                pos,
+                yaw,
+                viewport_api=overview_viewport,
+                distance=5.5,
+                side_offset=1.0,
+            )
+        elif not args.headless and not args.fire_test:
             set_chase_camera(pos, yaw)
 
         if world.current_time - last_log_time >= 2.0:

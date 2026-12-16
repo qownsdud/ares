@@ -1,0 +1,62 @@
+{
+  "model": "/home/rokey/ares/isaacpjt/runs/go2_thermal/wispy_curriculum_100ep/weights/best.pt",
+  "frames": 2500,
+  "stride": 10,
+  "sites": [
+    {
+      "name": "dark_1",
+      "difficulty": "dark",
+      "position": [
+        0.7,
+        1.65,
+        0.33
+      ]
+    },
+    {
+      "name": "dark_2",
+      "difficulty": "dark",
+      "position": [
+        1.2,
+        2.35,
+        0.33
+      ]
+    },
+    {
+      "name": "medium_1",
+      "difficulty": "medium",
+      "position": [
+        -2.6,
+        1.25,
+        0.33
+      ]
+    },
+    {
+      "name": "medium_2",
+      "difficulty": "medium",
+      "position": [
+        -6.4,
+        2.45,
+        0.33
+      ]
+    },
+    {
+      "name": "bright_1",
+      "difficulty": "bright",
+      "position": [
+        -10.8,
+        1.35,
+        0.33
+      ]
+    },
+    {
+      "name": "bright_2",
+      "difficulty": "bright",
+      "position": [
+        -15.5,
+        2.35,
+        0.33
+      ]
+    }
+  ],
+  "ground_truth": "geometric horizontal FOV and 8m range; occlusion not checked"
+}
