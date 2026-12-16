@@ -63,7 +63,7 @@ def main():
             if not (d / "teleported").exists():
                 print(time.strftime("%H:%M:%S"), d.name, "출발점에 못 섬", flush=True); stop_processes(procs); (d / "result.json").write_text(json.dumps(dict(arrived=False, why="teleport 실패"))); continue
             if run.get("record"): (LOG / "rec.ctl").write_text(str(d / "isaac.mp4"))          # 시뮬 화면 녹화 (robot1 을 따라감)
-            start("mapper", c["mapper"].replace(" && exec ", " INT4_GRID_DUMP=1 && exec ", 1), d / "mapper.log", procs)          # 65 · 100 을 가르는 격자도 저장
+            start("mapper", c["mapper"].replace(" && exec ", " INT4_GRID_DUMP=1" + (" INT4_STEP_DUMP=1" if run.get("step_dump") else "") + " && exec ", 1), d / "mapper.log", procs)          # 65 · 100 을 가르는 격자도 저장
             ctl = c["controller"].replace("/cmd_vel:=/robot1/cmd_vel_explore", "/cmd_vel:=/robot1/cmd_vel")
             if run.get("dwa"): ctl = ctl.replace(" && exec ", f" ARES_DWA={shlex.quote(json.dumps(run['dwa']))} && exec ", 1)
             start("controller", ctl, d / "controller.log", procs)

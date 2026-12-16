@@ -74,6 +74,7 @@ if kind == "mapper":
                 if STEP:
                     self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.10 m, 2.0 m 안 점, 두 장 이상 → 100")
                 self.step_at = None
+                self.step_dump = [] if STEP and os.environ.get("INT4_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
                 if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
                     from std_msgs.msg import Float32MultiArray
                     self.step_msg = Float32MultiArray
@@ -132,6 +133,9 @@ if kind == "mapper":
                 gy = np.floor((P[1][keep] - self._y_min) * self._inv_res).astype(np.int64)
                 inb = (gx >= 0) & (gx < self._w) & (gy >= 0) & (gy < self._h)
                 sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res)
+                if self.step_dump is not None:
+                    w2 = dist[keep][inb] <= 2.0
+                    self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32)))
                 with self._lock:
                     self.step[sy, sx] = np.clip(self.step[sy, sx] + step_layer.HIT, step_layer.LO, step_layer.HI)
                     self.step[oy, ox] = np.clip(self.step[oy, ox] - step_layer.MISS, step_layer.LO, step_layer.HI)
@@ -169,6 +173,14 @@ if kind == "mapper":
                                                 step=(self.step >= step_layer.OCC) if self.step is not None else np.zeros(0, bool))
                     except Exception as e:
                         self.get_logger().warning(f"격자 저장 실패: {e}")
+                if tag == "latest" and self.step_dump:
+                    try:
+                        D = self.step_dump; n = np.array([len(f[3]) for f in D])
+                        np.savez_compressed(OUT / "step_frames.npz", t=np.array([f[0] for f in D]), bx=np.array([f[1] for f in D]), by=np.array([f[2] for f in D]), n=n,
+                                            gx=np.concatenate([f[3] for f in D]), gy=np.concatenate([f[4] for f in D]), z=np.concatenate([f[5] for f in D]), d=np.concatenate([f[6] for f in D]),
+                                            x_min=self._x_min, y_min=self._y_min, res=self._res)
+                    except Exception as e:
+                        self.get_logger().warning(f"장면 점 저장 실패: {e}")
                 return out
 
             def _mark_self_footprint_free(self, bx, by):
