@@ -207,3 +207,17 @@ h2 { font-size: 14px; color: #0f172a; font-weight: 650; letter-spacing: -.2px; }
 .log .log-latest.is-following { color: #15803d; border-color: #bbf7d0; background: #f0fdf4; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation: none!important; transition: none!important; } }
 .map-legend .legend-note { font-weight: 700; color: #0f172a; }
+
+.map-column:has(.thermal-panel) { grid-template-rows: minmax(155px, 1fr) auto 118px; }
+.thermal-panel, .thermal-panel dialog { background: #101c2d; color: #f1f5f9; border: 0; border-radius: 8px; padding: 0; }
+.thermal-panel header { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 5px 10px; background: #1b2c43; }
+.thermal-panel strong { margin-right: auto; }
+.thermal-panel button { background: #314762; color: white; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+.thermal-panel img { display: block; width: 100%; height: clamp(132px, 22vh, 305px); object-fit: contain; }
+.thermal-panel p { text-align: center; font-size: 13px; padding: 10px; }
+.thermal-panel dialog { width: min(95vw, 1100px); margin: auto; }
+.thermal-panel dialog::backdrop { background: #0f172aac; }
+.thermal-panel dialog img { height: auto; max-height: 75vh; }
+@media (max-width: 760px) {
+  .map-column:has(.thermal-panel) { height: 978px; grid-template-rows: minmax(0,1fr) auto 366px; }
+}

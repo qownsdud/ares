@@ -37,7 +37,7 @@ ros2 launch ares_bringup pc_a.launch.py people:="0.0,0.8,90;14.5,33.0,270,side;2
 # 한 PC 에 전부 (python3 int4/run.py 와 같은 명령)
 ros2 launch ares_bringup full_mission.launch.py
 ```
-- 인자: `area`, `slam`, `explorer`, `drive`, `yolo`, `imgsz`, `time_limit`, `max_vx`, `wall_side`, `people`, `sim` (sim_2robots.py 에 더 줄 것), `headless`, `log_dir`, `peer_timeout`. 기본값은 run.py 와 같다. **`slam`, `area`, `drive`, `time_limit` 은 두 PC 에 같은 값을 준다.**
+- 인자: `area`, `slam`, `explorer`, `drive`, `yolo`, `imgsz`, `yolo_conf`, `time_limit`, `max_vx`, `wall_side`, `people`, `sim` (sim_2robots.py 에 더 줄 것), `headless`, `log_dir`, `peer_timeout`, `dwa_config` (DWA 값 JSON, 비우면 지금 값). 기본값은 run.py 와 같다. **`slam`, `area`, `drive`, `time_limit` 은 두 PC 에 같은 값을 준다.**
 - 기록: `~/ares_logs/version2_<날짜_시간>_pc_a` / `_pc_b` (노드마다 `<이름>.log`, 띄운 명령 `cmd_<pc>.txt`)
 - 끄기: 두 PC 에서 각각 `Ctrl+C`.
 - 중요 노드 (sim, filter, mapper, planner, controller, inputs, bridge, nav, heartbeat) 가 죽으면 그 PC 묶음 전체가 꺼진다. people, slam, web 은 2초 뒤 다시 켠다 (4번까지).

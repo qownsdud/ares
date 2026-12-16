@@ -325,10 +325,105 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 
 def test_run_commands_unchanged_since_4dfd885():
-    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지)"""
+    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
+    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
     for case in json.load(open(GOLDEN)):
-        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands',*case['argv']])
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
+
+
+def test_people_value_may_start_with_minus():
+    """사람 자리 첫 숫자가 음수여도 (--people "-42.4,...") 바로 꺼지지 않는다 (12/15 밤샘 때 6번 실패)."""
+    module=load_run()
+    ppl='-42.4,20.1,94,stand;-17.2,11.7,292,prone'
+    for argv in (['--people',ppl], ['--people='+ppl]):
+        args=module.argument_parser().parse_args(['--print-commands',*argv])
+        assert args.people==ppl
+        sim=module.build_commands(args,ROOT,{})['sim']
+        assert ppl in sim
+
+
+def test_step_layer_option_sets_mapper_env_only():
+    """--step-layer: 매퍼에만 INT4_STEP=1. 기본은 꺼짐 (다른 명령은 그대로)."""
+    module=load_run()
+    off=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})
+    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer']),ROOT,{})
+    assert 'INT4_STEP' not in off['mapper']
+    assert 'INT4_STEP=1 && exec ' in on['mapper']
+    assert {k:v for k,v in on.items() if k!='mapper'}=={k:v for k,v in off.items() if k!='mapper'}
+
+
+def test_step_layer_frame_rule():
+    """E39 안 B: 바닥 위 0.15 m 막대 · 받침은 딛을 수 없음, 평지 · 0.08 m 판 · 경사 (0.05 m / 0.3 m) 는 딛을 수 있음, 2 m 밖 점은 버림."""
+    import sys, numpy as np
+    sys.path.insert(0,str(ROOT/'int4'))
+    import step_layer as S
+    H=np.zeros((60,60),np.float32); H[20:22,5:55]=0.15; H[40:50,40:50]=0.08; H[5:15,30:36]=np.linspace(0,0.05,6)
+    yy,xx=np.mgrid[0:60,0:60]; gx=np.repeat(xx.ravel(),2); gy=np.repeat(yy.ravel(),2); z=np.repeat(H.ravel(),2)
+    sy,sx,oy,ox=S.frame_step_cells(gx,gy,z,np.zeros_like(z))
+    got=np.zeros(H.shape,bool); got[sy,sx]=True
+    assert got[20:22,8:52].all()
+    assert not got[:18].any() and not got[24:].any()
+    assert len(oy)==60*60-got.sum()
+    sy,sx,oy,ox=S.frame_step_cells(gx,gy,z,np.full_like(z,2.5))
+    assert len(sy)==0 and len(oy)==0
+    assert S.HIT<S.OCC<=2*S.HIT          # 한 장으로는 막히지 않고 두 장이면 막힌다
+
+
+def test_step_dwa_option_needs_step_layer():
+    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. 기본 끔."""
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    off,alone,both=cmd(),cmd('--step-dwa'),cmd('--step-layer','--step-dwa')
+    assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
+    assert alone==off
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
+    assert ' INT4_STEP_DWA=1 ' in both['controller']
+
+
+def test_step_src_option_adds_floor_rays():
+    """--step-src ray|both: 매퍼 INT4_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--step-src','ray')
+    assert dep==base and alone==cmd()
+    assert 'INT4_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
+    assert 'INT4_STEP=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
+    assert 'INT4_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
+
+
+def test_floor_ray_rings_cover_thin_bar():
+    """아래로 기울인 줄: 0.3~2.5 m, 이웃 줄 바닥 간격 ≤ 막대 폭 + 두께 × r / h, 가로 1° 는 2.5 m 에서 6 cm 보다 좁다."""
+    import math, sys
+    sys.path.insert(0,str(ROOT/'int4')); import step_layer as S
+    r,deg=S.floor_ray_rings()
+    assert abs(r[0]-0.30)<1e-9 and abs(r[-1]-2.5)<1e-9 and len(r)<=20
+    assert all(b-a<=S.BAR_W+S.BAR_T*a/S.RAY_H+1e-9 for a,b in zip(r,r[1:]))
+    assert 2.5*2*math.pi/S.RAY_AZ<S.BAR_W
+    assert all(abs(math.degrees(math.atan2(S.RAY_H,x))-d)<1e-6 for x,d in zip(r,deg))
+
+
+def test_width_options_default_unchanged():
+    """--astar-lethal / --astar-ceil / --dwa-half-width: 기본은 이전과 같은 명령. 켜면 ROS 공통 환경변수 · 컨트롤러 ARES_DWA."""
+    import json, shlex
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
+    base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28','--dwa-depth-memory','0')
+    assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
+    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0}   # version3 기본
+    assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28}
+
+
+def test_lethal_cells_floor_and_ceil():
+    """원래는 버림 (0.28 → 5칸), 올림이면 6칸. 0.25 · 0.30 · 0.33 처럼 나누어떨어지는 값은 소수 오차로 한 칸 덜 되지 않는다."""
+    import importlib, sys
+    sys.path.insert(0,str(ROOT/'isaacpjt'/'scripts'))
+    try: M=importlib.import_module('go2_global_planner')
+    except ImportError: import pytest; pytest.skip('rclpy 없음')
+    f=M.lethal_cells
+    assert [f(x,0.05) for x in (0.25,0.28,0.30,0.33)]==[5,5,6,6]
+    assert [f(x,0.05,True) for x in (0.25,0.28,0.30,0.33)]==[5,6,6,7]

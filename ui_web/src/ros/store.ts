@@ -116,6 +116,7 @@ export class AresStore {
   /** 후보 목록 (mission_fsm 기준) */
   candidates: Candidate[] = []
   /** 후보 id → 스냅샷 data URL (/victim/candidate 에서) */
+  thermalPair: { src: string; received: number } | null = null
   snapshots = new Map<number, string>()
   /** 후보 id → 최종 보고 */
   reports = new Map<number, VictimReport>()
@@ -160,6 +161,7 @@ export class AresStore {
 
   setConn(status: ConnStatus, url: string, attempt: number): void {
     this.conn = { status, url, attempt }
+    if (status !== "connected") this.thermalPair = null
     this.notify()
   }
 

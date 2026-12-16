@@ -1,0 +1,37 @@
+[
+  {
+    "id": 1,
+    "map_x": -0.036,
+    "map_y": 0.782,
+    "confidence": 0.861,
+    "hits": 4
+  },
+  {
+    "id": 3,
+    "map_x": -4.702,
+    "map_y": 1.258,
+    "confidence": 0.609,
+    "hits": 3
+  },
+  {
+    "id": 5,
+    "map_x": -11.837,
+    "map_y": 3.503,
+    "confidence": 0.519,
+    "hits": 2
+  },
+  {
+    "id": 7,
+    "map_x": -6.317,
+    "map_y": 1.667,
+    "confidence": 0.711,
+    "hits": 3
+  },
+  {
+    "id": 8,
+    "map_x": 5.661,
+    "map_y": 4.175,
+    "confidence": 0.584,
+    "hits": 3
+  }
+]

@@ -16,7 +16,28 @@ Usage:
 import math
 import os
 import time
+import csv
+import json
+import argparse
 from pathlib import Path
+
+ISAACPJT_DIR = Path(__file__).resolve().parent.parent
+FIRE_MODEL_DEFAULT = ISAACPJT_DIR / "runs/go2_thermal/wispy_curriculum_100ep/weights/best.pt"
+FIRE_EVAL_OUTPUT_DEFAULT = ISAACPJT_DIR / "runs/wispy_hospital_eval"
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--wispy-fire-eval",
+    action="store_true",
+    help="Replace scene fires with six WispyFire sites and record Go2 RGB/thermal detections",
+)
+parser.add_argument("--fire-model", type=Path, default=FIRE_MODEL_DEFAULT)
+parser.add_argument("--fire-eval-output", type=Path, default=FIRE_EVAL_OUTPUT_DEFAULT)
+parser.add_argument("--eval-frames", type=int, default=2500)
+parser.add_argument("--eval-stride", type=int, default=10)
+args, _ = parser.parse_known_args()
+if args.wispy_fire_eval and (args.eval_frames < 1 or args.eval_stride < 1):
+    parser.error("--eval-frames and --eval-stride must be positive")
 
 from isaacsim import SimulationApp
 
@@ -36,7 +57,6 @@ from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.viewports import set_camera_view
 from pxr import Gf, UsdGeom, UsdLux, UsdPhysics
 
-ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
 GO2_URDF_USD = str(ISAACPJT_DIR / "assets" / "go2" / "go2_from_urdf.usd")
 POLICY_PATH = ISAACPJT_DIR / "policies" / "go2" / "rough_2026" / "policy.pt"
@@ -92,6 +112,15 @@ WAYPOINTS = [
 GX = np.linspace(-0.8, 0.8, 17, dtype=np.float32)
 GY = np.linspace(-0.5, 0.5, 11, dtype=np.float32)
 
+WISPY_FIRE_SITES = (
+    ("dark_1", "dark", (0.7, 1.65, 0.33)),
+    ("dark_2", "dark", (1.2, 2.35, 0.33)),
+    ("medium_1", "medium", (-2.6, 1.25, 0.33)),
+    ("medium_2", "medium", (-6.4, 2.45, 0.33)),
+    ("bright_1", "bright", (-10.8, 1.35, 0.33)),
+    ("bright_2", "bright", (-15.5, 2.35, 0.33)),
+)
+
 
 def apply_rtx_disaster_settings():
     settings = carb.settings.get_settings()
@@ -112,6 +141,138 @@ def apply_rtx_disaster_settings():
     settings.set("/rtx/fog/fogStartHeight", 0.0)
     settings.set("/rtx/fog/fogHeightDensity", 0.0)
     settings.set("/rtx/fog/fogHeightFalloff", 1.0)
+
+
+def add_wispy_fire_evaluation(stage):
+    from level3_fire import Level3Fire
+
+    for path in (
+        "/World/Disaster/FlowFire",
+        "/World/Disaster/FireHearths",
+        "/World/Disaster/Lights",
+        "/World/Disaster/SmokeCanopy",
+    ):
+        prim = stage.GetPrimAtPath(path)
+        if prim and prim.IsValid():
+            prim.SetActive(False)
+
+    root = "/World/WispyFireEvaluation"
+    UsdGeom.Xform.Define(stage, root)
+    UsdGeom.Xform.Define(stage, f"{root}/Lighting")
+    fires = []
+    for name, difficulty, position in WISPY_FIRE_SITES:
+        fire_root = f"{root}/Fire_{name}"
+        fires.append(
+            Level3Fire(
+                stage,
+                {
+                    "enabled": True,
+                    "root": fire_root,
+                    "position": list(position),
+                    "width_m": 0.95,
+                    "height_m": 1.25,
+                    "ceiling_z": 2.95,
+                    "smoke": 0.22,
+                    "cell_m": 0.02,
+                    "max_blocks": 4096,
+                    "light": 0.0,
+                    "rail_bounce": 0.0,
+                },
+            )
+        )
+        print(
+            f"[WISPY] Placed {name} difficulty={difficulty} at {position}",
+            flush=True,
+        )
+
+    light_settings = {
+        "dark": (1300.0, (0.38, 0.46, 0.68)),
+        "medium": (9000.0, (0.78, 0.84, 0.94)),
+        "bright": (42000.0, (1.0, 0.76, 0.54)),
+    }
+    for difficulty, (intensity, color) in light_settings.items():
+        center = {
+            "dark": (-0.3, 1.9),
+            "medium": (-4.5, 1.9),
+            "bright": (-13.2, 1.9),
+        }[difficulty]
+        light = UsdLux.SphereLight.Define(stage, f"{root}/Lighting/{difficulty}")
+        light.CreateIntensityAttr(intensity)
+        light.CreateRadiusAttr(2.4 if difficulty != "bright" else 4.0)
+        light.CreateTreatAsPointAttr(True)
+        light.CreateColorAttr(Gf.Vec3f(*color))
+        UsdGeom.XformCommonAPI(light).SetTranslate(Gf.Vec3d(*center, 2.35))
+
+    return fires
+
+
+def fire_visible_from_go2(position: np.ndarray, yaw: float) -> tuple[bool, str, float]:
+    nearest_name = "none"
+    nearest_distance = float("inf")
+    visible_name = "none"
+    visible_distance = float("inf")
+    half_fov = math.radians(36.9)
+    for name, _, (fire_x, fire_y, _) in WISPY_FIRE_SITES:
+        dx = fire_x - float(position[0])
+        dy = fire_y - float(position[1])
+        distance = math.hypot(dx, dy)
+        angle = math.atan2(math.sin(math.atan2(dy, dx) - yaw), math.cos(math.atan2(dy, dx) - yaw))
+        if distance < nearest_distance:
+            nearest_name = name
+            nearest_distance = distance
+        if 0.45 < distance <= 8.0 and abs(angle) <= half_fov:
+            if distance < visible_distance:
+                visible_name = name
+                visible_distance = distance
+    if visible_name != "none":
+        return True, visible_name, visible_distance
+    return False, nearest_name, nearest_distance
+
+
+def mount_fire_evaluation_camera(stage, viewport):
+    from pxr import Gf
+
+    camera_mount = stage.GetPrimAtPath("/World/Go2/front_camera")
+    if not camera_mount.IsValid():
+        raise RuntimeError("The Go2 URDF has no front_camera link")
+    camera = UsdGeom.Camera.Define(stage, camera_mount.GetPath().AppendChild("RGB"))
+    pitch = math.radians(17.0)
+    c, s = math.cos(pitch), math.sin(pitch)
+    camera.AddTransformOp().Set(
+        Gf.Matrix4d(
+            0, -1, 0, 0,
+            -s, 0, c, 0,
+            -c, 0, -s, 0,
+            0, 0, 0, 1,
+        )
+    )
+    camera.CreateFocalLengthAttr(16.0)
+    camera.CreateHorizontalApertureAttr(24.0)
+    camera.CreateVerticalApertureAttr(18.0)
+    camera.CreateClippingRangeAttr(Gf.Vec2f(0.05, 30.0))
+    viewport.camera_path = camera.GetPath()
+    viewport.resolution = (640, 480)
+    return camera.GetPath()
+
+
+def save_fire_eval_frame(cv2, output: Path, frame_index: int, panels, expected: bool, detected: bool):
+    panel = np.hstack(panels)
+    ground_truth = "FIRE IN VIEW" if expected else "NO FIRE IN VIEW"
+    prediction = "DETECTED" if detected else "NO DETECTION"
+    panel = cv2.copyMakeBorder(panel, 0, 34, 0, 0, cv2.BORDER_CONSTANT, value=(28, 23, 21))
+    cv2.putText(
+        panel,
+        f"{ground_truth}  |  {prediction}",
+        (16, 600),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.62,
+        (70, 235, 120) if detected == expected else (40, 80, 255),
+        2,
+        cv2.LINE_AA,
+    )
+    path = output / f"frame_{frame_index:05d}.png"
+    if not cv2.imwrite(str(path), panel):
+        raise RuntimeError(f"Could not write fire evaluation frame: {path}")
 
 
 def raycast_height_scan(scene_query, pos: np.ndarray, yaw: float) -> np.ndarray:
@@ -212,6 +373,7 @@ def main():
 
     # Blackout original bright hospital ceiling lights & fixtures
     if stage:
+        original_light_scale = 0.0 if args.wispy_fire_eval else 0.04
         for prim in stage.Traverse():
             pstr = str(prim.GetPath())
             if not pstr.startswith("/World/Hospital/"):
@@ -224,7 +386,39 @@ def main():
                 if inten and inten.IsValid():
                     val = inten.Get()
                     if isinstance(val, (int, float)) and val > 15.0:
-                        inten.Set(float(val) * 0.04)
+                        inten.Set(float(val) * original_light_scale)
+
+    eval_output = None
+    eval_fires = []
+    if args.wispy_fire_eval:
+        if not stage:
+            raise RuntimeError("Hospital USD stage did not open")
+        model_path = args.fire_model.expanduser().resolve()
+        if not model_path.is_file():
+            raise FileNotFoundError(f"Fire model checkpoint not found: {model_path}")
+        eval_output = args.fire_eval_output.expanduser().resolve()
+        if eval_output.exists():
+            raise FileExistsError(
+                f"Evaluation output already exists: {eval_output}; choose a new --fire-eval-output"
+            )
+        eval_output.mkdir(parents=True)
+        stage.SetEditTarget(stage.GetSessionLayer())
+        eval_fires = add_wispy_fire_evaluation(stage)
+        (eval_output / "evaluation_config.json").write_text(
+            json.dumps(
+                {
+                    "model": str(model_path),
+                    "frames": args.eval_frames,
+                    "stride": args.eval_stride,
+                    "sites": [
+                        {"name": name, "difficulty": difficulty, "position": position}
+                        for name, difficulty, position in WISPY_FIRE_SITES
+                    ],
+                    "ground_truth": "geometric horizontal FOV and 8m range; occlusion not checked",
+                },
+                indent=2,
+            )
+        )
 
     world = World(stage_units_in_meters=1.0, physics_dt=1.0 / 200.0, rendering_dt=1.0 / 50.0)
 
@@ -245,6 +439,66 @@ def main():
     )
     world.scene.add(robot)
     world.reset()
+
+    eval_model = None
+    eval_detect = None
+    eval_views = None
+    eval_cv2 = None
+    eval_rgb = None
+    eval_csv_file = None
+    eval_writer = None
+    eval_timeline = None
+    eval_counts = {"TP": 0, "FP": 0, "TN": 0, "FN": 0}
+    eval_zone_counts = {
+        difficulty: {"samples": 0, "detected": 0, "missed": 0}
+        for difficulty in ("dark", "medium", "bright")
+    }
+    if args.wispy_fire_eval:
+        import cv2
+        import omni.replicator.core as rep
+        import omni.timeline as omni_timeline
+        from go2_thermal import detect as detect_fire, views as fire_views
+        from omni.kit.viewport.utility import get_active_viewport
+        from ultralytics import YOLO
+
+        eval_cv2 = cv2
+        eval_detect = detect_fire
+        eval_views = fire_views
+        eval_model = YOLO(str(model_path))
+        eval_device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        eval_model.to(eval_device)
+        eval_timeline = omni_timeline.get_timeline_interface()
+        viewport = get_active_viewport()
+        if viewport is None:
+            raise RuntimeError("No active Isaac Sim viewport for fire evaluation")
+        camera_path = mount_fire_evaluation_camera(stage, viewport)
+        for _ in range(10):
+            simulation_app.update()
+        eval_rgb = rep.AnnotatorRegistry.get_annotator("rgb")
+        eval_rgb.attach(viewport.get_render_product_path())
+        eval_csv_file = (eval_output / "frames.csv").open("w", newline="", buffering=1)
+        eval_writer = csv.DictWriter(
+            eval_csv_file,
+            fieldnames=(
+                "frame",
+                "sim_time",
+                "robot_x",
+                "robot_y",
+                "yaw_deg",
+                "fire_in_view",
+                "nearest_fire",
+                "distance_m",
+                "detected",
+                "mask_pixels",
+                "thermal_pixels",
+            ),
+        )
+        eval_writer.writeheader()
+        print(
+            f"[WISPY EVAL] model={model_path} device={eval_device} camera={camera_path} "
+            f"output={eval_output}",
+            flush=True,
+        )
 
     dof_names = list(robot.dof_names)
     sim_to_pol = np.array([dof_names.index(n) for n in POLICY_JOINT_ORDER], dtype=np.int64)
@@ -284,11 +538,11 @@ def main():
                 speed_y = 0.14 * (-1.0 if idx % 3 == 0 else 0.7)
                 smoke_layers.append((xf, speed_x, speed_y))
 
-    # Clear lower-air camera framing Go2, high-detail MDL rough terrain, crisp 4cm flames, AND ceiling smoke!
-    set_camera_view(
-        eye=np.array([4.8, 0.3, 1.52]),
-        target=np.array([-1.5, 2.1, 0.72]),
-    )
+    if not args.wispy_fire_eval:
+        set_camera_view(
+            eye=np.array([4.8, 0.3, 1.52]),
+            target=np.array([-1.5, 2.1, 0.72]),
+        )
 
     goal_idx = 0
     last_action_pol = np.zeros(12, dtype=np.float32)
@@ -297,6 +551,7 @@ def main():
     decimation = 4
     first_step = True
     reset_needed = False
+    patrol_enabled = not args.wispy_fire_eval
     t0 = time.monotonic()
 
     def reset_robot_state():
@@ -317,6 +572,8 @@ def main():
     def on_physics_step(step_size: float):
         nonlocal first_step, physics_step, goal_idx, last_action_pol, base_command
 
+        if not patrol_enabled:
+            return
         if first_step:
             reset_robot_state()
             first_step = False
@@ -380,8 +637,20 @@ def main():
 
     render_frame = 0
     captured = False
+    if args.wispy_fire_eval:
+        for _ in range(150):
+            fire_time = eval_timeline.get_current_time()
+            for fire in eval_fires:
+                fire.update(fire_time)
+            world.step(render=True)
+        patrol_enabled = True
+        print("[WISPY EVAL] Flow warm-up complete; starting Go2 patrol", flush=True)
 
     while simulation_app.is_running():
+        if args.wispy_fire_eval:
+            fire_time = eval_timeline.get_current_time()
+            for fire in eval_fires:
+                fire.update(fire_time)
         world.step(render=True)
         render_frame += 1
 
@@ -414,6 +683,57 @@ def main():
                 flush=True,
             )
 
+        if args.wispy_fire_eval and render_frame % args.eval_stride == 0:
+            rgba = np.asarray(eval_rgb.get_data())
+            if rgba.ndim != 3 or rgba.shape[0] != 480 or rgba.shape[1] != 640 or rgba.shape[2] < 3:
+                raise RuntimeError(f"Unexpected Go2 RGB frame shape: {rgba.shape}")
+            bgr = rgba[:, :, :3][:, :, ::-1].copy()
+            mask, temp, heat = eval_detect(eval_model, bgr)
+            detected = bool(mask.any())
+            if not detected and np.any(heat):
+                raise RuntimeError("Synthetic thermal output was nonzero without a fire mask")
+
+            position, orientation = robot.get_world_pose()
+            rotation = quat_to_rot_matrix(orientation)
+            yaw = math.atan2(float(rotation[1, 0]), float(rotation[0, 0]))
+            expected, nearest_fire, distance = fire_visible_from_go2(position, yaw)
+            if expected:
+                difficulty = nearest_fire.split("_", maxsplit=1)[0]
+                zone = eval_zone_counts[difficulty]
+                zone["samples"] += 1
+                zone["detected"] += int(detected)
+                zone["missed"] += int(not detected)
+            outcome = (
+                "TP" if expected and detected else
+                "FN" if expected else
+                "FP" if detected else
+                "TN"
+            )
+            eval_counts[outcome] += 1
+            eval_writer.writerow(
+                {
+                    "frame": render_frame,
+                    "sim_time": f"{eval_timeline.get_current_time():.3f}",
+                    "robot_x": f"{float(position[0]):.3f}",
+                    "robot_y": f"{float(position[1]):.3f}",
+                    "yaw_deg": f"{math.degrees(yaw):.1f}",
+                    "fire_in_view": int(expected),
+                    "nearest_fire": nearest_fire,
+                    "distance_m": f"{distance:.3f}",
+                    "detected": int(detected),
+                    "mask_pixels": int(mask.sum()),
+                    "thermal_pixels": int(np.count_nonzero(heat)),
+                }
+            )
+            save_fire_eval_frame(
+                eval_cv2,
+                eval_output,
+                render_frame,
+                eval_views(bgr, mask, temp, heat),
+                expected,
+                detected,
+            )
+
         if SNAP_PATH and not captured and render_frame == 120:
             try:
                 from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
@@ -425,6 +745,40 @@ def main():
             except Exception as exc:
                 print(f"[SNAPSHOT] Failed: {exc}", flush=True)
             captured = True
+
+        if args.wispy_fire_eval and render_frame >= args.eval_frames:
+            break
+
+    if args.wispy_fire_eval:
+        eval_csv_file.close()
+        tp, fp, tn, fn = (eval_counts[key] for key in ("TP", "FP", "TN", "FN"))
+
+        def ratio(numerator, denominator):
+            return numerator / denominator if denominator else None
+
+        summary = {
+            "model": str(model_path),
+            "sampled_frames": sum(eval_counts.values()),
+            "confusion_matrix": eval_counts,
+            "precision": ratio(tp, tp + fp),
+            "recall": ratio(tp, tp + fn),
+            "false_positive_rate": ratio(fp, fp + tn),
+            "thermal_gate_verified": True,
+            "per_difficulty": eval_zone_counts,
+            "ground_truth": "geometric horizontal FOV and 8m range; occlusion not checked",
+        }
+        (eval_output / "summary.json").write_text(json.dumps(summary, indent=2))
+        with (eval_output / "confusion_matrix.csv").open("w", newline="") as matrix_file:
+            writer = csv.writer(matrix_file)
+            writer.writerow(["actual/predicted", "fire", "no_fire"])
+            writer.writerow(["fire", tp, fn])
+            writer.writerow(["no_fire", fp, tn])
+        print(
+            f"[WISPY EVAL] samples={summary['sampled_frames']} TP={tp} FP={fp} TN={tn} FN={fn} "
+            f"precision={summary['precision']} recall={summary['recall']} "
+            f"output={eval_output}",
+            flush=True,
+        )
 
     simulation_app.close()
 

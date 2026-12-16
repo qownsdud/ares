@@ -17,14 +17,43 @@ ap.add_argument("--area", default="part", choices=("part", "full"), help="part =
 ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
+ap.add_argument("--teleport", action="store_true", help="시험용: /sim/teleport (String \"robotN x y yaw[도]\") 를 받으면 그 로봇을 옮겨 세운다 (DWA 시험 코스, int4/tools/dwa_course.py)")
 ap.add_argument("--fall-reset", choices=("inplace", "spawn"), default="inplace", help="넘어지면: 그 자리에서 다시 세움 / 출발점 (원본 방식)")
 ap.add_argument("--view", default="auto", help="화면이 따라갈 로봇: robot1, robot2, both, fix:눈xyz,목표xyz, auto (robot2 가 움직이면 robot2), split (로봇마다 창 하나씩)")
 ap.add_argument("--view-res", default="960x540"); ap.add_argument("--trace", default="", help="로봇 궤적 csv"); ap.add_argument("--no-cap", action="store_true", help="실시간보다 빨라도 기다리지 않음")
+ap.add_argument("--step-rays", action="store_true", help="robot1 아래로 기울인 광선 라이다 (E39, 안 B 높이 지도 입력). 바닥 0.3~2.5 m, 18줄 × 360, 약 2.5 Hz → /robot1/step_rays (PointCloud2, robot1/odom)")
 ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선 라이다 /robot1/scan_ray (720줄, 10 Hz). 화면 갱신이 밀려도 빠지는 구간이 없다")
 ap.add_argument("--no-fire", action="store_true", help="Level 3 Flow 화재 효과 비활성화")
+ap.add_argument("--fire-test", action="store_true", help="정찰로봇 시작 경로에 실제 바닥 Flow 화염 밀집 구역 추가")
 ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaacpjt/config/hospital_fire_config.json)")
+ap.add_argument("--bed-fires", type=int, default=5, help="매트리스 위 무작위 WispyFire 위치 수 (0 = 끔)")
+ap.add_argument("--bed-fire-seed", type=int, default=None, help="매트리스 선택 재현용 seed (생략하면 실행마다 무작위)")
+ap.add_argument("--fire-positions", default="", help="추가 WispyFire 월드 좌표 x,y,z 목록 (세미콜론으로 구분; z는 표면 높이)")
+ap.add_argument("--thermal-source", type=Path, help="test1 WispyFire corridor scripts")
 A = ap.parse_args()
-sys.path[:0] = [str(HERE), str(SCRIPTS)]; sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
+if A.thermal_source:
+    if A.no_rgb or A.no_fire or A.fire_test or A.fire_positions:
+        ap.error("Thermal corridor requires RGB and its own fire layout")
+    A.bed_fires = 0
+    A.fire_test = True
+CAMERA_PITCH = 6 if A.thermal_source else 18
+if A.bed_fires < 0: ap.error("--bed-fires must be >= 0")
+sys.path[:0] = [str(HERE), str(SCRIPTS)]
+from bedside_fire_utils import parse_fire_positions
+try:
+    FIRE_POSITIONS = parse_fire_positions(A.fire_positions)
+except ValueError as exc:
+    ap.error(str(exc))
+if A.thermal_source:
+    sys.path.append(str(A.thermal_source))
+    from wispy_fire_layout import corridor_fire_layout
+    # BedsideWispyFire accepts surface heights and adds 0.19 m internally.
+    FIRE_POSITIONS = [(0.90, 1.95, 0.14)] + [
+        (x, y, z - 0.19) for _, _, (x, y, z) in corridor_fire_layout(A.bed_fire_seed or 0)
+    ]
+if FIRE_POSITIONS and A.no_fire:
+    ap.error("--fire-positions requires Level 3 fire to be enabled")
+sys.argv = [sys.argv[0]] + (["--headless"] if A.headless else [])
 import isaacsim                                        # noqa: E402
 _App = isaacsim.SimulationApp
 W, H = map(int, A.view_res.split("x"))
@@ -33,7 +62,7 @@ import run_go2_hospital_mapping as T1                  # noqa: E402  (여기서 
 import viewport_recorder                               # noqa: E402
 import numpy as np, omni.usd, omni.kit.commands, torch, omni.graph.core as og  # noqa: E401,E402
 import omni.replicator.core as rep                     # noqa: E402
-from pxr import Gf, UsdLux, UsdPhysics                 # noqa: E402
+from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
 from isaacsim.core.api import World                    # noqa: E402
 from isaacsim.core.prims import SingleArticulation     # noqa: E402
 from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
@@ -81,6 +110,7 @@ class Robot:
 
     def physics(self):                                            # 원본 on_physics_step 과 같은 계산
         if self.first: self.put(*self.spawn); self.first = False
+        if getattr(self, "tp", None): to, self.tp = self.tp, None; self.put(*to); self.cmd[:] = 0; self.want[:] = 0; self.trail = []; return
         q = self.art.get_joint_positions().astype(np.float32); qd = self.art.get_joint_velocities().astype(np.float32)
         if self.step % 4 == 0:
             pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
@@ -127,12 +157,89 @@ class Sweep:
         return np.inf
 
 
+class FloorRays:
+    """아래로 기울인 광선 라이다 (줄 · 간격 근거는 step_layer.floor_ray_rings). 몸 위 0.47 m 에서 쏘고 몸 기울기는 따르지 않는다 (SLAM 평면 라이다 Sweep 과 같은 방식).
+    한 바퀴를 parts 프레임에 나눠 쏘고, 맞은 점을 지도 (= robot1/odom) 좌표로 모아 한 바퀴마다 낸다. 자기 몸에 맞으면 그 뒤로 다시 쏜다"""
+    def __init__(self, sq, r, parts=20):              # 한 바퀴 20 프레임 (약 2.5 Hz): 10 이면 RTF 0.93 → 0.69 (12/16 점검)
+        sys.path.insert(0, str(HERE)); import step_layer as S
+        rs, deg = S.floor_ray_rings(); el = np.radians(deg); az = np.arange(S.RAY_AZ) * 2 * math.pi / S.RAY_AZ
+        E, Z = np.meshgrid(el, az, indexing="ij"); self.el, self.az = E.ravel(), Z.ravel(); self.len = (S.RAY_H / np.sin(self.el)) * 1.3
+        self.sq, self.r, self.h, self.parts, self.j, self.buf = sq, r, S.RAY_H, parts, 0, []
+
+    def tick(self):
+        n = len(self.el); i = np.arange(self.j * n // self.parts, (self.j + 1) * n // self.parts); o = (float(self.r.pos[0]), float(self.r.pos[1]), self.h); yaw = self.r.yaw
+        ce = np.cos(self.el[i]); D = np.column_stack((ce * np.cos(self.az[i] + yaw), ce * np.sin(self.az[i] + yaw), -np.sin(self.el[i])))
+        for d, L in zip(D, self.len[i]):
+            k = self.cast(o, d, L)
+            if k is not None: self.buf.append((o[0] + d[0] * k, o[1] + d[1] * k, o[2] + d[2] * k))
+        self.j += 1
+        if self.j < self.parts: return None
+        self.j = 0; out = np.array(self.buf, np.float32).reshape(-1, 3); self.buf = []; return out
+
+    def cast(self, o, d, L):
+        t = 0.0
+        for _ in range(6):
+            h = self.sq.raycast_closest((o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t), (float(d[0]), float(d[1]), float(d[2])), L - t)
+            if not h["hit"]: return None
+            t += h["distance"]
+            if not str(h["collision"]).startswith(self.r.path + "/"): return t
+            t += 0.02
+        return None
+
+
 def sim_t():
     try: return float(og.Controller.get(og.Controller.attribute("/Int4/T.outputs:simulationTime")))
     except Exception: return 0.0
 
 
-def graph(cam, lidars):
+def add_floor_fire_test_zone(stage, layer):
+    root = "/World/Disaster/Level3FlowFire/Zones/Robot1FloorFireTest"
+    UsdGeom.Xform.Define(stage, root)
+    positions = [
+        (x, y, 0.14)
+        for x in (2.45, 1.90, 1.35, 0.80)
+        for y in (0.90, 1.55)
+    ]
+    types = Sdf.ValueTypeNames
+    for index, position in enumerate(positions):
+        emitter = stage.DefinePrim(f"{root}/Emitter_{index:02d}", "FlowEmitterSphere")
+        for name, value_type, value in [
+            ("enabled", types.Bool, True),
+            ("layer", types.Int, int(layer)),
+            ("position", types.Float3, Gf.Vec3f(*position)),
+            ("radius", types.Float, 0.18),
+            ("radiusIsWorldSpace", types.Bool, True),
+            ("allocationScale", types.Float, 1.0),
+            ("temperature", types.Float, 2.8),
+            ("coupleRateTemperature", types.Float, 14.0),
+            ("fuel", types.Float, 1.2),
+            ("coupleRateFuel", types.Float, 4.5),
+            ("smoke", types.Float, 1.25),
+            ("coupleRateSmoke", types.Float, 4.2),
+            ("velocity", types.Float3, Gf.Vec3f(0.0, 0.0, 1.35)),
+            ("coupleRateVelocity", types.Float, 2.2),
+            ("velocityIsWorldSpace", types.Bool, True),
+        ]:
+            emitter.CreateAttribute(name, value_type).Set(value)
+    return root, len(positions)
+
+
+def activate_original_flow_pipeline(stage):
+    root = "/World/Disaster/FlowFire"
+    fire = stage.GetPrimAtPath(root)
+    if not fire or not fire.IsValid():
+        raise RuntimeError(f"Original NVIDIA Flow pipeline is missing: {root}")
+    fire.SetActive(True)
+    for prim in stage.Traverse():
+        path = str(prim.GetPath())
+        if not path.startswith(root + "/") or not prim.GetTypeName().startswith("FlowEmitter"):
+            continue
+        enabled = prim.GetAttribute("enabled")
+        if enabled and enabled.IsValid():
+            enabled.Set(False)
+
+
+def graph(cam, lidars, rgb_render_product=None):
     K = og.Controller.Keys; P = "isaacsim.ros2.bridge."
     nodes = [("Tick", "omni.graph.action.OnPlaybackTick"), ("Ctx", P + "ROS2Context"), ("T", "isaacsim.core.nodes.IsaacReadSimulationTime"), ("Clock", P + "ROS2PublishClock")]
     vals = [("Clock.inputs:topicName", "/clock")]; con = [("Tick.outputs:tick", "Clock.inputs:execIn"), ("Ctx.outputs:context", "Clock.inputs:context"), ("T.outputs:simulationTime", "Clock.inputs:timeStamp")]
@@ -143,7 +250,7 @@ def graph(cam, lidars):
     rp, f = cam.get_render_product_path(), "robot1/FrontCamera"; c = "/robot1/camera/"      # 주기는 원본과 같다 (깊이 3, RGB 6 프레임 건너뜀)
     add("Depth", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "depth/image_raw", type="depth", frameId=f, frameSkipCount=3)
     add("Info", "ROS2CameraInfoHelper", renderProductPath=rp, topicName=c + "camera_info", frameId=f, frameSkipCount=3)
-    if not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
+    if not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rgb_render_product or rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
     for ns, path in lidars.items():
         add("Scan_" + ns, "ROS2RtxLidarHelper", renderProductPath=path, topicName=f"/{ns}/scan", type="laser_scan", frameId=f"{ns}/lidar", resetSimulationTimeOnStop=True, useSystemTime=False)
     og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
@@ -192,9 +299,15 @@ class Ros:
         self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
+        if A.step_rays:
+            from sensor_msgs.msg import PointCloud2, PointField
+            self.PC, self.PF = PointCloud2, PointField; self.rays = n.create_publisher(PointCloud2, "/robot1/step_rays", 2)
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
+        if A.teleport:
+            from std_msgs.msg import String
+            n.create_subscription(String, "/sim/teleport", lambda m: [setattr(r, "tp", (float(m.data.split()[1]), float(m.data.split()[2]), math.radians(float(m.data.split()[3])))) for r in robots if r.ns == m.data.split()[0]], 5)
         st = [self.tf(f"{r.ns}/base", f"{r.ns}/lidar", (0, 0, 0.14), (1, 0, 0, 0), 0.0) for r in robots]
-        a = math.radians(18) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
+        a = math.radians(CAMERA_PITCH) / 2; cam = (math.cos(a), 0, math.sin(a), 0)       # 몸 기준 (+X 앞) 카메라 자세 → 광학 좌표 (Z 앞, X 오른쪽)
         st.append(self.tf("robot1/base", "robot1/FrontCamera", (0.32, 0, 0.06), self.mul(cam, (0.5, -0.5, 0.5, -0.5)), 0.0)); self.tfs.publish(TFMessage(transforms=st))
 
     @staticmethod
@@ -218,6 +331,11 @@ class Ros:
             m.twist.twist.linear.x, m.twist.twist.linear.y = float(r.v[0]), float(r.v[1]); m.twist.twist.angular.z = float(r.w[2]); self.odom[r.ns].publish(m)
         for _ in range(4): self.ex.spin_once(timeout_sec=0)
 
+    def send_rays(self, t, xyz):
+        m = self.PC(); m.header.stamp = self.stamp(t); m.header.frame_id = "robot1/odom"; m.height = 1; m.width = len(xyz)
+        m.fields = [self.PF(name=c, offset=4 * k, datatype=self.PF.FLOAT32, count=1) for k, c in enumerate("xyz")]
+        m.is_bigendian = False; m.point_step = 12; m.row_step = 12 * len(xyz); m.is_dense = True; m.data = xyz.astype("<f4").tobytes(); self.rays.publish(m)
+
     def send_scan(self, t, rng, ns="robot2"):
         m = self.Scan(); m.header.stamp = self.stamp(t); m.header.frame_id = f"{ns}/lidar"; n = len(rng); m.angle_min = -math.pi; m.angle_increment = 2 * math.pi / n
         m.angle_max = math.pi - m.angle_increment; m.range_min = 0.2; m.range_max = 12.0; m.scan_time = 0.1; m.ranges = rng.tolist()
@@ -240,14 +358,70 @@ def follow(sq, view, who, r1, r2, eye):
 
 def main():
     import hospital_fire_module
+    fire_config = hospital_fire_module.load_fire_config(A.fire_config or None)
+    if A.thermal_source:
+        fire_config["zones"] = []  # Only the tracked WispyFire effects.
+    if not A.no_fire:
+        T1.enable_extension("omni.flowusd")
+        hospital_fire_module.apply_flow_rtx_settings(fire_config)
+        app.update()
     T1.enable_extension("isaacsim.ros2.bridge"); T1.enable_extension("isaacsim.sensors.rtx"); app.update()
     root = T1.get_assets_root_path(); ctx = omni.usd.get_context(); ctx.open_stage(T1.HOSPITAL_USD)
     for _ in range(5): app.update()
-    stage = ctx.get_stage(); far = (-1e4, 1e4); print(f"[SCENE] {T1.prune_hospital_scene(stage, *((far, far) if A.area == 'full' else ()))} 개 끔 ({'병원 전체' if A.area == 'full' else '원본과 같은 정리'})", flush=True)
+    if not A.no_fire:
+        hospital_fire_module.apply_flow_rtx_settings(fire_config)
+        app.update()
+    stage = ctx.get_stage(); far = (-1e4, 1e4); print(f"[SCENE] {T1.prune_hospital_scene(stage, *((far, far) if A.area == 'full' else ()), preserve_flow=A.fire_test)} 개 끔 ({'병원 전체' if A.area == 'full' else '원본과 같은 정리'})", flush=True)
     fire_info = hospital_fire_module.apply_level3_fire(
-        stage, config_path=(A.fire_config or None), force_enabled=(False if A.no_fire else None)
+        stage, config=fire_config, force_enabled=(False if A.no_fire else None),
+        preserve_base_flow=A.fire_test,
     )
     print(f"[FIRE] Level3FlowFire: {fire_info}", flush=True)
+    if FIRE_POSITIONS and not fire_info["enabled"]:
+        raise RuntimeError("--fire-positions requires Level 3 fire to be enabled")
+    if A.fire_test and FIRE_POSITIONS:
+        activate_original_flow_pipeline(stage)
+        print(
+            "[FIRE] Original layer-0 FlowFire pipeline kept active; "
+            "its original emitters are disabled for the WispyFire camera check",
+            flush=True,
+        )
+    if A.fire_test:
+        if not fire_info["enabled"]:
+            raise RuntimeError("--fire-test requires Level 3 fire to be enabled")
+        if FIRE_POSITIONS:
+            print(
+                f"[FIRE] Concentrated floor fire uses WispyFire positions: "
+                f"{FIRE_POSITIONS}",
+                flush=True,
+            )
+        else:
+            fire_config = hospital_fire_module.load_fire_config(A.fire_config or None)
+            test_zone, emitter_count = add_floor_fire_test_zone(
+                stage, fire_config.get("flow", {}).get("layer", 2)
+            )
+            print(
+                f"[FIRE] Concentrated floor fire zone: {test_zone}, "
+                f"real Flow emitters={emitter_count}, "
+                "area=x[0.80,2.45] y[0.90,1.55] z=0.14m",
+                flush=True,
+            )
+    bed_fire = None
+    if fire_info["enabled"] and (A.bed_fires or FIRE_POSITIONS):
+        import bedside_fire
+
+        bed_fire, selected_beds = bedside_fire.apply_bedside_fire(
+            stage,
+            count=A.bed_fires,
+            seed=A.bed_fire_seed,
+            world_positions=FIRE_POSITIONS,
+        )
+        print(
+            f"[FIRE] WispyFire mattresses: {len(selected_beds)}/{A.bed_fires} "
+            f"(seed={A.bed_fire_seed}) {selected_beds}; "
+            f"world placements: {FIRE_POSITIONS}",
+            flush=True,
+        )
     fire_lights = hospital_fire_module.collect_fire_lights(stage)
     if not A.no_people:
         if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
@@ -260,7 +434,7 @@ def main():
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
-    r1, r2 = robots; a = math.radians(18) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
+    r1, r2 = robots; a = math.radians(CAMERA_PITCH) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
     cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
     cam.set_clipping_range(0.05, 50.0)
@@ -271,7 +445,18 @@ def main():
         if (A.lidar1 if r is r1 else A.lidar2) == "ray": continue
         _, p = omni.kit.commands.execute("IsaacSensorCreateRtxLidar", path="/Lidar360", parent=r.path + "/base", config="Slamtec_RPLIDAR_S2E", translation=Gf.Vec3d(0, 0, 0.14))
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
-    world.reset(); graph(cam, lid)
+    world.reset()
+    rgb_render_product = None
+    if A.fire_test:
+        from omni.kit.viewport.utility import get_active_viewport
+        viewport = get_active_viewport()
+        if viewport is None: raise RuntimeError("No active viewport is available for Flow fire rendering")
+        viewport.camera_path = cam.prim.GetPath(); viewport.resolution = (320, 240)
+        for _ in range(12): app.update()
+        rgb_render_product = viewport.get_render_product_path()
+        if not rgb_render_product: raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
+        print(f"[FIRE] Publishing RGB from Flow viewport render product: {rgb_render_product}", flush=True)
+    graph(cam, lid, rgb_render_product)
     guard = CamGuard(stage, cam.prim)
     for r in robots: r.ready()
     win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
@@ -279,12 +464,18 @@ def main():
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
     ros = Ros(robots); sq = get_physx_scene_query_interface()
+    if A.thermal_source:
+        from thermal_flow import FlowSamples
+        samples = FlowSamples(ros.n, "/robot1/camera", CAMERA_PITCH, stage)
     tr = csv.writer(open(A.trace, "w", newline="", buffering=1)) if A.trace else None
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
+    floor_rays = FloorRays(sq, r1) if A.step_rays else None; ray2_ms = 0.0
     print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
+        if bed_fire:
+            bed_fire.update(world.current_time)
         if k % 2 == 0 and fire_lights:
             hospital_fire_module.update_fire_lights(fire_lights, world.current_time)
         if k % 10 == 0: guard.check()
@@ -296,22 +487,29 @@ def main():
             r.cmd[:] = 0.65 * r.cmd + 0.35 * r.want                # 원본과 같은 부드럽게 하기
             if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
+        if A.thermal_source and k % 4 == 0:
+            samples.publish(bed_fire.effects, r1, ros.stamp(t))
         ros.publish(t)
         c0 = time.perf_counter()
         for ns, sw in sweeps.items():
             o = sw.tick()
             if o is not None: ros.send_scan(t, o, ns)
         ray_ms += (time.perf_counter() - c0) * 1e3
+        if floor_rays is not None:
+            c1 = time.perf_counter(); xyz = floor_rays.tick()
+            if xyz is not None: ros.send_rays(t, xyz)
+            ray2_ms += (time.perf_counter() - c1) * 1e3
         # 보기용 카메라: 뒤에서 부드럽게 따라간다
         view = A.view
         if view == "auto":
             if np.abs(r2.cmd).max() > 0.05: who = r2; keep = t
             elif t - keep > 3: who = r1
         elif view in ("robot1", "robot2"): who = r1 if view == "robot1" else r2
-        eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
+        if not A.fire_test:
+            eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
         if win2: win2.eye = follow(sq, view, r2, r1, r2, win2.eye); set_camera_view(eye=win2.eye[0], target=win2.eye[1], camera_prim_path=win2.cam, viewport_api=win2.api)
         if now - log_t > 5:
-            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임", flush=True); log_t = now; last_w, last_s = wt, now
+            wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임" + (f" | 바닥 광선 {ray2_ms / max(k, 1):.1f} ms/프레임" if floor_rays is not None else ""), flush=True); log_t = now; last_w, last_s = wt, now
         if not A.no_cap:
             late = (now - s0) - (time.time() - w0)
             if late > 0: time.sleep(min(late, 0.05))

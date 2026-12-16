@@ -45,6 +45,9 @@ if kind == "mapper":
         import time
         import numpy as np
         B = list(map(float, os.environ.get("INT4_MAP", "0").split(",")))
+        STEP = os.environ.get("INT4_STEP", "") not in ("", "0")          # --step-layer
+        STEP_SRC = os.environ.get("INT4_STEP_SRC", "depth")             # --step-src: 안 B 높이 지도 입력 depth | ray | both
+        import step_layer
 
         class Cells:
             def __init__(self, a):
@@ -67,6 +70,22 @@ if kind == "mapper":
                 self.box = None
                 self.late = 0
                 super().__init__(*a, **k)
+                self.step = np.zeros((self._h, self._w), np.float32) if STEP else None          # 딛을 수 있는 칸 판단 (--step-layer, 기본 끔)
+                self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
+                if STEP:
+                    self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.12 m, 2.0 m 안 점, 두 장 이상 → 100")
+                self.step_at = None
+                if STEP and STEP_SRC in ("ray", "both"):           # 시뮬 --step-rays 의 아래로 기울인 광선 라이다
+                    from sensor_msgs.msg import PointCloud2
+                    self.create_subscription(PointCloud2, "/robot1/step_rays", self._on_step_rays, 2, callback_group=self._pub_cb_group)
+                    self.get_logger().info(f"[STEP] 입력: {STEP_SRC} (/robot1/step_rays)")
+                self.step_dump = [] if STEP and os.environ.get("INT4_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
+                if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
+                    from std_msgs.msg import Float32MultiArray
+                    self.step_msg = Float32MultiArray
+                    self.step_pub = self.create_publisher(Float32MultiArray, "/robot1/step_cells", 1)
+                    self.create_timer(0.2, self._publish_step_cells, callback_group=self._pub_cb_group)
+                    self.get_logger().info("[STEP] /robot1/step_cells 발행 (3 m, 5 Hz)")
                 self._tf_listener.unregister()
                 self.tfn = M.rclpy.create_node("mapper_tf")
                 self._tf_listener = M.TransformListener(self._tf_buffer, self.tfn, spin_thread=True)
@@ -81,6 +100,108 @@ if kind == "mapper":
                 if self.late % 50 == 1:
                     self.get_logger().warning(f"그 순간의 자세가 없어 버린 스캔 · 깊이 {self.late}")
                 return None
+
+            def _tall_lo(self, q):            # 100 으로 내는 깊이 층: 원본 (0.24 m 이상) 과 딛을 수 없는 칸 중 큰 값
+                return self._depth_tall_lo[q] if self.step is None else np.maximum(self._depth_tall_lo[q], self.step[q])
+
+            def _on_depth(self, msg):
+                super()._on_depth(msg)
+                if self.step is not None and STEP_SRC in ("depth", "both"):
+                    self._step_frame(msg)
+
+            def _on_step_rays(self, msg):
+                """광선 라이다 한 바퀴 (robot1/odom = 지도 좌표의 x, y, z) → 같은 판단. 광선은 칸마다 점이 적어 한 점이어도 쓴다"""
+                tf_base = self._lookup_tf_at(self._odom_frame, self._base_frame, msg.header.stamp)
+                if tf_base is None or msg.width == 0:
+                    return
+                P = np.frombuffer(msg.data, dtype="<f4").reshape(-1, 3).T
+                bx, by = float(tf_base.transform.translation.x), float(tf_base.transform.translation.y)
+                self._step_apply(P, bx, by, min_pts=1, src=1)
+
+            def _step_frame(self, msg):
+                """E39 안 B: 장면마다 판단해 로그 오즈로 쌓는다 (step_layer.py). 원본과 같은 점 · 같은 TF · 같은 기울기 거름"""
+                t0 = time.perf_counter()
+                if self._cam_info is None or msg.height < 10 or msg.width < 10 or msg.encoding != "32FC1":
+                    return
+                fx, fy, cx, cy, cam_frame = self._cam_info
+                tf_cam = self._lookup_tf_at(self._odom_frame, cam_frame, msg.header.stamp)
+                tf_base = self._lookup_tf_at(self._odom_frame, self._base_frame, msg.header.stamp)
+                if tf_cam is None or tf_base is None:
+                    return
+                qb = tf_base.transform.rotation
+                if 1.0 - 2.0 * (qb.x * qb.x + qb.y * qb.y) < 0.97:
+                    return
+                d = np.frombuffer(msg.data, dtype=np.dtype(">f4" if msg.is_bigendian else "<f4"))[: msg.height * (msg.step // 4)].reshape(msg.height, msg.step // 4)[:, : msg.width]
+                vs, us = np.mgrid[0: d.shape[0]: self._stride, 0: d.shape[1]: self._stride]
+                ds = d[vs, us]
+                ok = np.isfinite(ds) & (ds >= 0.20) & (ds <= self._depth_max_range)
+                if not np.any(ok):
+                    return
+                Z = ds[ok]
+                tc, qc = tf_cam.transform.translation, tf_cam.transform.rotation
+                P = self._quat_to_rot(qc.x, qc.y, qc.z, qc.w) @ np.vstack(((us[ok] - cx) * Z / fx, (vs[ok] - cy) * Z / fy, Z)) + np.array([[tc.x], [tc.y], [tc.z]], dtype=np.float32)
+                bx, by = float(tf_base.transform.translation.x), float(tf_base.transform.translation.y)
+                self._step_apply(P, bx, by, min_pts=2, src=0, t0=t0)
+
+            def _step_apply(self, P, bx, by, min_pts, src, t0=None):
+                t0 = t0 or time.perf_counter()
+                dist = np.hypot(P[0] - bx, P[1] - by)
+                keep = dist > 0.30
+                gx = np.floor((P[0][keep] - self._x_min) * self._inv_res).astype(np.int64)
+                gy = np.floor((P[1][keep] - self._y_min) * self._inv_res).astype(np.int64)
+                inb = (gx >= 0) & (gx < self._w) & (gy >= 0) & (gy < self._h)
+                sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts)
+                if self.step_dump is not None:
+                    w2 = dist[keep][inb] <= 2.0
+                    self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32), src))
+                t1 = time.perf_counter(); self.step_calc_ms = getattr(self, "step_calc_ms", 0.0) + (t1 - t0) * 1000
+                with self._lock:
+                    self.step_wait_ms = getattr(self, "step_wait_ms", 0.0) + (time.perf_counter() - t1) * 1000
+                    self.step[sy, sx] = np.clip(self.step[sy, sx] + step_layer.HIT, step_layer.LO, step_layer.HI)
+                    self.step[oy, ox] = np.clip(self.step[oy, ox] - step_layer.MISS, step_layer.LO, step_layer.HI)
+                    self._depth_seen[sy, sx] = True
+                    self._depth_seen[oy, ox] = True
+                    self.grow(bx, by, 2.5)
+                    self._dirty = True
+                    self.step_at = (bx, by)
+                self.step_n += 1
+                self.step_ms += (time.perf_counter() - t0) * 1000
+                now = time.time()
+                if now - self.step_log > 10.0:
+                    self.step_log = now
+                    self.get_logger().info(f"[STEP] 장면 {self.step_n}, 평균 {self.step_ms / self.step_n:.1f} ms (계산 {self.step_calc_ms / self.step_n:.1f}, 잠금 대기 {self.step_wait_ms / self.step_n:.1f}), 막힌 칸 {int((self.step >= step_layer.OCC).sum())}")
+
+            def _publish_step_cells(self):
+                if self.step_at is None:
+                    return
+                bx, by = self.step_at
+                r = int(3.0 * self._inv_res)
+                i, j = int((by - self._y_min) * self._inv_res), int((bx - self._x_min) * self._inv_res)
+                i0, j0 = max(0, i - r), max(0, j - r)
+                with self._lock:
+                    yy, xx = np.nonzero(self.step[i0:i + r + 1, j0:j + r + 1] >= step_layer.OCC)
+                xy = np.column_stack((self._x_min + (xx + j0 + 0.5) * self._res, self._y_min + (yy + i0 + 0.5) * self._res))
+                xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
+                self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
+
+            def save_map_files(self, tag="latest"):
+                out = super().save_map_files(tag)
+                if tag == "latest" and (self.step is not None or os.environ.get("INT4_GRID_DUMP")) and self.full is not None:
+                    try:              # 65 · 100 을 가르는 격자 그대로 (pgm 은 둘 다 '막힘')
+                        with self._lock:
+                            np.savez_compressed(OUT / "ares_maps" / "grid_latest.npz", grid=self.full, x_min=self._x_min, y_min=self._y_min, res=self._res,
+                                                step=(self.step >= step_layer.OCC) if self.step is not None else np.zeros(0, bool))
+                    except Exception as e:
+                        self.get_logger().warning(f"격자 저장 실패: {e}")
+                if tag == "latest" and self.step_dump:
+                    try:
+                        D = self.step_dump; n = np.array([len(f[3]) for f in D])
+                        np.savez_compressed(OUT / "step_frames.npz", src=np.array([f[7] for f in D]), t=np.array([f[0] for f in D]), bx=np.array([f[1] for f in D]), by=np.array([f[2] for f in D]), n=n,
+                                            gx=np.concatenate([f[3] for f in D]), gy=np.concatenate([f[4] for f in D]), z=np.concatenate([f[5] for f in D]), d=np.concatenate([f[6] for f in D]),
+                                            x_min=self._x_min, y_min=self._y_min, res=self._res)
+                    except Exception as e:
+                        self.get_logger().warning(f"장면 점 저장 실패: {e}")
+                return out
 
             def _mark_self_footprint_free(self, bx, by):
                 super()._mark_self_footprint_free(bx, by)
@@ -98,7 +219,7 @@ if kind == "mapper":
                 if self.box:
                     q = (slice(*self.box[:2]), slice(*self.box[2:]))
                     self.box = None
-                    ls, ds, ll, dt = self._lidar_seen[q], self._depth_seen[q], self._lidar_lo[q], self._depth_tall_lo[q]
+                    ls, ds, ll, dt = self._lidar_seen[q], self._depth_seen[q], self._lidar_lo[q], self._tall_lo(q)
                     dl = self._depth_lo[q]
                     hard = (ls & ((ll >= 1.0) | self._wall_latch[q])) | (ds & (dt >= 1.15))
                     low = ds & (dl >= 1.15) & ~hard
@@ -150,7 +271,7 @@ if kind == "mapper":
                 def _build_occupancy_array(self):
                     if self.full is None: self.full = np.full((self._h, self._w), -1, np.int8)
                     if self.box:
-                        q = (slice(*self.box[:2]), slice(*self.box[2:])); ds, dl = self._depth_seen[q], self._depth_lo[q]; tall = ds & (self._depth_tall_lo[q] >= 1.15); low = ds & (dl >= 1.15) & ~tall; o = np.full(ds.shape, -1, np.int8); o[ds & (dl <= -0.25) & ~tall] = 0; o[low] = 65; o[tall] = 100; self.obs[q] = o
+                        q = (slice(*self.box[:2]), slice(*self.box[2:])); ds, dl = self._depth_seen[q], self._depth_lo[q]; tall = ds & (self._tall_lo(q) >= 1.15); low = ds & (dl >= 1.15) & ~tall; o = np.full(ds.shape, -1, np.int8); o[ds & (dl <= -0.25) & ~tall] = 0; o[low] = 65; o[tall] = 100; self.obs[q] = o
                     if self.slam is not None and (self.box or self.fresh):
                         q = (slice(None), slice(None)) if self.fresh else q; self.fresh = False; g, o = self.slam[q].copy(), self.obs[q]; g[(g < 0) & ((o == 0) | self.was2[q])] = 0; g[(o == 65) & (g < 90)] = 65; g[o == 100] = 100; self.full[q] = g
                     self.box = None; return self.full.copy().view(Grid), 0, 0

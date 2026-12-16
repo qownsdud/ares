@@ -22,9 +22,9 @@ sys.path.insert(0, str(ROOT/"int4"))
 import stack_cmds  # noqa: E402
 
 # launch 인자 → stack_cmds 옵션 (이름 · 기본값은 run.py 와 같다)
-ARGS = [("area", "full"), ("slam", "on"), ("explorer", "scope"), ("drive", "dwa"), ("yolo", "recall"), ("imgsz", "640"),
+ARGS = [("area", "full"), ("slam", "on"), ("explorer", "scope"), ("drive", "dwa"), ("yolo", "recall"), ("imgsz", "640"), ("yolo_conf", "0.35"),
         ("time_limit", "0.0"), ("max_vx", "1.0"), ("wall_side", "left"), ("people", ""), ("sim", ""), ("headless", "false"),
-        ("log_dir", ""), ("peer_timeout", "1.5")]
+        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", ""), ("dwa_half_width", "0.25"), ("dwa_depth_memory", "8.0")]
 
 
 def argv_from(values, pc):
@@ -32,10 +32,13 @@ def argv_from(values, pc):
     v = dict(ARGS); v.update({k: x for k, x in values.items() if x is not None})
     log = v["log_dir"] or str(Path.home()/"ares_logs"/time.strftime(f"version2_%Y%m%d_%H%M%S_{pc}"))
     argv = ["--log", log, "--pc", pc]
-    for k in ("area", "slam", "explorer", "drive", "yolo", "imgsz", "time_limit", "max_vx", "wall_side", "peer_timeout"):
+    for k in ("area", "slam", "explorer", "drive", "yolo", "imgsz", "yolo_conf", "time_limit", "max_vx", "wall_side", "peer_timeout"):
         argv += ["--"+k.replace("_", "-"), str(v[k])]
     if v["people"]:
         argv += ["--people", v["people"]]
+    argv += ["--dwa-half-width", v["dwa_half_width"], "--dwa-depth-memory", v["dwa_depth_memory"]]
+    if v["dwa_config"]:
+        argv += ["--dwa-config", v["dwa_config"]]
     if v["sim"]:
         argv += ["--sim", v["sim"]]
     if str(v["headless"]).lower() in ("true", "1", "yes"):

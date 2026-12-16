@@ -194,13 +194,15 @@ def prune_hospital_scene(
     stage,
     x_bounds: tuple[float, float] = (-18.0, 10.0),
     y_bounds: tuple[float, float] = (-6.0, 10.0),
+    *,
+    preserve_flow: bool = False,
 ) -> int:
     """Deactivate heavy Flow volumetric simulation and distant hospital wings."""
     deactivated = 0
     keep_hints = ("floor", "ground", "light", "dome", "sky", "material", "look")
 
     flow_prim = stage.GetPrimAtPath("/World/Disaster/FlowFire")
-    if flow_prim and flow_prim.IsValid() and flow_prim.IsActive():
+    if not preserve_flow and flow_prim and flow_prim.IsValid() and flow_prim.IsActive():
         flow_prim.SetActive(False)
         deactivated += 1
 

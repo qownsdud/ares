@@ -1,22 +1,40 @@
 Panels:
   - Class: rviz_common/Displays
+    Help Height: 70
     Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+    Tree Height: 163
 Visualization Manager:
   Class: ""
   Displays:
-    - Alpha: 0.9
+    - Alpha: 0.8999999761581421
+      Binary representation: false
+      Binary threshold: 100
       Class: rviz_default_plugins/Map
       Color Scheme: map
       Draw Behind: true
       Enabled: true
-      Name: Go2 2D RTAB-Map (/map)
+      Name: Fresh LiDAR + Depth Map (/map)
       Topic:
         Depth: 5
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /map
-    - Alpha: 0.55
+      Update Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map_updates
+      Use Timestamp: false
+      Value: true
+    - Alpha: 0.550000011920929
+      Binary representation: false
+      Binary threshold: 100
       Class: rviz_default_plugins/Map
       Color Scheme: costmap
       Draw Behind: false
@@ -25,18 +43,41 @@ Visualization Manager:
       Topic:
         Depth: 5
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /costmap
-    - Alpha: 0.85
+      Update Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /costmap_updates
+      Use Timestamp: false
+      Value: true
+    - Alpha: 0.8500000238418579
       Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
+      Color: 255; 255; 255
       Color Transformer: RGB8
       Decay Time: 0
       Enabled: false
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: RTAB-Map RGB-D Color Cloud (/cloud_map)
+      Position Transformer: ""
+      Selectable: true
       Size (Pixels): 3
-      Size (m): 0.04
+      Size (m): 0.03999999910593033
       Style: Points
       Topic:
         Depth: 5
@@ -44,97 +85,274 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /cloud_map
-    - Class: rviz_default_plugins/LaserScan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: false
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
       Color: 0; 210; 255
       Color Transformer: FlatColor
       Decay Time: 0
       Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: Go2 360° LiDAR (/scan)
+      Position Transformer: XYZ
+      Selectable: true
       Size (Pixels): 3
-      Size (m): 0.05
+      Size (m): 0.05000000074505806
       Style: Flat Squares
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Best Effort
         Value: /scan
-    - Class: rviz_default_plugins/Path
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Path
       Color: 0; 255; 140
       Enabled: true
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.20000000298023224
+      Length: 0.30000001192092896
       Line Style: Lines
-      Line Width: 0.06
+      Line Width: 0.05999999865889549
       Name: Hybrid A* Path (/explorer_path)
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Pose Color: 255; 85; 255
+      Pose Style: None
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /explorer_path
-    - Class: rviz_default_plugins/Path
-      Color: 255; 180; 0
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Path
+      Color: 60; 220; 255
       Enabled: true
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.20000000298023224
+      Length: 0.30000001192092896
       Line Style: Lines
-      Line Width: 0.04
-      Name: RTAB-Map Pose Graph (/mapPath)
+      Line Width: 0.05999999865889549
+      Name: Support Go2 Route to Survivor (/robot2/path)
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Pose Color: 255; 85; 255
+      Pose Style: None
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot2/path
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Path
+      Color: 255; 180; 0
+      Enabled: false
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.20000000298023224
+      Length: 0.30000001192092896
+      Line Style: Lines
+      Line Width: 0.03999999910593033
+      Name: Legacy RTAB-Map Pose Graph (/mapPath)
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Pose Color: 255; 85; 255
+      Pose Style: None
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /mapPath
+      Value: false
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: Frontier Mapping Targets
+      Namespaces:
+        depth_obstacles: true
+        frontier_candidates: true
+        frontier_target: true
+        planner_status: true
       Topic:
         Depth: 10
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /frontier_markers
+      Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: YOLO Detected Survivors (/person_markers)
+      Namespaces:
+        detected_person_body: true
+        detected_person_label: true
+        detected_person_ring: true
       Topic:
         Depth: 10
         Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /person_markers
-    - Class: rviz_default_plugins/TF
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
       Enabled: true
+      Name: Go2 Pose + Camera Field of View
+      Namespaces:
+        go2_camera_fov: true
+        go2_pose: true
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_pose_marker
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Support Go2 Pose + Camera Field of View
+      Namespaces:
+        robot2_camera_fov: true
+        robot2_pose: true
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot2/pose_marker
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
+      Color: 255; 120; 40
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: false
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: Support Go2 360° LiDAR (/robot2/scan)
+      Position Transformer: ""
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.05000000074505806
+      Style: Flat Squares
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /robot2/scan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: false
+    - Class: rviz_default_plugins/TF
+      Enabled: false
+      Filter (blacklist): ""
+      Filter (whitelist): ""
       Frame Timeout: 15
       Frames:
         All Enabled: false
-        base:
-          Value: true
-        FrontCamera:
-          Value: true
-        map:
-          Value: true
-      Marker Scale: 0.7
+      Marker Scale: 0.699999988079071
       Name: Go2 Pose (TF)
       Show Arrows: true
       Show Axes: true
       Show Names: true
+      Tree:
+        {}
+      Update Interval: 0
+      Value: false
     - Class: rviz_default_plugins/Image
       Enabled: true
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: Go2 YOLO Camera RGB (/go2/person_detector/image_annotated)
+      Normalize Range: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /go2/person_detector/image_annotated
-      Name: Go2 YOLO Camera RGB (/go2/person_detector/image_annotated)
-    - Alpha: 0.45
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: Support Go2 Camera RGB (/robot2/camera/image_raw)
+      Normalize Range: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot2/camera/image_raw
+      Value: true
+    - Alpha: 0.44999998807907104
       Cell Size: 1
       Class: rviz_default_plugins/Grid
       Color: 160; 160; 164
       Enabled: true
       Line Style:
-        Line Width: 0.03
+        Line Width: 0.029999999329447746
         Value: Lines
       Name: Grid
+      Normal Cell Count: 0
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
       Plane: XY
       Plane Cell Count: 20
       Reference Frame: <Fixed Frame>
@@ -143,6 +361,7 @@ Visualization Manager:
   Global Options:
     Background Color: 42; 42; 46
     Fixed Frame: map
+    Frame Rate: 30
   Name: root
   Tools:
     - Class: rviz_default_plugins/Interact
@@ -151,18 +370,45 @@ Visualization Manager:
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/FocusCamera
     - Class: rviz_default_plugins/Measure
+      Line color: 128; 128; 0
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
   Value: true
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 22
+      Distance: 45.36670684814453
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
       Focal Point:
-        X: 0
-        Y: 0
-        Z: 0
-      Name: Go2 2D Mapping Top View
-      Near Clip Distance: 0.01
-      Pitch: 1.56
+        X: -2.5082826614379883
+        Y: 3.836416244506836
+        Z: 0.02708139270544052
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 1.559999942779541
       Target Frame: map
       Value: Orbit (rviz)
       Yaw: 0
+    Saved: ~
+Window Geometry:
+  Displays:
+    collapsed: false
+  Go2 YOLO Camera RGB (/go2/person_detector/image_annotated):
+    collapsed: false
+  Height: 1011
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd00000001000000000000045100000395fc0200000005fb000000620053007500700070006f0072007400200047006f0032002000430061006d006500720061002000520047004200200028002f0072006f0062006f00740032002f00630061006d006500720061002f0069006d006100670065005f0072006100770029010000003f000000f80000000000000000fb000000740047006f003200200059004f004c004f002000430061006d006500720061002000520047004200200028002f0067006f0032002f0070006500720073006f006e005f006400650074006500630074006f0072002f0069006d006100670065005f0061006e006e006f007400610074006500640029010000013d000000720000000000000000fb000000620053007500700070006f0072007400200047006f0032002000430061006d006500720061002000520047004200200028002f0072006f0062006f00740032002f00630061006d006500720061002f0069006d006100670065005f0072006100770029010000003f000001000000001700fffffffb000000740047006f003200200059004f004c004f002000430061006d006500720061002000520047004200200028002f0067006f0032002f0070006500720073006f006e005f006400650074006500630074006f0072002f0069006d006100670065005f0061006e006e006f0074006100740065006400290100000145000001600000001700fffffffb000000100044006900730070006c00610079007301000002ab00000129000000cc00ffffff000002e70000039500000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Support Go2 Camera RGB (/robot2/camera/image_raw):
+    collapsed: false
+  Width: 1854
+  X: 66
+  Y: 32
