@@ -17,6 +17,8 @@
                      /mission/robot_status                 std_msgs/String    (JSON: 로봇별 할 일·정지 여부)
                      /mission/events                       std_msgs/String    (JSON: {"robot", "kind", "text"} 관제 이벤트 로그)
                      /mission/readiness                    std_msgs/String    (JSON: 출동 조건 충족 여부, 1 Hz)
+    (기록 전용, mission_recorder → SQLite)
+    발행             /mission/record                       std_msgs/String    (JSON: 임무 시작·종료·관제 조작·후보·보고)
 
 출동 순서 (1번)
     /start_mission → 출동 조건(readiness) 검사. 안 되면 바로 거절 (success=False, 빠진 조건).
@@ -194,16 +196,19 @@ class MissionFsmNode(Node):
         self.known_victims = []    # [(id, x, y)] 임시 신규 판별용
 
         self.state_pub = self.create_publisher(String, '/mission/state', 10)
-        self.create_service(Trigger, '/start_mission', self.on_start)
-        self.create_service(Trigger, '/mission/start', self.on_start)      # 예전 이름 (호환)
-        self.create_service(ConfirmVictim, '/confirm_victim', self.on_confirm)
-        self.create_service(Trigger, '/mission/stop', self.on_stop)
-        self.create_service(Trigger, '/mission/reset', self.on_reset)
+        # 11. 기록용 (mission_recorder → SQLite). 웹이 보는 /mission/events 와 따로 둔다
+        self.record_pub = self.create_publisher(
+            String, '/mission/record', QoSProfile(depth=200, reliability=ReliabilityPolicy.RELIABLE))
+        self.create_service(Trigger, '/start_mission', self.operator('START', self.on_start))
+        self.create_service(Trigger, '/mission/start', self.operator('START', self.on_start))   # 예전 이름 (호환)
+        self.create_service(ConfirmVictim, '/confirm_victim', self.operator('CONFIRM', self.on_confirm))
+        self.create_service(Trigger, '/mission/stop', self.operator('STOP', self.on_stop))
+        self.create_service(Trigger, '/mission/reset', self.operator('RESET', self.on_reset))
         for robot in (ml.ROBOT1, ml.ROBOT2):
-            self.create_service(Trigger, f'/mission/{robot}/start',
-                                lambda req, res, r=robot: self.on_robot_start(r, req, res))
-            self.create_service(Trigger, f'/mission/{robot}/stop',
-                                lambda req, res, r=robot: self.on_robot_stop(r, res))
+            self.create_service(Trigger, f'/mission/{robot}/start', self.operator(
+                'ROBOT_START', lambda req, res, r=robot: self.on_robot_start(r, req, res), robot))
+            self.create_service(Trigger, f'/mission/{robot}/stop', self.operator(
+                'ROBOT_STOP', lambda req, res, r=robot: self.on_robot_stop(r, res), robot))
         self.robot_status_pub = self.create_publisher(String, '/mission/robot_status', 10)
         self.events_pub = self.create_publisher(String, '/mission/events', 50)
         if p('victim_topic'):
@@ -248,6 +253,28 @@ class MissionFsmNode(Node):
             self.get_logger().info(f'[{label}] {text}')
         self.events_pub.publish(String(data=json.dumps(
             {'robot': robot, 'kind': kind, 'text': text}, ensure_ascii=False)))
+
+    def current_mission_id(self):
+        run = self.core.run
+        return run.mission_id if run is not None and (self.core.running or self.core.preparing) else None
+
+    def record(self, kind, mission_id=None, **data):
+        """11. 기록용 /mission/record (JSON). mission_recorder 가 SQLite 에 쓴다."""
+        msg = {'type': kind, 'sim': self.now(), 'mission_id': mission_id or self.current_mission_id(), **data}
+        self.record_pub.publish(String(data=json.dumps(msg, ensure_ascii=False)))
+
+    def operator(self, action, handler, target=None):
+        """관제 조작 서비스를 감싸 결과를 기록한다 (누가 · 언제 · 무엇을 · 됐는지)."""
+        def call(req, res):
+            mission_id = self.current_mission_id()          # 정지 · 초기화 뒤에도 어느 임무였는지 남게 먼저 잡는다
+            res = handler(req, res)
+            extra = {}
+            if action == 'CONFIRM':
+                extra = {'target': int(req.id), 'decision': self.DECISION_CODES.get(req.decision, str(req.decision))}
+            self.record('OPERATOR', mission_id or self.current_mission_id(), action=action,
+                        target=extra.pop('target', target), success=bool(res.success), message=res.message, **extra)
+            return res
+        return call
 
     def place(self, pose):
         name = self.place_names.get((pose.x, pose.y))
@@ -420,6 +447,7 @@ class MissionFsmNode(Node):
                 self.send_report(c.value)
             elif c.kind == ml.SAVE:
                 reason = c.value['end_reason']
+                self.record('MISSION_END', c.value['mission_id'], record=c.value)
                 try:
                     path = save_record(c.value, self.log_dir)
                     self.event('', 'ok' if reason == 'COMPLETED' else 'warn',
@@ -498,6 +526,9 @@ class MissionFsmNode(Node):
         order, total = self.explore_order()
         how = ('랜덤 첫 방 + 최단 동선' if self.explore_random else '최단 동선') if self.explore_optimize \
             else ('랜덤' if self.explore_random else '')
+        self.record('MISSION_START', mission_id, time_limit_s=self.core.cfg.time_limit_s,
+                    estimated_tour_m=None if total is None else round(total, 1),
+                    explore_order=[self.place_names.get((w.x, w.y), f'({w.x:.1f}, {w.y:.1f})') for w in order])
         self.event('', 'state', f'임무 시작 {mission_id}, 제한 {self.core.cfg.time_limit_s:.0f} s')
         self.event(ml.ROBOT1, 'info', f'탐색 순서{f" ({how})" if how else ""}: '
                    + ' → '.join(self.place_names.get((w.x, w.y), f'({w.x:.1f}, {w.y:.1f})')
@@ -623,6 +654,8 @@ class MissionFsmNode(Node):
         cmds = self.core.on_candidate(msg.id, x, y, float(msg.confidence), dist, self.now())
         if not cmds:
             return                                   # 이미 아는 후보
+        self.record('CANDIDATE', id=int(msg.id), x=x, y=y, confidence=float(msg.confidence),
+                    source=msg.source, path_distance=dist)
         t = self.core.cfg.confirm_timeout_s
         auto = (f', {t:.0f}초 안에 판단 없으면 {"자동 지원" if self.core.cfg.confirm_timeout_action == ml.SUPPORT else "자동 취소"}'
                 if t > 0 else '')
@@ -649,6 +682,7 @@ class MissionFsmNode(Node):
     def send_report(self, rep):
         """⑨ /report_victim → 관제 UI. 답(또는 시간 초과)이 오면 report_acked → ⑩ 탐색 재개."""
         cid, run = rep['id'], self.run_token
+        self.record('REPORT', report=rep)
         kind = 'ok' if rep['support'] else 'info'
         self.event(ml.ROBOT2 if rep['support'] else '', kind,
                    f'보고: 후보 {cid} {rep["decision"]} — {rep["support_reason"]}')

@@ -9,9 +9,9 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT/'src/ares_mission'), str(ROOT/'src/ares_ui')]
+sys.path[:0] = [str(ROOT/'src/ares_mission')]
 ml = pytest.importorskip('ares_mission.mission_logic')
-ms = pytest.importorskip('ares_ui.mission_states')
+ms = pytest.importorskip('ares_mission.mission_states')
 
 
 def core():

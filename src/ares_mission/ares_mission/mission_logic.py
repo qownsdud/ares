@@ -16,14 +16,14 @@
     → 관제사 지원(보급로봇 출동) · 취소 → REPORT → report_acked → 대기 중인 후보가 없으면 정찰로봇 탐색 재개
 
 시간(now)은 초 단위 숫자다. ROS 노드는 시뮬레이션 시간(/clock)을 넣는다.
-상태 값은 ares_ui.mission_states 를 그대로 쓴다 (관제 웹과 같은 정의).
+상태 값은 ares_mission.mission_states 를 그대로 쓴다 (관제 웹과 같은 정의).
 """
 
 import math
 from collections import deque
 from dataclasses import dataclass, field
 
-from ares_ui import mission_states as ms
+from ares_mission import mission_states as ms
 
 
 # ---------------------------------------------------------------- 명령 종류

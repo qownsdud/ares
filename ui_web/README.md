@@ -18,10 +18,10 @@ colcon 빌드 대상이 아니며 `COLCON_IGNORE` 파일이 들어 있습니다.
 ## 실행
 
 ```bash
-# 터미널 1 (레포 루트): rosbridge(9090) + 가짜 데이터
+# 터미널 1 (레포 루트): 임무 노드 + rosbridge(9090) + 가짜 Go2 2대
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
-ros2 launch ares_ui ui_demo.launch.py
-# 또는: 실제 경로 계획 + 가짜 Go2 (레포 루트 README "웹 데모 실행")
+ros2 launch ares_mission hospital_demo.launch.py
+# 또는: 경로 계획 + 가짜 Go2 1대만 (레포 루트 README "웹 데모 실행")
 # ros2 launch ares_planning web_nav_demo.launch.py
 
 # 터미널 2
@@ -102,7 +102,6 @@ npm run dev        # http://localhost:5173
 끄는 동안 목표 마커가 빨간색이면 그 자리는 놓아도 발행되지 않습니다.
 발행하면 지도에 목표 마커(방향 화살표)가 남고 로그에 `목표 지정 (x, y, θ)`가 찍힙니다.
 planner가 NO_PATH를 내면 상태 배지와 목표 마커가 빨간색이 됩니다.
-`ui_mock` 데모에서는 1호기가 목표까지 직선으로 움직입니다 (벽 무시, 경로 계획 없음).
 `web_nav_demo`에서는 A\* 경로를 따라 가짜 Go2가 움직입니다.
 
 ### 서비스 호출
@@ -120,7 +119,7 @@ planner가 NO_PATH를 내면 상태 배지와 목표 마커가 빨간색이 됩�
 
 ## 임무 상태 값
 
-`src/config/missionStates.ts`에 있으며 `src/ares_ui/ares_ui/mission_states.py`와 같은 값입니다.
+`src/config/missionStates.ts`에 있으며 `src/ares_mission/ares_mission/mission_states.py`와 같은 값입니다.
 
 | 값 | 표시 이름 | 단계 |
 |---|---|---|
