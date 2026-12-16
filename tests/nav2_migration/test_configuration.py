@@ -332,3 +332,14 @@ def test_run_commands_unchanged_since_4dfd885():
         args=module.argument_parser().parse_args(['--log','/LOG','--print-commands',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
+
+
+def test_people_value_may_start_with_minus():
+    """사람 자리 첫 숫자가 음수여도 (--people "-42.4,...") 바로 꺼지지 않는다 (12/15 밤샘 때 6번 실패)."""
+    module=load_run()
+    ppl='-42.4,20.1,94,stand;-17.2,11.7,292,prone'
+    for argv in (['--people',ppl], ['--people='+ppl]):
+        args=module.argument_parser().parse_args(['--print-commands',*argv])
+        assert args.people==ppl
+        sim=module.build_commands(args,ROOT,{})['sim']
+        assert ppl in sim

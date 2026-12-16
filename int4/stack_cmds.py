@@ -25,14 +25,15 @@ NAMES = PC_A + PC_B
 
 
 class StackParser(argparse.ArgumentParser):
-    """--sim 다음 값은 '-' 로 시작해도 값으로 받는다: --sim "--no-fire" 를 argparse 가 옵션으로 오해하지 않게"""
+    """--sim · --people 다음 값은 '-' 로 시작해도 값으로 받는다: --sim "--no-fire", --people "-42.4,20.1,94" 를 argparse 가 옵션으로 오해하지 않게"""
+    DASH_VALUE = ("--sim", "--people")
     def parse_known_args(self, args=None, namespace=None):
         import sys
         argv = list(sys.argv[1:] if args is None else args)
         out, i = [], 0
         while i < len(argv):
-            if argv[i] == "--sim" and i+1 < len(argv):
-                out.append("--sim="+argv[i+1])
+            if argv[i] in self.DASH_VALUE and i+1 < len(argv):
+                out.append(argv[i]+"="+argv[i+1])
                 i += 2
             else:
                 out.append(argv[i])
