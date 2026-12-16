@@ -143,3 +143,10 @@ run1, run5, run5b 는 원인을 확인한 뒤 내가 일찍 껐다.
 - `948b995` feat(int4): 로봇 2대 시뮬레이션, test1 노드 래퍼, 관제 어댑터, 실행 관리자 초안
 - `cbe5ab4` feat(int4): test1 위에 main 의 src, ui_web 추가
 - 이 기록과 RUN_INT4.md 는 그다음 커밋
+- 12-16 17:47:50 version2_20261216_174708: nav exited (1); stop entire stack (Nav2 ownership safety)
+- 12-16 17:48:47 version2_20261216_174804: nav exited (1); stop entire stack (Nav2 ownership safety)
+- 12-16 17:56:20 version2_20261216_175535: web exited (1); restarted
+- 12-16 17:56:20 version2_20261216_175535: web exited (1); restarted
+- 12-16 17:56:21 version2_20261216_175535: web exited (1); restarted
+- 12-16 17:56:21 version2_20261216_175535: web exited (1); retry limit reached
+- 12-16 17:59:38 version2_20261216_175535: sim exited (0); stop entire stack (Nav2 ownership safety)

@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "map_x": -0.1,
+    "map_y": 0.736,
+    "confidence": 0.879,
+    "hits": 12
+  },
+  {
+    "id": 2,
+    "map_x": -3.818,
+    "map_y": 0.476,
+    "confidence": 0.786,
+    "hits": 11
+  },
+  {
+    "id": 8,
+    "map_x": 5.567,
+    "map_y": 4.772,
+    "confidence": 0.773,
+    "hits": 4
+  },
+  {
+    "id": 9,
+    "map_x": 3.181,
+    "map_y": 0.766,
+    "confidence": 0.743,
+    "hits": 2
+  }
+]

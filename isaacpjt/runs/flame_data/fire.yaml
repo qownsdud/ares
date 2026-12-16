@@ -1,0 +1,4 @@
+path: /home/rokey/ares/isaacpjt/runs/flame_data
+train: images/train
+val: images/val
+names: [fire]
