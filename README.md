@@ -23,6 +23,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
 ![rosbridge](https://img.shields.io/badge/rosbridge-22314E?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
 ![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 
@@ -96,8 +97,7 @@
 | `src/ares_planning` | A\* 경로 계획 (`path_planner`), 지도 읽기·부풀리기 | `ros2 launch ares_planning web_nav_demo.launch.py` |
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
-| `src/ares_ui` | 예전 UI 목업 노드 | `ros2 launch ares_ui ui_demo.launch.py` |
-| `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
+| `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run dev` |
 | `int4` | Isaac 로봇 2대 + Nav2 + 탐색 + YOLO 통합 실행 — [RUN_INT4.md](RUN_INT4.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
 
@@ -106,19 +106,18 @@
 
 ```text
 ares/
+├── frontend/                 # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
 ├── src/                      # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
 │   ├── ares_interfaces/      # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
-│   ├── ares_mission/         # mission_fsm · robot_task_server · fake_victim_detector · fake_lidar · fake_mapper
+│   ├── ares_mission/         # mission_fsm · robot_task_server · mission_recorder · 가짜 탐지 · 라이다 · 매퍼
 │   │   ├── config/           # mission.yaml (Isaac) · mission_demo.yaml · mission_carter_hospital.yaml (공식 병원)
-│   │   ├── launch/           # mission_demo · hospital_demo · mission_real
+│   │   ├── launch/           # mission_demo · hospital_demo · mission_real · control_station
 │   │   └── maps/             # carter_hospital_navigation.{yaml,png} (NVIDIA 공식 병원 지도)
 │   ├── ares_planning/        # path_planner (A*) · grid_map · path_utils
-│   ├── ares_control/         # path_follower (Pure Pursuit) · fake_go2
-│   └── ares_ui/              # ui_mock (예전 목업)
-├── ui_web/                   # 관제 웹 (COLCON_IGNORE)
+│   └── ares_control/         # path_follower (Pure Pursuit) · fake_go2
 ├── int4/                     # Isaac 2대 통합 실행 · SLAM 기록 · 도구
 ├── isaacpjt/                 # Isaac Sim 씬 · 정책 · 스크립트 (COLCON_IGNORE, Isaac 내장 Python 3.11)
-├── docs/                     # 설계 문서 · 화면 캡처
+├── docs/                     # 다이어그램 · 화면 캡처 (images/)
 ├── build/ install/ log/      # colcon 산출물 (커밋하지 않음)
 └── RUN_INT4.md               # int4 실행 안내
 ```
@@ -208,7 +207,7 @@ git clone https://github.com/qownsdud/ares.git && cd ares
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install                 # build/ install/ log/ 는 커밋하지 않음
 source install/setup.bash
-cd ui_web && npm install && cd ..              # 처음 한 번
+cd frontend && npm install && cd ..              # 처음 한 번
 ```
 
 ### 실행 (GPU 없이 한 PC 에서 전체 임무 시험)
@@ -221,7 +220,7 @@ export ROS_DOMAIN_ID=77                        # 팀원과 겹치지 않는 값
 ros2 launch ares_mission hospital_demo.launch.py          # port:=9090  speed:=2.0  fake_victims:=true
 
 # 터미널 2: 관제 웹 → http://localhost:5173 → [출동]
-cd ui_web && npm run dev
+cd frontend && npm run dev
 ```
 
 | 다른 실행 | 명령 |
@@ -247,7 +246,7 @@ source install/setup.bash
 python3 -m pytest -q src/ares_mission/test     # 임무 상태 머신 · 탐색 동선 · 매퍼 · 교통 규칙
 python3 -m pytest -q src/ares_planning/test    # A* · 지도
 python3 -m pytest -q src/ares_control/test     # Pure Pursuit
-cd ui_web && npm test && npx tsc -b            # 웹 로직 · 타입 검사
+cd frontend && npm test && npx tsc -b            # 웹 로직 · 타입 검사
 ```
 
 <br/>
@@ -284,7 +283,7 @@ TF: map → odom (static, 항등) → base_link (fake_go2)
 
 ```bash
 sudo apt install ros-jazzy-nav2-map-server ros-jazzy-nav2-lifecycle-manager ros-jazzy-rosbridge-suite
-# Node.js 20 이상 (ui_web/README.md 참고)
+# Node.js 20 이상 (frontend/README.md 참고)
 ```
 
 지도 파일(yaml + png)은 레포에 넣지 않습니다. 기본 경로는 `~/ares_maps/hospital_fire_disaster.yaml`이고, 다른 곳에 있으면 `map:=`으로 지정합니다.
@@ -300,14 +299,13 @@ ros2 launch ares_planning web_nav_demo.launch.py
 #   map:=/경로/지도.yaml   start_x:=-4.8 start_y:=4.0 start_yaw:=0.0   port:=9090
 
 # 터미널 2: 웹 UI
-cd ui_web
+cd frontend
 npm install        # 처음 한 번
 npm run dev        # http://localhost:5173  (다른 PC의 rosbridge: http://localhost:5173/?ws=ws://IP:9090)
 ```
 
 웹에서는 지도 오른쪽 아래 **목표 지정**(또는 `G` 키)을 켜고 지도를 클릭합니다. 누른 채 끌면 목표 방향을 정합니다.
 벽·미지 칸을 클릭하면 발행하지 않고 경고를 띄웁니다. 상태는 지도 오른쪽 위 배지에 표시되고, `NO_PATH`는 빨간색입니다.
-이 데모에서는 `ui_mock`을 실행하지 않습니다 (`ui_demo.launch.py`는 예전처럼 따로 쓸 수 있고, `mock_follow_goal:=false`로 직선 이동을 끌 수 있습니다).
 
 ### 웹 없이 확인 (터미널 3)
 
@@ -362,7 +360,7 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 웹에서 지도를 클릭하면 A* 경로가 나오고, `path_follower` 의 `cmd_vel` 을 Go2 RL 보행 정책 (rough_2026) 이 받아 실제 다리로 걷는다.
 
 ```text
-웹 (ui_web) ──goal_pose──▶ path_planner ──plan──▶ path_follower ──cmd_vel──▶ Isaac Go2 브리지
+웹 (frontend) ──goal_pose──▶ path_planner ──plan──▶ path_follower ──cmd_vel──▶ Isaac Go2 브리지
      ▲                                                                       │
      └───────────── rosbridge 9090 ◀── /robot1/odom · TF odom→base_link ◀────┘
 ```

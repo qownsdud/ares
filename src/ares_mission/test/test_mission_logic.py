@@ -6,11 +6,10 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, os.path.join(HERE, '..'))
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'ares_ui'))   # 공용 mission_states
 from ares_mission.mission_logic import (  # noqa: E402
     CANCEL, CANCEL_VICTIM, NAVIGATE, REPORT, ROBOT1, ROBOT2, SAVE, STATE,
     SUPPORT, MissionConfig, MissionCore, Pose2D, approach_goal)
-from ares_ui import mission_states as ms  # noqa: E402
+from ares_mission import mission_states as ms  # noqa: E402
 
 WPS = [Pose2D(5, 0), Pose2D(10, 0), Pose2D(10, 5)]
 HOME1, HOME2 = Pose2D(0, 0), Pose2D(0, 1)

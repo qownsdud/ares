@@ -14,8 +14,7 @@
                                                          isaacpjt/scripts/run_bridge.sh 가 같은 토픽을 낸다)
     rosbridge_websocket                                 ws://0.0.0.0:<port> (기본 9090)
 
-웹 UI 는 별도 터미널에서: cd ui_web && npm run dev
-ui_mock(ares_ui) 은 이 데모에서 실행하지 않는다 (같은 /robot1/odom 을 발행해 충돌).
+웹 UI 는 별도 터미널에서: cd frontend && npm run dev
 """
 import os
 

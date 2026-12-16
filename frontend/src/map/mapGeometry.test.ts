@@ -9,7 +9,7 @@ const ID: View = { scale: 1, offsetX: 0, offsetY: 0 }
 const map = (o: Partial<MapInfo> = {}): MapInfo => ({
   originX: 0, originY: 0, originYaw: 0, resolution: 1, width: 10, height: 10, ...o,
 })
-// 40 x 20 m, 0.05 m/칸, origin (-20, -10) -> 800 x 400 셀 (ui_mock 지도)
+// 40 x 20 m, 0.05 m/칸, origin (-20, -10) -> 800 x 400 셀 (예전 시험 지도)
 const HOSPITAL = map({ originX: -20, originY: -10, resolution: 0.05, width: 800, height: 400 })
 
 function close(p: { x: number; y: number }, x: number, y: number, digits = 9) {

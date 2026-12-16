@@ -26,7 +26,7 @@ if A.stack in ("explore", "full"):
           "bridge": ros + f"python3 {H}/mission_bridge.py" + st}
 if A.slam != "off": C |= {"slam": ros + f"ros2 launch {H}/slam.launch.py mode:={A.slam}"}
 if A.stack == "full":
-    C |= {"nav": ros + f"ros2 launch {H}/nav.launch.py time_limit:={A.time_limit}", "web": f"cd {R}/ui_web; exec npx vite preview --port {WEB} --strictPort"}
+    C |= {"nav": ros + f"ros2 launch {H}/nav.launch.py time_limit:={A.time_limit}", "web": f"cd {R}/frontend; exec npx vite preview --port {WEB} --strictPort"}
 P, tries = {}, {}
 
 

@@ -1,7 +1,7 @@
 /**
  * map 좌표 ↔ 캔버스 픽셀 변환 (Critical Point: 좌표 정렬).
  *
- * 규약 (src/ares_ui/ares_ui/map_geometry.py 와 같음)
+ * 규약 (ares_planning/grid_map.py 와 같은 좌표계)
  * - map 좌표: REP-103, x 오른쪽(동), y 위쪽(북), 단위 m.
  * - OccupancyGrid: data[row * width + col]. 셀 (0,0) 의 모서리가 info.origin 이고
  *   row 는 origin 의 +y 방향으로 증가한다. origin 은 yaw 회전을 가질 수 있다.

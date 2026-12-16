@@ -1,5 +1,5 @@
 /**
- * 임무 상태 상수. src/ares_ui/ares_ui/mission_states.py 와 같은 값이어야 한다.
+ * 임무 상태 상수. src/ares_mission/ares_mission/mission_states.py 와 같은 값이어야 한다.
  */
 
 export const MISSION_STATES = [
