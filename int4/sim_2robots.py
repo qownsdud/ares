@@ -273,17 +273,17 @@ class CamGuard:
 
 
 class SecondWindow:
-    """robot2 전용 창. 로봇 센서 카메라가 아니라 보기 전용 카메라라서 마우스로 움직여도 탐색에 영향이 없다"""
-    def __init__(self, stage):
+    """로봇 하나를 따라가는 창 (기본 robot2, 불 모드는 robot1 · robot2 둘). 로봇 센서 카메라가 아니라 보기 전용 카메라라서 마우스로 움직여도 탐색에 영향이 없다"""
+    def __init__(self, stage, who="robot2", slot=0):
         from omni.kit.viewport.utility import create_viewport_window, get_active_viewport_window
         from pxr import UsdGeom
-        self.cam = "/World/View_robot2"; c = UsdGeom.Camera.Define(stage, self.cam); c.CreateFocalLengthAttr(18.0); c.CreateClippingRangeAttr(Gf.Vec2f(0.05, 1000.0)); self.eye = None
+        self.who = who; self.cam = f"/World/View_{who}"; c = UsdGeom.Camera.Define(stage, self.cam); c.CreateFocalLengthAttr(18.0); c.CreateClippingRangeAttr(Gf.Vec2f(0.05, 1000.0)); self.eye = None
         main = get_active_viewport_window(); self.main = main.viewport_api
-        self.win = create_viewport_window("robot2", width=W // 2 * 2, height=H + 40, position_x=60, position_y=60, camera_path=self.cam); self.api = self.win.viewport_api; self.api.resolution = (W, H)
+        self.win = create_viewport_window(who, width=W // 2 * 2, height=H + 40, position_x=60 + slot * (W // 2 * 2 + 20), position_y=60, camera_path=self.cam); self.api = self.win.viewport_api; self.api.resolution = (W, H)
         for _ in range(3): app.update()
         try: self.win.move_to_new_os_window()
-        except Exception as e: print(f"[VIEW] robot2 창을 따로 떼지 못해 Isaac 창 안에 둔다: {e}", flush=True)
-        print("[VIEW] 창 2개: Isaac 기본 화면 = robot1, 'robot2' 창 = robot2", flush=True)
+        except Exception as e: print(f"[VIEW] {who} 창을 따로 떼지 못해 Isaac 창 안에 둔다: {e}", flush=True)
+        print(f"[VIEW] '{who}' 창 = {who} 뒤를 따라감 (보기 전용)", flush=True)
 
 
 class Ros:
@@ -460,7 +460,9 @@ def main():
     graph(cam, lid, rgb_render_product)
     guard = CamGuard(stage, cam.prim)
     for r in robots: r.ready()
-    win2 = SecondWindow(stage) if A.view == "split" and not A.headless else None
+    # 불 모드: 기본 화면은 앞 카메라 (불 RGB) 라서 robot1 · robot2 를 따라가는 창을 따로 하나씩 띄운다
+    wins = [SecondWindow(stage, w, i) for i, w in enumerate(("robot1", "robot2") if A.fire_test else ("robot2",))] if A.view == "split" and not A.headless else []
+    win2 = next((w for w in wins if w.who == "robot2"), None) if not A.fire_test else None
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     from omni.physx import get_physx_scene_query_interface
@@ -508,7 +510,7 @@ def main():
         elif view in ("robot1", "robot2"): who = r1 if view == "robot1" else r2
         if not A.fire_test:
             eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
-        if win2: win2.eye = follow(sq, view, r2, r1, r2, win2.eye); set_camera_view(eye=win2.eye[0], target=win2.eye[1], camera_prim_path=win2.cam, viewport_api=win2.api)
+        for w in wins: w.eye = follow(sq, view, r1 if w.who == "robot1" else r2, r1, r2, w.eye); set_camera_view(eye=w.eye[0], target=w.eye[1], camera_prim_path=w.cam, viewport_api=w.api)
         if now - log_t > 5:
             wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임" + (f" | 바닥 광선 {ray2_ms / max(k, 1):.1f} ms/프레임" if floor_rays is not None else ""), flush=True); log_t = now; last_w, last_s = wt, now
         if not A.no_cap:
