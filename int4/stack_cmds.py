@@ -18,7 +18,7 @@ import time
 
 CRITICAL = {"sim", "filter", "mapper", "planner", "controller", "inputs", "bridge", "nav", "heartbeat"}
 # 노트북 두 대로 나눌 때. 큰 데이터 (카메라 · 깊이 · 1.6 MB 지도 /map_fused) 는 A 안에서 쓰고, PC 사이에는 1.8 MB/s 만 (MULTI_PC.md)
-PC_A = ("sim", "filter", "mapper", "people", "inputs", "controller", "planner", "bridge")
+PC_A = ("sim", "filter", "mapper", "people", "inputs", "controller", "planner", "bridge", "thermal", "camera_views")
 PC_B = ("slam", "nav", "web")
 GROUPS = {"pc_a": PC_A, "pc_b": PC_B}
 NAMES = PC_A + PC_B
@@ -78,8 +78,18 @@ def argument_parser(description=None):
                    help="all = 한 PC 에 전부 (기본). pc_a / pc_b = 노트북 두 대로 나눌 때 그 PC 몫 + heartbeat (MULTI_PC.md)")
     p.add_argument("--only", default="", help="이 이름들만 띄운다 (쉼표로). 예: sim,filter  이름: " + " ".join(NAMES))
     p.add_argument("--peer-timeout", type=float, default=1.5, help="--pc pc_a: pc_b heartbeat 가 이 초 (벽시계) 동안 없으면 robot1 을 세운다")
+    p.add_argument("--thermal-source", type=Path, help="test1 scripts folder for the Depth thermal mission")
+    p.add_argument("--thermal-camera", action="store_true", help="RGB 에서 사람·화염을 분할해 합성 열화상 토픽을 발행")
+    p.add_argument("--thermal-weights", default=os.environ.get("THERMAL_FIRE_WEIGHTS", ""),
+                   help="화염 segmentation best.pt (또는 THERMAL_FIRE_WEIGHTS)")
+    p.add_argument("--thermal-person-weights", default=os.environ.get("THERMAL_PERSON_WEIGHTS", ""),
+                   help="사람 segmentation checkpoint (또는 THERMAL_PERSON_WEIGHTS)")
+    p.add_argument("--thermal-capture-dir", default=os.environ.get("THERMAL_CAPTURE_DIR", ""),
+                   help="허용된 화염 검출 프레임의 RGB·열화상 PNG 저장 폴더")
+    p.add_argument("--rqt-cameras", action="store_true", help="RGB 및 합성 열화상 rqt 창을 함께 실행")
     p.add_argument("--note", default=None)
     p.add_argument("--print-commands", action="store_true")
+    p.add_argument("--no-auto-browser", action="store_true", help=argparse.SUPPRESS)
     return p
 
 
@@ -114,8 +124,14 @@ def build_commands(args, root: Path, env=None):
                    and (not getattr(args, "only", "") or "people" in args.only.split(",")))
     # 가중치를 꺼내는 것은 YOLO 를 이 PC 에서 띄울 때만 (PC B 에는 가중치 · origin/test1 이 없어도 된다)
     weights = env.get("YOLO_WEIGHTS") or str(yolo_weights(args.yolo, root, dry_run=args.print_commands or not people_here))
+    rosbridge_port = env.get("ROSBRIDGE_PORT", "9090")
     web = env.get("WEB_PORT", "5175")
     sim_args = shlex.split(args.sim)
+    thermal_source = getattr(args, "thermal_source", None)
+    if thermal_source:
+        if getattr(args, "thermal_camera", False) or getattr(args, "rqt_cameras", False):
+            raise SystemExit("Choose a single thermal publisher")
+        sim_args += ["--thermal-source", str(Path(thermal_source).resolve())]
     if getattr(args, "people", "") and not any(a.startswith("--people") for a in sim_args):
         sim_args += ["--people="+args.people]
     if args.headless and "--headless" not in sim_args:
@@ -173,6 +189,7 @@ def build_commands(args, root: Path, env=None):
         commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
                 f"mission:={'true' if args.stack == 'full' else 'false'}",
                 f"rosbridge:={'true' if args.stack == 'full' else 'false'}",
+                *([f"port:={rosbridge_port}"] if rosbridge_port != "9090" else []),
                 f"time_limit:={args.time_limit}", f"max_vx:={args.max_vx}")
         if args.drive == "dwa":          # Nav2 적용 전 그대로: 탐색기가 원본 A* 로 길을 내고 DWA 컨트롤러가 /robot1/cmd_vel_explore 로 걷는다
             commands["planner"] = py("dwa_nodes.py", "planner", "--base-frame", "robot1/base",
@@ -214,6 +231,27 @@ def build_commands(args, root: Path, env=None):
             commands["bridge"] = commands["bridge"].replace(" --explore-drive ", f" --peer pc_b --peer-timeout {q(args.peer_timeout)} --explore-drive ", 1)
     if args.stack != "sim" and args.slam != "off":   # --stack sim = 시뮬레이터만 (두 PC 실행 때 PC2 의 SLAM 과 겹치지 않게)
         commands["slam"] = ros + join("ros2", "launch", home/"slam.launch.py", f"mode:={args.slam}")
+    if thermal_source:                 # test1 의 Depth 열화상 (go2_thermal_ros.py) + rqt 비교 창
+        commands["thermal"] = ros + join("env", "OMP_WAIT_POLICY=PASSIVE", yolo,
+            Path(thermal_source).resolve()/"go2_thermal_ros.py", "--flow", "--camera", "/robot1/camera", *sim_time)
+        commands["camera_views"] = ros + join("ros2", "run", "rqt_image_view", "rqt_image_view",
+            "/robot1/camera/thermal/pair")
+    if getattr(args, "thermal_camera", False):   # RGB 분할 열화상 (thermal_camera.py)
+        if not args.thermal_weights or not args.thermal_person_weights:
+            raise SystemExit("--thermal-camera needs fire --thermal-weights and "
+                             "person --thermal-person-weights (or both THERMAL_*_WEIGHTS)")
+        commands["thermal"] = ros + join(
+            "nice", "-n", "5", yolo, home/"thermal_camera.py",
+            "--weights", Path(args.thermal_weights).expanduser(),
+            "--person-weights", Path(args.thermal_person_weights).expanduser(),
+            "--rgb-topic", "/robot1/camera/image_raw",
+            "--thermal-topic", "/robot1/camera/thermal/image_raw",
+            *(["--capture-dir", Path(args.thermal_capture_dir).expanduser()] if args.thermal_capture_dir else []),
+            *sim_time)
+    if getattr(args, "rqt_cameras", False):
+        if not getattr(args, "thermal_camera", False):
+            raise SystemExit("--rqt-cameras requires --thermal-camera")
+        commands["camera_views"] = ros + join("bash", home/"view_cameras.sh")
     if args.stack == "full":
         commands["web"] = f"cd {q(root/'ui_web')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
     return commands
@@ -242,8 +280,10 @@ def gui_commands(args, root: Path, env=None):
     domain = env.get("ROS_DOMAIN_ID", "102")
     out = {"rviz": f"source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID={shlex.quote(domain)} && exec "
                    + shlex.join(["rviz2", "-d", str(root/"int4/config/version2.rviz"), "--ros-args", "-p", "use_sim_time:=true"])}
-    if args.stack == "full":
-        out["browser"] = shlex.join(["xdg-open", f"http://localhost:{env.get('WEB_PORT', '5175')}/"])
+    if args.stack == "full" and not getattr(args, "no_auto_browser", False):
+        bridge = env.get("ROSBRIDGE_PORT", "9090")   # 기본 9090 이 아니면 웹에 rosbridge 주소를 알려 준다
+        out["browser"] = shlex.join(["xdg-open", f"http://localhost:{env.get('WEB_PORT', '5175')}/"
+                                                 + (f"?ws=ws://localhost:{bridge}" if bridge != "9090" else "")])
     return out
 
 

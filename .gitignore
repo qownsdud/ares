@@ -50,3 +50,7 @@ sim_plan_follow.png
 int4/out/
 # node_modules/ 는 디렉터리만 잡는다. 링크로 둔 경우도 제외
 node_modules
+
+# Synthetic fire hard-negative datasets and training runs
+/isaacpjt/runs/fire_hardneg_*/
+/isaacpjt/data/fire_vending_negatives/

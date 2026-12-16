@@ -1,3 +1,4 @@
+import { ThermalPair } from './components/ThermalPair'
 import { useEffect, useMemo } from 'react'
 import { MapCanvas } from './components/MapCanvas'
 import { CandidateAlert, CandidatesPanel, EventLog, MissionPanel, RobotsPanel, TopBar, VictimsPanel, Overview } from './components/Panels'
@@ -37,6 +38,7 @@ export default function App() {
         <div className="map-column">
           <MapCanvas store={store} onGoal={(g) => client.publishGoal(g)}
             onMapSource={(m) => client.setMapSource(m)} />
+          {store.thermalPair && <ThermalPair frame={store.thermalPair} />}
           <div className="robot-log-grid" aria-label="로봇별 로그">
             <EventLog store={store} robot={1} title="정찰로봇" />
             <EventLog store={store} robot={2} title="지원로봇" />

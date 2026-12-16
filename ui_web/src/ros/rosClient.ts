@@ -220,6 +220,11 @@ export class RosClient {
     })
     this.goalTopic.advertise()
     this.subscribeMap(ros)
+    this.sub<{ data: string }>(ros, TOPICS.thermalPair, (m) => {
+      if (typeof m.data !== "string" || !m.data) return
+      s.thermalPair = { src: "data:image/jpeg;base64," + m.data, received: performance.now() }
+      s.notify()
+    }, { queue_length: 1 })
     const odom = (id: RobotId) => (m: OdometryMsg) => {
       const r = s.robots[id]
       const p = m.pose.pose

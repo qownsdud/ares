@@ -1,22 +1,17 @@
-"""Run NVIDIA official Unitree Go2 USD with high-speed Running RL policy (model_500.pt, up to 2.0 m/s)
-or RSS 2026 MoE-CTS RL policy (go2_moe_cts_176k_0.6984.pt) inside the lite Hospital Disaster scene,
-publishing ROS 2 RGB+Depth camera, Odometry, TF, and /clock for RTAB-Map 2D mapping.
+"""Run scout and support NVIDIA Unitree Go2 robots with an RL policy in the lite hospital scene.
 
 Usage:
   ~/isaacsim/python.sh /home/rokey/test1/isaacpjt/scripts/run_go2_hospital_mapping.py [--policy run|moe_cts]
 
-ROS 2 topics:
-  /go2/camera/image_raw        (rgb8, 30 Hz)
-  /go2/camera/depth/image_raw  (32FC1, near clip 0.05m, 30 Hz)
-  /go2/camera/camera_info
-  /odom                        (world -> base)
-  /tf                          (world -> Go2 -> base -> FrontCamera)
-  /clock
-  /cmd_vel                     (subscribed Twist -> RL policy [vx, vy, wz])
+The scout publishes RGB+Depth, LiDAR, odometry, TF, and /clock and receives /cmd_vel.
+The second Go2 has its own RGB camera, 360-degree LiDAR, odometry, and /robot2/cmd_vel.
+Both robots use independent copies of the selected RL policy and independent command state.
+The support robot's navigation node supplies the /robot2 TF frames and chooses victim staging goals.
 """
 
 import argparse
 import math
+import secrets
 import traceback
 from pathlib import Path
 
@@ -53,7 +48,38 @@ parser.add_argument(
     action="store_true",
     help="Do not spawn hospital survivor person assets for YOLO detection",
 )
+parser.add_argument(
+    "--headlight-intensity",
+    type=float,
+    default=15000.0,
+    help="Go2 front-camera light intensity in lumens (set 0 to test without the headlight)",
+)
+parser.add_argument(
+    "--fire-test",
+    action="store_true",
+    help="Add concentrated floor Flow fires along the Go2 camera path",
+)
+parser.add_argument(
+    "--wispy-fire-test",
+    action="store_true",
+    help="Place animated WispyFire assets at random corridor sites in three lighting zones",
+)
+parser.add_argument(
+    "--fire-seed",
+    type=int,
+    help="Reproducible random seed for --wispy-fire-test (otherwise generated per run)",
+)
 args, _ = parser.parse_known_args()
+if args.headlight_intensity < 0:
+    parser.error("--headlight-intensity must be non-negative")
+if args.fire_test and not args.full_scene:
+    parser.error("--fire-test requires --full-scene to keep Flow fire enabled")
+if args.wispy_fire_test and not args.full_scene:
+    parser.error("--wispy-fire-test requires --full-scene")
+if args.fire_test and args.wispy_fire_test:
+    parser.error("Choose either --fire-test or --wispy-fire-test")
+if args.fire_seed is not None and not args.wispy_fire_test:
+    parser.error("--fire-seed requires --wispy-fire-test")
 
 from isaacsim import SimulationApp
 
@@ -76,7 +102,7 @@ from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.core.utils.viewports import set_camera_view
 from isaacsim.sensors.camera import Camera
 from isaacsim.storage.native import get_assets_root_path
-from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics
 
 ISAACPJT_DIR = Path(__file__).resolve().parent.parent
 HOSPITAL_USD = str(ISAACPJT_DIR / "scenes" / "hospital_fire_disaster.usd")
@@ -124,6 +150,7 @@ SPAWN_QUAT = np.array(
     [math.cos(SPAWN_YAW * 0.5), 0.0, 0.0, math.sin(SPAWN_YAW * 0.5)],
     dtype=np.float32,
 )
+SUPPORT_SPAWN_POS = np.array([6.8, 1.25, 0.42], dtype=np.float32)
 CHASE_DIST = 2.6
 CHASE_HEIGHT = 1.4
 
@@ -159,48 +186,140 @@ class Go2RunActorPolicy(nn.Module):
 
 
 PERSON_ASSET_REL = "Isaac/People/Characters/F_Business_02/F_Business_02.usd"
-# Verified open hospital floor locations (x, y, z, rot_z_deg) for YOLO survivor detection tests
+# name, x, y, floor_z, yaw, pose, pitch, roll; lying poses rotate the whole character asset.
 HOSPITAL_PEOPLE_SPAWNS = (
-    ("Person_1", 0.0, 0.80, 0.0, 90.0),    # Main lobby ~3.4m ahead of Go2 spawn -> quick verification!
-    ("Person_2", 5.5, 3.20, 0.0, 180.0),   # East corridor / right side hall
-    ("Person_3", -4.0, -0.50, 0.0, 90.0),  # West corridor / deeper hall
+    ("Person_1", 0.0, 0.80, 0.0, 90.0, "standing", 0.0, 0.0),
+    ("Person_2", 5.5, 3.20, 0.0, 180.0, "side-lying", 0.0, 90.0),
+    ("Person_3", -4.0, -0.50, 0.0, 90.0, "prone", 90.0, 0.0),
 )
 
 
 def spawn_hospital_people(stage, assets_root: str) -> int:
-    """Spawn static NVIDIA character assets into open hospital spots for YOLO survivor mapping."""
+    """Spawn static survivor assets in varied poses without per-person lights."""
     person_url = f"{assets_root.rstrip('/')}/{PERSON_ASSET_REL}"
-    root_xform = UsdGeom.Xform.Define(stage, "/World/HospitalPeople")
+    UsdGeom.Xform.Define(stage, "/World/HospitalPeople")
     spawned = 0
-    for name, px, py, pz, rot_z in HOSPITAL_PEOPLE_SPAWNS:
+    for name, px, py, pz, rot_z, pose, rot_y, rot_x in HOSPITAL_PEOPLE_SPAWNS:
         mount_path = f"/World/HospitalPeople/{name}"
         mount = UsdGeom.Xform.Define(stage, mount_path)
-        mount.AddTranslateOp().Set(Gf.Vec3d(px, py, pz))
+        translate = mount.AddTranslateOp()
+        translate.Set(Gf.Vec3d(px, py, 0.0))
         mount.AddRotateZOp().Set(float(rot_z))
+        mount.AddRotateYOp().Set(float(rot_y))
+        mount.AddRotateXOp().Set(float(rot_x))
         char_prim = stage.DefinePrim(f"{mount_path}/Character")
         if char_prim.GetReferences().AddReference(person_url):
-            # Subtle overhead light so YOLO sees the survivor clearly in the dark fire-disaster hospital
-            light = UsdLux.SphereLight.Define(stage, f"{mount_path}/SurvivorLight")
-            light.CreateRadiusAttr(0.15)
-            light.CreateIntensityAttr(4000.0)
-            UsdGeom.Xformable(light.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 2.2))
+            bounds = UsdGeom.BBoxCache(
+                Usd.TimeCode.Default(), [UsdGeom.Tokens.default_]
+            ).ComputeWorldBound(mount.GetPrim()).ComputeAlignedRange()
+            if bounds.IsEmpty():
+                print(
+                    f"[WARN] Could not calculate floor clearance for {name} ({pose}); "
+                    f"keeping its configured height {pz:.2f}m",
+                    flush=True,
+                )
+            else:
+                floor_z = float(bounds.GetMin()[2])
+                translate.Set(Gf.Vec3d(px, py, pz - floor_z))
             spawned += 1
         else:
             print(f"[WARN] Could not reference person asset {person_url} for {name}", flush=True)
     return spawned
 
 
+def add_floor_fire_test_zone(stage) -> tuple[str, int]:
+    root = "/World/Disaster/FlowFire/Go2ThermalFireZone"
+    if not stage.GetPrimAtPath("/World/Disaster/FlowFire").IsValid():
+        raise RuntimeError("The full hospital scene has no FlowFire pipeline")
+    UsdGeom.Xform.Define(stage, root)
+
+    positions = [
+        (x, y, 0.14)
+        for x in (2.45, 1.90, 1.35, 0.80)
+        for y in (0.90, 1.55)
+    ]
+    types = Sdf.ValueTypeNames
+    for index, position in enumerate(positions):
+        emitter = stage.DefinePrim(f"{root}/Emitter_{index:02d}", "FlowEmitterSphere")
+        for name, value_type, value in [
+            ("enabled", types.Bool, True),
+            ("layer", types.Int, 0),
+            ("position", types.Float3, Gf.Vec3f(*position)),
+            ("radius", types.Float, 0.18),
+            ("radiusIsWorldSpace", types.Bool, True),
+            ("allocationScale", types.Float, 1.0),
+            ("temperature", types.Float, 2.1),
+            ("coupleRateTemperature", types.Float, 9.0),
+            ("fuel", types.Float, 0.82),
+            ("coupleRateFuel", types.Float, 2.2),
+            ("smoke", types.Float, 0.95),
+            ("coupleRateSmoke", types.Float, 3.2),
+            ("velocity", types.Float3, Gf.Vec3f(0.0, 0.0, 0.85)),
+            ("coupleRateVelocity", types.Float, 2.0),
+            ("velocityIsWorldSpace", types.Bool, True),
+        ]:
+            emitter.CreateAttribute(name, value_type).Set(value)
+    return root, len(positions)
+
+
+def add_wispy_fire_corridor_test(stage, seed: int):
+    from level3_fire import Level3Fire
+    from wispy_fire_layout import corridor_fire_layout
+
+    flow_fire = stage.GetPrimAtPath("/World/Disaster/FlowFire")
+    if not flow_fire.IsValid():
+        raise RuntimeError("The full hospital scene has no FlowFire pipeline")
+    flow_fire.SetActive(False)
+
+    root = "/World/WispyFireCorridorTest"
+    UsdGeom.Xform.Define(stage, root)
+    layout = corridor_fire_layout(seed)
+    fires = []
+    for name, difficulty, position in layout:
+        fire_root = f"{root}/{name}"
+        fires.append(
+            Level3Fire(
+                stage,
+                {
+                    "enabled": True,
+                    "root": fire_root,
+                    "position": list(position),
+                    "width_m": 0.95,
+                    "height_m": 1.25,
+                    "ceiling_z": 2.95,
+                    "smoke": 0.22,
+                    "cell_m": 0.02,
+                    "max_blocks": 4096,
+                    "light": 0.0,
+                    "rail_bounce": 0.0,
+                },
+            )
+        )
+        print(
+            f"[WISPY] Placed {name} difficulty={difficulty} at "
+            f"({position[0]:.2f}, {position[1]:.2f}, {position[2]:.2f})",
+            flush=True,
+        )
+    print(
+        f"[WISPY] Random layout seed={seed}; stage lights were not modified.",
+        flush=True,
+    )
+    return fires
+
+
 def prune_hospital_scene(
     stage,
     x_bounds: tuple[float, float] = (-18.0, 10.0),
     y_bounds: tuple[float, float] = (-6.0, 10.0),
+    *,
+    preserve_flow: bool = False,
 ) -> int:
     """Deactivate heavy Flow volumetric simulation and distant hospital wings."""
     deactivated = 0
     keep_hints = ("floor", "ground", "light", "dome", "sky", "material", "look")
 
     flow_prim = stage.GetPrimAtPath("/World/Disaster/FlowFire")
-    if flow_prim and flow_prim.IsValid() and flow_prim.IsActive():
+    if not preserve_flow and flow_prim and flow_prim.IsValid() and flow_prim.IsActive():
         flow_prim.SetActive(False)
         deactivated += 1
 
@@ -257,10 +376,12 @@ def create_go2_ros2_graph(
     lidar_prim_path: str | None = None,
     lidar_frame_id: str | None = None,
     publish_rgb: bool = True,
+    rgb_render_product: str | None = None,
 ) -> None:
     render_product = camera.get_render_product_path()
     if not render_product:
         raise RuntimeError("Go2 front camera render product is unavailable")
+    rgb_product = rgb_render_product or render_product
 
     # Depth ~12-15 Hz (skip 3), RGB ~7-8 Hz (skip 6) to keep Isaac Sim GPU FPS crisp
     depth_skip = 3
@@ -333,7 +454,7 @@ def create_go2_ros2_graph(
         create_nodes.append(("CameraImage", "isaacsim.ros2.bridge.ROS2CameraHelper"))
         set_values.extend(
             [
-                ("CameraImage.inputs:renderProductPath", render_product),
+                ("CameraImage.inputs:renderProductPath", rgb_product),
                 ("CameraImage.inputs:topicName", "/go2/camera/image_raw"),
                 ("CameraImage.inputs:type", "rgb"),
                 ("CameraImage.inputs:frameId", "FrontCamera"),
@@ -376,11 +497,124 @@ def create_go2_ros2_graph(
     )
 
 
-def set_chase_camera(pos: np.ndarray, yaw: float) -> None:
+def create_support_go2_ros2_graph(
+    camera: Camera,
+    lidar_render_product: str | None,
+    publish_rgb: bool = True,
+) -> None:
+    render_product = camera.get_render_product_path() if publish_rgb else None
+    if publish_rgb and not render_product:
+        raise RuntimeError("Go2 support camera render product is unavailable")
+
+    keys = og.Controller.Keys
+    create_nodes = [
+        ("OnPlaybackTick", "omni.graph.action.OnPlaybackTick"),
+        ("ROS2Context", "isaacsim.ros2.bridge.ROS2Context"),
+        ("ComputeOdometry", "isaacsim.core.nodes.IsaacComputeOdometry"),
+        ("PublishOdometry", "isaacsim.ros2.bridge.ROS2PublishOdometry"),
+        ("SubscribeTwist", "isaacsim.ros2.bridge.ROS2SubscribeTwist"),
+        ("ReadSimulationTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+    ]
+    set_values = [
+        (
+            "ComputeOdometry.inputs:chassisPrim",
+            [usdrt.Sdf.Path("/World/Go2Support/base")],
+        ),
+        ("PublishOdometry.inputs:topicName", "/robot2/odom"),
+        ("PublishOdometry.inputs:odomFrameId", "world"),
+        ("PublishOdometry.inputs:chassisFrameId", "robot2/base"),
+        ("SubscribeTwist.inputs:topicName", "/robot2/cmd_vel"),
+    ]
+    connects = [
+        ("OnPlaybackTick.outputs:tick", "ComputeOdometry.inputs:execIn"),
+        ("ComputeOdometry.outputs:execOut", "PublishOdometry.inputs:execIn"),
+        ("OnPlaybackTick.outputs:tick", "SubscribeTwist.inputs:execIn"),
+        ("ROS2Context.outputs:context", "PublishOdometry.inputs:context"),
+        ("ROS2Context.outputs:context", "SubscribeTwist.inputs:context"),
+        ("ComputeOdometry.outputs:position", "PublishOdometry.inputs:position"),
+        ("ComputeOdometry.outputs:orientation", "PublishOdometry.inputs:orientation"),
+        ("ComputeOdometry.outputs:linearVelocity", "PublishOdometry.inputs:linearVelocity"),
+        ("ComputeOdometry.outputs:angularVelocity", "PublishOdometry.inputs:angularVelocity"),
+        ("ReadSimulationTime.outputs:simulationTime", "PublishOdometry.inputs:timeStamp"),
+    ]
+
+    if publish_rgb and render_product:
+        create_nodes.extend(
+            [
+                ("CameraImage", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+                ("CameraInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
+            ]
+        )
+        set_values.extend(
+            [
+                ("CameraImage.inputs:renderProductPath", render_product),
+                ("CameraImage.inputs:topicName", "/robot2/camera/image_raw"),
+                ("CameraImage.inputs:type", "rgb"),
+                ("CameraImage.inputs:frameId", "robot2/FrontCamera"),
+                ("CameraImage.inputs:frameSkipCount", 6),
+                ("CameraInfo.inputs:renderProductPath", render_product),
+                ("CameraInfo.inputs:topicName", "/robot2/camera/camera_info"),
+                ("CameraInfo.inputs:frameId", "robot2/FrontCamera"),
+                ("CameraInfo.inputs:frameSkipCount", 6),
+            ]
+        )
+        connects.extend(
+            [
+                ("OnPlaybackTick.outputs:tick", "CameraImage.inputs:execIn"),
+                ("OnPlaybackTick.outputs:tick", "CameraInfo.inputs:execIn"),
+                ("ROS2Context.outputs:context", "CameraImage.inputs:context"),
+                ("ROS2Context.outputs:context", "CameraInfo.inputs:context"),
+            ]
+        )
+
+    if lidar_render_product:
+        create_nodes.append(("LidarScan", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"))
+        set_values.extend(
+            [
+                ("LidarScan.inputs:renderProductPath", lidar_render_product),
+                ("LidarScan.inputs:topicName", "/robot2/scan"),
+                ("LidarScan.inputs:type", "laser_scan"),
+                ("LidarScan.inputs:frameId", "robot2/Lidar360"),
+                ("LidarScan.inputs:resetSimulationTimeOnStop", True),
+                ("LidarScan.inputs:useSystemTime", False),
+            ]
+        )
+        connects.extend(
+            [
+                ("OnPlaybackTick.outputs:tick", "LidarScan.inputs:execIn"),
+                ("ROS2Context.outputs:context", "LidarScan.inputs:context"),
+            ]
+        )
+
+    og.Controller.edit(
+        {"graph_path": "/ROS2_Go2Support", "evaluator_name": "execution"},
+        {
+            keys.CREATE_NODES: create_nodes,
+            keys.SET_VALUES: set_values,
+            keys.CONNECT: connects,
+        },
+    )
+
+
+def set_chase_camera(
+    pos: np.ndarray,
+    yaw: float,
+    *,
+    viewport_api=None,
+    distance: float = CHASE_DIST,
+    side_offset: float = 0.0,
+) -> None:
     fx, fy = math.cos(yaw), math.sin(yaw)
-    eye = np.array([pos[0] - CHASE_DIST * fx, pos[1] - CHASE_DIST * fy, pos[2] + CHASE_HEIGHT])
+    side_x, side_y = -fy, fx
+    eye = np.array(
+        [
+            pos[0] - distance * fx + side_offset * side_x,
+            pos[1] - distance * fy + side_offset * side_y,
+            pos[2] + CHASE_HEIGHT,
+        ]
+    )
     target = np.array([pos[0] + 0.8 * fx, pos[1] + 0.8 * fy, pos[2] + 0.25])
-    set_camera_view(eye=eye, target=target)
+    set_camera_view(eye=eye, target=target, viewport_api=viewport_api)
 
 
 def main() -> None:
@@ -408,14 +642,19 @@ def main() -> None:
     enable_extension("isaacsim.ros2.bridge")
     enable_extension("isaacsim.sensors.rtx")
     simulation_app.update()
-    import carb.settings
-    _flow_settings = carb.settings.get_settings()
-    _flow_settings.set("/rtx/flow/enabled", True)
-    _flow_settings.set("/rtx/flow/pathTracingEnabled", True)
-    _flow_settings.set("/rtx/flow/rayTracedReflectionsEnabled", True)
-    _flow_settings.set("/rtx/flow/rayTracedTranslucencyEnabled", True)
-    _flow_settings.set("/rtx/flow/rayTracedShadowsEnabled", True)
-    _flow_settings.set("/rtx/flow/maxBlocks", 8192)
+    if args.full_scene:
+        import carb.settings
+
+        flow_settings = carb.settings.get_settings()
+        for key in (
+            "/rtx/flow/enabled",
+            "/rtx/flow/pathTracingEnabled",
+            "/rtx/flow/rayTracedReflectionsEnabled",
+            "/rtx/flow/rayTracedTranslucencyEnabled",
+            "/rtx/flow/rayTracedShadowsEnabled",
+        ):
+            flow_settings.set(key, True)
+        flow_settings.set("/rtx/flow/maxBlocks", 8192)
 
     assets_root = get_assets_root_path()
     if not assets_root:
@@ -437,9 +676,26 @@ def main() -> None:
             flush=True,
         )
 
+    if args.fire_test:
+        zone_path, emitter_count = add_floor_fire_test_zone(stage)
+        print(
+            f"[FIRE] Floor test zone: {zone_path}, "
+            f"real Flow emitters={emitter_count}, "
+            "area=x[0.80,2.45] y[0.90,1.55] z=0.14m",
+            flush=True,
+        )
+
+    wispy_fires = []
+    if args.wispy_fire_test:
+        fire_seed = args.fire_seed if args.fire_seed is not None else secrets.randbits(32)
+        wispy_fires = add_wispy_fire_corridor_test(stage, fire_seed)
+
     if not args.no_people:
         n_people = spawn_hospital_people(stage, assets_root)
-        coords_str = ", ".join(f"{n}=({x:.1f},{y:.1f})" for n, x, y, _, _ in HOSPITAL_PEOPLE_SPAWNS)
+        coords_str = ", ".join(
+            f"{name}=({x:.1f},{y:.1f}; {pose})"
+            for name, x, y, _, _, pose, _, _ in HOSPITAL_PEOPLE_SPAWNS
+        )
         print(
             f"[PEOPLE] Spawned {n_people} hospital survivor asset(s) for YOLO detection: {coords_str}",
             flush=True,
@@ -451,9 +707,14 @@ def main() -> None:
     # Use NVIDIA official factory Unitree Go2 USD (clean physics & inertias)
     go2_usd = assets_root + "/Isaac/Robots/Unitree/Go2/go2.usd"
     add_reference_to_stage(go2_usd, "/World/Go2")
+    add_reference_to_stage(go2_usd, "/World/Go2Support")
     if not use_run_policy:
         for prim in stage.Traverse():
-            if "/World/Go2" in str(prim.GetPath()) and prim.IsA(UsdPhysics.RevoluteJoint):
+            prim_path = str(prim.GetPath())
+            if (
+                prim_path.startswith("/World/Go2/")
+                or prim_path.startswith("/World/Go2Support/")
+            ) and prim.IsA(UsdPhysics.RevoluteJoint):
                 drv = UsdPhysics.DriveAPI.Get(prim, "angular")
                 if drv:
                     drv.CreateTypeAttr("force")
@@ -465,6 +726,14 @@ def main() -> None:
             prim_path="/World/Go2",
             name="go2",
             position=SPAWN_POS,
+            orientation=SPAWN_QUAT,
+        )
+    )
+    support_robot = world.scene.add(
+        SingleArticulation(
+            prim_path="/World/Go2Support",
+            name="go2_support",
+            position=SUPPORT_SPAWN_POS,
             orientation=SPAWN_QUAT,
         )
     )
@@ -493,12 +762,34 @@ def main() -> None:
 
     headlight = UsdLux.SphereLight.Define(stage, "/World/Go2/base/FrontCamera/Headlight")
     headlight.CreateRadiusAttr(0.08)
-    headlight.CreateIntensityAttr(15000.0)
+    headlight.CreateIntensityAttr(args.headlight_intensity)
+
+    support_camera = world.scene.add(
+        Camera(
+            prim_path="/World/Go2Support/base/FrontCamera",
+            name="go2_support_front_camera",
+            frequency=15,
+            resolution=cam_res,
+            translation=np.array([0.32, 0.0, 0.06]),
+            orientation=cam_quat,
+            annotator_device="cpu",
+        )
+    )
+    support_camera.set_clipping_range(near_distance=0.05, far_distance=50.0)
+    support_camera.prim.GetAttribute("focalLength").Set(11.0)
+    support_camera.prim.GetAttribute("horizontalAperture").Set(20.955)
+    support_camera.prim.GetAttribute("verticalAperture").Set(15.716)
+    support_headlight = UsdLux.SphereLight.Define(
+        stage, "/World/Go2Support/base/FrontCamera/Headlight"
+    )
+    support_headlight.CreateRadiusAttr(0.08)
+    support_headlight.CreateIntensityAttr(args.headlight_intensity)
 
     # Mount lightweight 360 deg 2D RTX LiDAR (Slamtec RPLIDAR S2E) on Go2's back for full 360 wall/corridor view
     lidar_rp_path = None
     lidar_prim_path = None
     lidar_frame_id = None
+    support_lidar_rp_path = None
     if not args.no_lidar:
         _, lidar_prim = omni.kit.commands.execute(
             "IsaacSensorCreateRtxLidar",
@@ -515,99 +806,189 @@ def main() -> None:
             render_vars=["GenericModelOutput", "RtxSensorMetadata"],
         )
         lidar_rp_path = lidar_rp.path
+        _, support_lidar_prim = omni.kit.commands.execute(
+            "IsaacSensorCreateRtxLidar",
+            path="/Lidar360Support",
+            parent="/World/Go2Support/base",
+            config="Slamtec_RPLIDAR_S2E",
+            translation=Gf.Vec3d(0.0, 0.0, 0.14),
+        )
+        support_lidar_rp = rep.create.render_product(
+            str(support_lidar_prim.GetPath()),
+            resolution=(128, 128),
+            render_vars=["GenericModelOutput", "RtxSensorMetadata"],
+        )
+        support_lidar_rp_path = support_lidar_rp.path
         print(
-            f"[LIDAR-360] Mounted Slamtec RPLIDAR S2E at {lidar_prim_path} (frame={lidar_frame_id}) -> /scan",
+            f"[LIDAR-360] Mounted scout LiDAR at {lidar_prim_path} -> /scan and support LiDAR "
+            f"at {support_lidar_prim.GetPath()} -> /robot2/scan",
             flush=True,
         )
 
     world.reset()
+    rgb_render_product = None
+    overview_viewport = None
+    sensor_viewport_window = None
+    if args.wispy_fire_test:
+        from omni.kit.viewport.utility import create_viewport_window, get_active_viewport
+
+        overview_viewport = get_active_viewport()
+        if overview_viewport is None:
+            raise RuntimeError("No active viewport is available for the hospital overview")
+        overview_pos, overview_quat = robot.get_world_pose()
+        overview_rotation = quat_to_rot_matrix(overview_quat)
+        overview_yaw = math.atan2(
+            float(overview_rotation[1, 0]), float(overview_rotation[0, 0])
+        )
+        set_chase_camera(
+            overview_pos,
+            overview_yaw,
+            viewport_api=overview_viewport,
+            distance=5.5,
+            side_offset=1.0,
+        )
+        sensor_viewport_window = create_viewport_window(
+            "Go2 RGB Camera", width=cam_res[0], height=cam_res[1]
+        )
+        if sensor_viewport_window is None:
+            raise RuntimeError("Could not open a separate Go2 RGB camera viewport")
+        camera_viewport = sensor_viewport_window.viewport_api
+        if camera_viewport is None:
+            raise RuntimeError("Could not create the Go2 RGB camera viewport")
+        camera_viewport.camera_path = camera.prim.GetPath()
+        camera_viewport.resolution = cam_res
+        for _ in range(12):
+            simulation_app.update()
+        rgb_render_product = camera_viewport.get_render_product_path()
+        if not rgb_render_product:
+            raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
+        print(
+            "[VIEW] Hospital overview and separate Go2 RGB camera view are open.",
+            flush=True,
+        )
+    elif args.fire_test:
+        from omni.kit.viewport.utility import get_active_viewport
+
+        viewport = get_active_viewport()
+        if viewport is None:
+            raise RuntimeError("No active viewport is available for fire rendering")
+        viewport.camera_path = camera.prim.GetPath()
+        viewport.resolution = cam_res
+        for _ in range(12):
+            simulation_app.update()
+        rgb_render_product = viewport.get_render_product_path()
+        if not rgb_render_product:
+            raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
     create_go2_ros2_graph(
         camera,
         lidar_render_product=lidar_rp_path,
         lidar_prim_path=lidar_prim_path,
         lidar_frame_id=lidar_frame_id,
         publish_rgb=not args.no_rgb,
+        rgb_render_product=rgb_render_product,
+    )
+    create_support_go2_ros2_graph(
+        support_camera,
+        lidar_render_product=support_lidar_rp_path,
+        publish_rgb=not args.no_rgb,
     )
 
-    dof_names = list(robot.dof_names)
-    sim_to_model = np.array([dof_names.index(n) for n in MODEL_JOINT_NAMES], dtype=np.int64)
-    model_to_sim = np.array([MODEL_JOINT_NAMES.index(n) for n in dof_names], dtype=np.int64)
+    def create_control_state(actor: SingleArticulation, spawn_pos: np.ndarray) -> dict:
+        dof_names = list(actor.dof_names)
+        sim_to_model = np.array([dof_names.index(n) for n in MODEL_JOINT_NAMES], dtype=np.int64)
+        model_to_sim = np.array([MODEL_JOINT_NAMES.index(n) for n in dof_names], dtype=np.int64)
+        default_model = RUN_DEFAULT_POS if use_run_policy else MOE_DEFAULT_POS
+        default_sim = default_model[model_to_sim]
+        return {
+            "robot": actor,
+            "spawn_pos": spawn_pos,
+            "sim_to_model": sim_to_model,
+            "model_to_sim": model_to_sim,
+            "default_sim": default_sim,
+            "kp_sim": RUN_KP[model_to_sim],
+            "kd_sim": RUN_KD[model_to_sim],
+            "effort_limits_sim": MOE_EFFORT_LIMITS[model_to_sim],
+            "last_action": np.zeros(12, dtype=np.float32),
+            "target_pos_sim": default_sim.copy(),
+            "cmd_vel": np.zeros(3, dtype=np.float32),
+            "physics_step": 0,
+            "first_step": True,
+        }
 
-    default_model = RUN_DEFAULT_POS if use_run_policy else MOE_DEFAULT_POS
-    default_sim = default_model[model_to_sim]
-    kp_sim = RUN_KP[model_to_sim]
-    kd_sim = RUN_KD[model_to_sim]
-    effort_limits_sim = MOE_EFFORT_LIMITS[model_to_sim]
+    robot_states = [
+        create_control_state(robot, SPAWN_POS),
+        create_control_state(support_robot, SUPPORT_SPAWN_POS),
+    ]
 
     run_policy = Go2RunActorPolicy(RUN_POLICY_PATH) if use_run_policy else None
     moe_policy = torch.jit.load(str(policy_file), map_location="cpu").eval() if not use_run_policy else None
 
-    lin_attr = og.Controller.attribute("/ROS2_Go2/SubscribeTwist.outputs:linearVelocity")
-    ang_attr = og.Controller.attribute("/ROS2_Go2/SubscribeTwist.outputs:angularVelocity")
-
-    last_action = np.zeros(12, dtype=np.float32)
-    target_pos_sim = default_sim.copy()
-    cmd_vel = np.zeros(3, dtype=np.float32)
-    physics_step = 0
     decimation = 4
-    first_step = True
 
-    def reset_go2() -> None:
-        nonlocal moe_policy, last_action, target_pos_sim, physics_step
-        ctrl = robot.get_articulation_controller()
+    def reset_robot(state: dict) -> None:
+        actor = state["robot"]
+        ctrl = actor.get_articulation_controller()
         if use_run_policy:
-            ctrl.set_gains(kps=kp_sim, kds=kd_sim)
+            ctrl.set_gains(kps=state["kp_sim"], kds=state["kd_sim"])
         else:
             ctrl.set_gains(kps=np.zeros(12, dtype=np.float32), kds=np.zeros(12, dtype=np.float32))
-            ctrl.set_max_efforts(effort_limits_sim)
-            moe_policy = torch.jit.load(str(policy_file), map_location="cpu").eval()
-        robot.set_world_pose(position=SPAWN_POS, orientation=SPAWN_QUAT)
-        robot.set_linear_velocity(np.zeros(3, dtype=np.float32))
-        robot.set_angular_velocity(np.zeros(3, dtype=np.float32))
-        robot.set_joint_positions(default_sim)
-        robot.set_joint_velocities(np.zeros(12, dtype=np.float32))
-        last_action = np.zeros(12, dtype=np.float32)
-        target_pos_sim = default_sim.copy()
-        physics_step = 0
+            ctrl.set_max_efforts(state["effort_limits_sim"])
+        actor.set_world_pose(position=state["spawn_pos"], orientation=SPAWN_QUAT)
+        actor.set_linear_velocity(np.zeros(3, dtype=np.float32))
+        actor.set_angular_velocity(np.zeros(3, dtype=np.float32))
+        actor.set_joint_positions(state["default_sim"])
+        actor.set_joint_velocities(np.zeros(12, dtype=np.float32))
+        state["last_action"] = np.zeros(12, dtype=np.float32)
+        state["target_pos_sim"] = state["default_sim"].copy()
+        state["physics_step"] = 0
 
-    def on_physics_step(step_size: float) -> None:
-        nonlocal first_step, physics_step, last_action, target_pos_sim
-        if first_step:
-            reset_go2()
-            first_step = False
+    def step_robot(state: dict) -> None:
+        actor = state["robot"]
+        if state["first_step"]:
+            reset_robot(state)
+            state["first_step"] = False
 
-        q_sim = robot.get_joint_positions().astype(np.float32)
-        qd_sim = robot.get_joint_velocities().astype(np.float32)
+        q_sim = actor.get_joint_positions().astype(np.float32)
+        qd_sim = actor.get_joint_velocities().astype(np.float32)
 
-        if physics_step % decimation == 0:
-            pos, quat = robot.get_world_pose()
+        if state["physics_step"] % decimation == 0:
+            pos, quat = actor.get_world_pose()
             R_wb = quat_to_rot_matrix(quat)
             R_bw = R_wb.T
             proj_gravity = gravity_from_quat(quat)
 
             if float(proj_gravity[2]) > -0.25 or float(pos[2]) < 0.08:
-                reset_go2()
+                reset_robot(state)
                 return
 
             # Hold clean tall stance while waiting for commands (no awkward shuffling at spawn)
+            cmd_vel = state["cmd_vel"]
             if (
                 abs(float(cmd_vel[0])) < 0.04
                 and abs(float(cmd_vel[1])) < 0.04
                 and abs(float(cmd_vel[2])) < 0.04
             ):
-                last_action = np.zeros(12, dtype=np.float32)
-                target_pos_sim = default_sim.copy()
+                state["last_action"] = np.zeros(12, dtype=np.float32)
+                state["target_pos_sim"] = state["default_sim"].copy()
                 if use_run_policy:
-                    robot.apply_action(ArticulationAction(joint_positions=target_pos_sim))
+                    actor.apply_action(ArticulationAction(joint_positions=state["target_pos_sim"]))
                 else:
-                    tau_sim = moe_pd_kp * (target_pos_sim - q_sim) - moe_pd_kd * qd_sim
-                    robot.apply_action(ArticulationAction(joint_efforts=np.clip(tau_sim, -effort_limits_sim, effort_limits_sim)))
-                physics_step += 1
+                    tau_sim = moe_pd_kp * (state["target_pos_sim"] - q_sim) - moe_pd_kd * qd_sim
+                    actor.apply_action(
+                        ArticulationAction(
+                            joint_efforts=np.clip(
+                                tau_sim,
+                                -state["effort_limits_sim"],
+                                state["effort_limits_sim"],
+                            )
+                        )
+                    )
+                state["physics_step"] += 1
                 return
 
-            ang_vel_b = (R_bw @ robot.get_angular_velocity()).astype(np.float32)
-            q_model = q_sim[sim_to_model]
-            qd_model = qd_sim[sim_to_model]
+            ang_vel_b = (R_bw @ actor.get_angular_velocity()).astype(np.float32)
+            q_model = q_sim[state["sim_to_model"]]
+            qd_model = qd_sim[state["sim_to_model"]]
 
             if use_run_policy:
                 obs = np.concatenate(
@@ -617,11 +998,13 @@ def main() -> None:
                         cmd_vel,
                         q_model - RUN_DEFAULT_POS,
                         qd_model,
-                        last_action,
+                        state["last_action"],
                     ]
                 ).astype(np.float32)
-                last_action = run_policy.act(obs)
-                target_pos_sim = (RUN_DEFAULT_POS + last_action * RUN_ACTION_SCALE)[model_to_sim]
+                state["last_action"] = run_policy.act(obs)
+                state["target_pos_sim"] = (
+                    RUN_DEFAULT_POS + state["last_action"] * RUN_ACTION_SCALE
+                )[state["model_to_sim"]]
             else:
                 obs = np.concatenate(
                     [
@@ -630,26 +1013,32 @@ def main() -> None:
                         cmd_vel * moe_cmd_obs_scale,
                         q_model - MOE_DEFAULT_POS,
                         qd_model * 0.05,
-                        last_action,
+                        state["last_action"],
                     ]
                 ).astype(np.float32)
                 with torch.no_grad():
-                    last_action = (
+                    state["last_action"] = (
                         moe_policy(torch.from_numpy(obs).unsqueeze(0))
                         .squeeze(0)
                         .numpy()
                         .astype(np.float32)
                     )
-                last_action = np.clip(last_action, -10.0, 10.0)
-                target_pos_sim = (MOE_DEFAULT_POS + last_action * 0.25)[model_to_sim]
+                state["last_action"] = np.clip(state["last_action"], -10.0, 10.0)
+                state["target_pos_sim"] = (
+                    MOE_DEFAULT_POS + state["last_action"] * 0.25
+                )[state["model_to_sim"]]
 
         if use_run_policy:
-            robot.apply_action(ArticulationAction(joint_positions=target_pos_sim))
+            actor.apply_action(ArticulationAction(joint_positions=state["target_pos_sim"]))
         else:
-            tau_sim = moe_pd_kp * (target_pos_sim - q_sim) - moe_pd_kd * qd_sim
-            tau_sim = np.clip(tau_sim, -effort_limits_sim, effort_limits_sim)
-            robot.apply_action(ArticulationAction(joint_efforts=tau_sim))
-        physics_step += 1
+            tau_sim = moe_pd_kp * (state["target_pos_sim"] - q_sim) - moe_pd_kd * qd_sim
+            tau_sim = np.clip(tau_sim, -state["effort_limits_sim"], state["effort_limits_sim"])
+            actor.apply_action(ArticulationAction(joint_efforts=tau_sim))
+        state["physics_step"] += 1
+
+    def on_physics_step(step_size: float) -> None:
+        for state in robot_states:
+            step_robot(state)
 
     world.add_physics_callback("go2_rl_mapping", on_physics_step)
     world.play()
@@ -663,42 +1052,79 @@ def main() -> None:
     print(
         f"[Go2] Official Go2 USD + {mode_label} ready! "
         "Listening on /cmd_vel and publishing /scan (360 LiDAR), /go2/camera/*, "
-        "/odom, /tf, /clock.",
+        "/odom, /tf, /clock. Support Go2 is active on /robot2/*.",
         flush=True,
     )
 
+    if wispy_fires:
+        print("[WISPY] Warming up animated Flow fire...", flush=True)
+        for _ in range(150):
+            for fire in wispy_fires:
+                fire.update(world.current_time)
+            world.step(render=True)
+
+    command_attributes = [
+        (
+            og.Controller.attribute("/ROS2_Go2/SubscribeTwist.outputs:linearVelocity"),
+            og.Controller.attribute("/ROS2_Go2/SubscribeTwist.outputs:angularVelocity"),
+        ),
+        (
+            og.Controller.attribute("/ROS2_Go2Support/SubscribeTwist.outputs:linearVelocity"),
+            og.Controller.attribute("/ROS2_Go2Support/SubscribeTwist.outputs:angularVelocity"),
+        ),
+    ]
     last_log_time = world.current_time
     while simulation_app.is_running():
+        if world.is_playing():
+            for fire in wispy_fires:
+                fire.update(world.current_time)
         world.step(render=True)
         if not world.is_playing():
             continue
 
-        lin_vec = og.Controller.get(lin_attr)
-        ang_vec = og.Controller.get(ang_attr)
-        raw_vx = float(lin_vec[0]) if lin_vec is not None and math.isfinite(float(lin_vec[0])) else 0.0
-        raw_vy = float(lin_vec[1]) if lin_vec is not None and math.isfinite(float(lin_vec[1])) else 0.0
-        raw_wz = float(ang_vec[2]) if ang_vec is not None and math.isfinite(float(ang_vec[2])) else 0.0
-        target_vx = float(np.clip(raw_vx, -0.80, 2.00))
-        target_vy = float(np.clip(raw_vy, -0.60, 0.60))
-        target_wz = float(np.clip(raw_wz, -1.20, 1.20))
-        # Responsive command ramping (single-stage crispness while preserving RL gait stability)
-        cmd_vel[0] = 0.65 * cmd_vel[0] + 0.35 * target_vx
-        cmd_vel[1] = 0.65 * cmd_vel[1] + 0.35 * target_vy
-        cmd_vel[2] = 0.65 * cmd_vel[2] + 0.35 * target_wz
-
         pos, quat = robot.get_world_pose()
         R_wb = quat_to_rot_matrix(quat)
         yaw = math.atan2(float(R_wb[1, 0]), float(R_wb[0, 0]))
-        if not args.headless:
+        for state, (lin_attr, ang_attr) in zip(robot_states, command_attributes):
+            lin_vec = og.Controller.get(lin_attr)
+            ang_vec = og.Controller.get(ang_attr)
+            raw_vx = float(lin_vec[0]) if lin_vec is not None and math.isfinite(float(lin_vec[0])) else 0.0
+            raw_vy = float(lin_vec[1]) if lin_vec is not None and math.isfinite(float(lin_vec[1])) else 0.0
+            raw_wz = float(ang_vec[2]) if ang_vec is not None and math.isfinite(float(ang_vec[2])) else 0.0
+            target_vx = float(np.clip(raw_vx, -0.80, 2.00))
+            target_vy = float(np.clip(raw_vy, -0.60, 0.60))
+            target_wz = float(np.clip(raw_wz, -1.20, 1.20))
+            # Smooth ROS commands independently so the scout and support gait remain isolated.
+            cmd_vel = state["cmd_vel"]
+            cmd_vel[0] = 0.65 * cmd_vel[0] + 0.35 * target_vx
+            cmd_vel[1] = 0.65 * cmd_vel[1] + 0.35 * target_vy
+            cmd_vel[2] = 0.65 * cmd_vel[2] + 0.35 * target_wz
+
+        if not args.headless and args.wispy_fire_test:
+            set_chase_camera(
+                pos,
+                yaw,
+                viewport_api=overview_viewport,
+                distance=5.5,
+                side_offset=1.0,
+            )
+        elif not args.headless and not args.fire_test:
             set_chase_camera(pos, yaw)
 
         if world.current_time - last_log_time >= 2.0:
             vel_w = robot.get_linear_velocity()
             speed = math.hypot(float(vel_w[0]), float(vel_w[1]))
+            support_pos, _ = support_robot.get_world_pose()
+            support_vel = support_robot.get_linear_velocity()
+            support_speed = math.hypot(float(support_vel[0]), float(support_vel[1]))
             print(
                 f"[Go2] pos=({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) "
                 f"speed={speed:.2f}m/s yaw={math.degrees(yaw):.1f}deg "
-                f"cmd=(vx={cmd_vel[0]:.2f}, vy={cmd_vel[1]:.2f}, wz={cmd_vel[2]:.2f})",
+                f"cmd=(vx={robot_states[0]['cmd_vel'][0]:.2f}, vy={robot_states[0]['cmd_vel'][1]:.2f}, "
+                f"wz={robot_states[0]['cmd_vel'][2]:.2f}) | "
+                f"[Support] pos=({support_pos[0]:.2f}, {support_pos[1]:.2f}, {support_pos[2]:.2f}) "
+                f"speed={support_speed:.2f}m/s "
+                f"cmd_vx={robot_states[1]['cmd_vel'][0]:.2f}",
                 flush=True,
             )
             last_log_time = world.current_time

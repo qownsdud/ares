@@ -11,7 +11,9 @@ ROS_DOMAIN_ID 102 (환경변수로 덮어씀), 로그 ~/ares_logs/version2_<날�
 화면: Isaac Sim 창 (정찰로봇을 따라감, --sim "--view robot2|both|split|auto" 로 바꿈) + RViz (int4/config/version2.rviz) + 웹 (브라우저로 연다). 화면 없이 돌리려면 --headless.
 예전 방식: --explorer legacy, --slam shadow|off, --area part, --time-limit 초, --yolo base --imgsz 416,
 불 효과 끄기 --sim "--no-fire".
-환경변수: ROS_DOMAIN_ID, ISAACSIM_DIR, YOLO_PY, YOLO_WEIGHTS, WEB_PORT, SCOPE_PYLIBS.
+환경변수: ROS_DOMAIN_ID, ISAACSIM_DIR, YOLO_PY, YOLO_WEIGHTS, THERMAL_FIRE_WEIGHTS,
+THERMAL_PERSON_WEIGHTS, THERMAL_CAPTURE_DIR, ROSBRIDGE_PORT, WEB_PORT,
+SCOPE_PYLIBS.
 중요 프로세스 (CRITICAL) 가 죽으면 스택 전체를 멈춘다: 액션 클라이언트를 그냥 다시 띄우면
 Nav2 에 이미 받아들여진 이동 목표의 주인이 사라질 수 있다.
 """
@@ -39,6 +41,17 @@ def main(argv=None):
         raise SystemExit("--max-vx must be in (0, 1.5] m/s")
     if args.time_limit < 0:
         raise SystemExit("--time-limit must be >= 0 (0 = no limit)")
+    if args.rqt_cameras and not args.thermal_camera:
+        raise SystemExit("--rqt-cameras requires --thermal-camera")
+    if args.thermal_capture_dir and not args.thermal_camera:
+        raise SystemExit("--thermal-capture-dir requires --thermal-camera")
+    if args.thermal_camera and (not args.thermal_weights or not args.thermal_person_weights):
+        raise SystemExit("--thermal-camera needs fire --thermal-weights and "
+                         "person --thermal-person-weights (or both THERMAL_*_WEIGHTS)")
+    if args.thermal_camera and not args.print_commands:
+        for label, configured_path in (("Fire", args.thermal_weights), ("Person", args.thermal_person_weights)):
+            if not Path(configured_path).expanduser().is_file():
+                raise SystemExit(f"{label} segmentation weights not found: {Path(configured_path).expanduser()}")
     root = Path(__file__).resolve().parent.parent
     commands = select(build_commands(args, root), args)          # --pc / --only: 이 PC 몫만 (기본은 전부)
     if args.print_commands:

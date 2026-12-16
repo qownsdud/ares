@@ -172,6 +172,7 @@ def apply_level3_fire(
     config: dict[str, Any] | None = None,
     config_path: str | Path | None = None,
     force_enabled: bool | None = None,
+    preserve_base_flow: bool = False,
 ) -> dict[str, Any]:
     """Apply or disable Level 3 NVIDIA Flow fire on the given hospital USD stage."""
     cfg = dict(config if config is not None else load_fire_config(config_path))
@@ -185,7 +186,7 @@ def apply_level3_fire(
     if not cfg.get("enabled", True):
         # Also ensure base FlowFire is deactivated when fire is disabled
         base_flow = stage.GetPrimAtPath("/World/Disaster/FlowFire")
-        if base_flow and base_flow.IsValid():
+        if not preserve_base_flow and base_flow and base_flow.IsValid():
             base_flow.SetActive(False)
         apply_flow_rtx_settings(cfg)
         return {"enabled": False, "zones": 0, "emitters": 0}
@@ -195,7 +196,7 @@ def apply_level3_fire(
 
     # Deactivate original layer 0/1 FlowFire so only our optimized Level 3 Flow layer runs
     base_flow = stage.GetPrimAtPath("/World/Disaster/FlowFire")
-    if base_flow and base_flow.IsValid():
+    if not preserve_base_flow and base_flow and base_flow.IsValid():
         base_flow.SetActive(False)
 
     flow_cfg = cfg.get("flow", {})

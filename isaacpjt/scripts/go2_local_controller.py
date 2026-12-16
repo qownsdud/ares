@@ -108,6 +108,7 @@ class Go2LocalController(Node):
         self._smooth_wz: float = 0.0
         self._last_replan_req_sim: float = 0.0
         self._last_marker_sim: float = 0.0
+        self._last_robot_marker_sim: float = 0.0
         self._last_log_sim: float = 0.0
 
         # Sim-time stuck detection & back-out recovery
@@ -159,6 +160,7 @@ class Go2LocalController(Node):
         self._cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self._replan_pub = self.create_publisher(String, "/planner/replan_request", 10)
         self._marker_pub = self.create_publisher(MarkerArray, "/frontier_markers", 10)
+        self._robot_pose_marker_pub = self.create_publisher(MarkerArray, "/robot_pose_marker", 10)
 
         # Dedicated 30 Hz real-time control loop in its own thread group (sim clock)
         # 계산 시간 기록 (INT4_OUT 이 있으면 dwa_ticks.csv: 1 초 묶음의 평균 · 최대 ms)
@@ -504,6 +506,77 @@ class Go2LocalController(Node):
         arr.markers.append(obs_m)
         self._marker_pub.publish(arr)
 
+    def _publish_robot_pose_marker(self, rx: float, ry: float, yaw: float, now_sim: float) -> None:
+        if now_sim - self._last_robot_marker_sim < 0.20:
+            return
+        self._last_robot_marker_sim = now_sim
+
+        stamp = self.get_clock().now().to_msg()
+        arr = MarkerArray()
+        fov = Marker()
+        fov.header.frame_id = "map"
+        fov.header.stamp = stamp
+        fov.ns = "go2_camera_fov"
+        fov.id = 0
+        fov.type = Marker.TRIANGLE_LIST
+        fov.action = Marker.ADD
+        fov.pose.orientation.w = 1.0
+        fov.scale.x = 1.0
+        fov.scale.y = 1.0
+        fov.scale.z = 1.0
+        fov.color.r = 0.10
+        fov.color.g = 0.75
+        fov.color.b = 1.0
+        fov.color.a = 0.22
+        fov.lifetime.sec = 1
+
+        camera_x = rx + 0.32 * math.cos(yaw)
+        camera_y = ry + 0.32 * math.sin(yaw)
+        half_fov = math.radians(87.0 / 2.0)
+        range_m = 3.5
+        segments = 20
+        for index in range(segments):
+            angle0 = yaw - half_fov + 2.0 * half_fov * index / segments
+            angle1 = yaw - half_fov + 2.0 * half_fov * (index + 1) / segments
+            fov.points.extend(
+                (
+                    Point(x=camera_x, y=camera_y, z=0.03),
+                    Point(
+                        x=camera_x + range_m * math.cos(angle0),
+                        y=camera_y + range_m * math.sin(angle0),
+                        z=0.03,
+                    ),
+                    Point(
+                        x=camera_x + range_m * math.cos(angle1),
+                        y=camera_y + range_m * math.sin(angle1),
+                        z=0.03,
+                    ),
+                )
+            )
+        arr.markers.append(fov)
+
+        robot = Marker()
+        robot.header.frame_id = "map"
+        robot.header.stamp = stamp
+        robot.ns = "go2_pose"
+        robot.id = 1
+        robot.type = Marker.SPHERE
+        robot.action = Marker.ADD
+        robot.pose.position.x = rx
+        robot.pose.position.y = ry
+        robot.pose.position.z = 0.12
+        robot.pose.orientation.w = 1.0
+        robot.scale.x = 0.28
+        robot.scale.y = 0.28
+        robot.scale.z = 0.20
+        robot.color.r = 1.0
+        robot.color.g = 0.42
+        robot.color.b = 0.04
+        robot.color.a = 1.0
+        robot.lifetime.sec = 1
+        arr.markers.append(robot)
+        self._robot_pose_marker_pub.publish(arr)
+
     def _control_tick(self) -> None:
         t0 = time.perf_counter()
         try:
@@ -539,6 +612,7 @@ class Go2LocalController(Node):
         if pose is None:
             return
         rx, ry, yaw = pose
+        self._publish_robot_pose_marker(rx, ry, yaw, now_sim)
         self._publish_local_obs_markers(now_sim, list(obs_cells.keys()))
 
         if planner_state == "DONE":

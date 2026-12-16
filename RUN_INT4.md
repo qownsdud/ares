@@ -12,6 +12,7 @@ robot1(정찰)이 SCOPE 로 갈 곳을 고르고 Nav2 로 걸으며 SLAM 지도�
 | ROS 2 Jazzy + Nav2 + slam_toolbox + rosbridge_suite | `/opt/ros/jazzy` |
 | ultralytics 가 있는 파이썬 (ROS 파이썬과 같은 3.12) | `YOLO_PY` (기본 `~/yolo_venv/bin/python`) |
 | YOLO 가중치 (커밋하지 않음) | 기본 recall: `~/ares_models/go2_person_yolo11n_recall.pt` (없으면 `origin/test1` 에서 꺼내 둔다). `--yolo base` 는 저장소의 `yolo11n.pt`. `YOLO_WEIGHTS` 가 있으면 그것이 먼저 |
+| 합성 열화상 가중치 (커밋하지 않음) | 화염: `THERMAL_FIRE_WEIGHTS` / `--thermal-weights`; 사람: `THERMAL_PERSON_WEIGHTS` / `--thermal-person-weights` |
 | SCOPE 가 쓰는 scikit-image | `SCOPE_PYLIBS` (기본 `~/scope_pylibs`, 아래 2번) |
 | Node 20 이상 | 웹 빌드 |
 | 정책 · 씬 | 저장소 안 (`isaacpjt/`). 기본 씬은 불 맵 `isaacpjt/scenes/hospital_fire_disaster.usd` |
@@ -41,6 +42,64 @@ python3 int4/run.py --print-commands     # 띄울 명령만 본다 (아무것도
 3. 후보 창이 뜨면 **지원 / 취소**. 15초 동안 안 누르면 자동 지원.
 4. 시간 제한이 없어서 탐색기가 다 돌았다고 할 때 복귀 → 기지 도착으로 임무가 끝난다. 중간에 끄려면 tmux 에서 `Ctrl+C` (모두 함께 꺼진다).
 
+기본으로 병원 침대 메쉬 중 최대 5개를 무작위 선택해 매트리스 위에 WispyFire를 배치한다. 재실행마다 위치를 바꾸며, 같은 배치로 반복하려면 `--bed-fire-seed` 를 준다. `--sim` 을 직접 지정할 때 기본 `--headless` 는 대체되므로 화면을 띄우려면 `--view split` 을 포함한다.
+
+침대 화염은 실제 Isaac Sim Flow 볼륨이며, 시뮬레이션 시간에 따라 불꽃 점과 플룸이 갱신된다. 밑부분에는 푸른색이 살짝 섞이고 위쪽은 주황·노란색으로 이어지도록 색상 램프를 적용했다. 이는 시각적 구분을 돕지만, 화염 검출 모델의 오인식을 완전히 막는 보장은 아니다.
+
+침대 외의 바닥이나 고정 오브젝트 표면에도 월드 좌표로 추가 배치할 수 있다. 좌표는 미터 단위이며 `z`는 불꽃 밑부분이 놓일 표면 높이다. 예를 들어 침대 배치 없이 두 군데에 놓으려면:
+```bash
+python3 int4/run.py --sim "--view split --bed-fires 0 --fire-positions '1.2,0.8,0.0;2.4,1.1,0.0'"
+```
+
+RGB와 **합성 열화상** 을 같이 보려면 test1의 화염 segmentation checkpoint 경로를 지정해 실행한다:
+```bash
+YOLO_PY=~/.venvs/go2-person/bin/python \
+THERMAL_FIRE_WEIGHTS=~/ares/isaacpjt/runs/bed_thermal/wispy_seg/weights/best.pt \
+THERMAL_PERSON_WEIGHTS=~/ares/isaacpjt/runs/person_thermal/yolo11n-seg.pt \
+  python3 int4/run.py --thermal-camera --rqt-cameras --sim "--view split"
+```
+`--rqt-cameras` 를 주면 실행 관리자가 두 `rqt_image_view` 창도 함께 띄운다. GUI를 나중에 따로 열려면 다른 터미널에서:
+```bash
+cd ~/ares-version2-test
+bash int4/view_cameras.sh
+```
+두 창은 RGB 검출 결과 `/robot1/camera/detection/image_raw` 와 그 프레임의 동일한 검출 mask로 만든 `/robot1/camera/thermal/image_raw` 를 나란히 보여 준다. 열화상 노드는 RGB 색상 임계값을 사용하지 않고, 화염 및 사람 segmentation 모델의 instance mask와 confidence로 열화상 영역을 정한다. RGB 검출 화면의 box·색상 mask와 열화상 영역은 같은 inference 결과에서 생성된다. 화염은 confidence 0.60 이상이면서 프레임 면적의 20% 이하인 mask만, 사람은 confidence 0.35 이상이면서 50% 이하인 mask만 표시한다. 감지 객체가 없거나 모든 mask가 기준에서 제외되면 열화상은 검은 화면이다. 사람은 22–38°C 범위를 Ocean 팔레트로, 불은 22–1000°C 범위를 Inferno 팔레트로 **각각 독립적으로** 매핑한다. 색과 온도 모두 가상 추정치이며 실제 열 센서, 방사측정값 또는 보정값이 아니다. 모델 자체가 조명 등을 화염으로 오검출하면 confidence·mask 크기 기준만으로 모든 오검출이 없어지는 것은 아니며, 그런 예시는 화염 모델의 hard negative로 추가해야 한다. 둘 중 하나라도 모델 파일이 없으면 `--thermal-camera` 실행이 명시적으로 실패한다. `--sim "--view split --bed-fire-seed 42"` 는 같은 침대 배치를 다시 선택한다.
+
+허용 기준을 통과한 화염이 포함된 프레임마다 검출 표시 RGB와 같은 mask의 합성 열화상 PNG 쌍을 저장하려면, 통합 런처에 새 저장 폴더를 지정한다. 같은 ROS 카메라·모델 결과를 사용하고, 재실행해도 이전 파일을 덮어쓰지 않는다:
+
+```bash
+cd ~/ares-version2-test
+THERMAL_CAPTURE_DIR="$PWD/isaacpjt/runs/fire_camera_review" \
+  bash int4/run_fire_thermal_test.sh
+```
+
+각 pair는 `fire_<실행시각>_<번호>_rgb.png` 와 `fire_<실행시각>_<번호>_thermal.png` 로 저장된다. 화염 검출이 없으면 파일이 만들어지지 않는다.
+
+### hard-negative 화염 모델을 내 ROS domain에서 단독 확인
+
+학습 결과는 기존 데이터셋 폴더와 이름이 겹쳐 `isaacpjt/runs/fire_hardneg_run1-2/weights/best.pt` 에 저장됐다. 아래는 사람 탐색·Nav2·웹/rosbridge 없이 시뮬레이터와 RGB/열화상 파이프만 띄운다. `run.py` 는 `ROS_DOMAIN_ID` 를 모든 자식 프로세스와 Isaac ROS bridge에 전달하므로 `101` 로 실행하면 다른 domain의 ROS 노드와 통신하지 않는다. 다만 다른 사용자가 같은 domain 101을 쓰고 있으면 그 노드와는 통신한다.
+
+#### 전체 통합을 한 번에 실행
+
+웹 UI와 미션, RGB·열화상 rqt 창까지 한 번에 실행하고 웹 서버 준비 후 브라우저도 자동으로 열려면 저장소 루트에서 다음 명령 하나만 실행한다:
+
+```bash
+bash int4/run_fire_thermal_test.sh
+```
+
+런처는 ROS domain `101` 과 현재 학습된 화염 가중치를 사용하고, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` 를 ROS 자식 프로세스마다 명시한다. 정찰로봇 시작 경로의 바닥 구역에 실제 Level 3 Flow 방출기 8개를 밀집 배치하고, 이 시험에서는 침대 화염을 끈다. 사진이나 카드형 표적은 사용하지 않는다. 화염 시험 시 Go2 전방 카메라가 Isaac Sim 주 뷰포트에 표시되고, `/robot1/camera/image_raw` 는 Flow가 포함된 뷰포트 render product에서 발행된다. 기본 포트 `5175`/`9090` 과 겹치지 않도록 웹 `5176`, rosbridge `9091` 을 사용한다. 웹 주소는 `http://localhost:5176/?ws=ws://localhost:9091` 이다. `YOLO_PY`, `THERMAL_FIRE_WEIGHTS`, `THERMAL_PERSON_WEIGHTS`, `WEB_PORT`, `ROSBRIDGE_PORT` 를 export해 기본값을 덮어쓸 수 있다. 조원과 domain이 다르더라도 웹·rosbridge TCP 포트는 별도이므로, 같은 포트를 쓰면 충돌할 수 있다.
+
+```bash
+cd ~/ares-version2-test
+export ROS_DOMAIN_ID=101
+export YOLO_PY=~/.venvs/go2-person/bin/python
+export THERMAL_FIRE_WEIGHTS=~/ares-version2-test/isaacpjt/runs/fire_hardneg_run1-2/weights/best.pt
+export THERMAL_PERSON_WEIGHTS=~/ares/isaacpjt/runs/person_thermal/yolo11n-seg.pt
+python3 int4/run.py --stack sim --slam off --thermal-camera --rqt-cameras --sim "--view split"
+```
+
+`YOLO_PY` 는 ROS `rclpy` 와 CPU 추론을 제공하는 기존 환경이다. 이 방식은 통합 추론을 위해 학습용 CUDA 환경을 쓰지 않아 Isaac Sim과 GPU 자원을 덜 경쟁한다. `rqt` 창에서 RGB 객체 검출과 열화상 결과를 확인하고, 종료는 실행 터미널에서 `Ctrl+C` 를 누른다. 전체 미션/web까지 시험할 때는 `--stack full` 을 쓰되, ROS domain과 별개인 웹·rosbridge 포트 충돌도 확인한다.
+
 ### 기본값과 옵션
 | 항목 | 기본 | 다른 값 |
 |---|---|---|
@@ -52,6 +111,7 @@ python3 int4/run.py --print-commands     # 띄울 명령만 본다 (아무것도
 | 구역 | `--area full` (병원 전체, 라이다 둘 다 광선) | `--area part` (로비 둘레, version1) |
 | 시간 제한 | `--time-limit 0` (없음, 시뮬 시간 기준) | `--time-limit 초` |
 | 맵 | 불 맵 (Flow 불 효과 켬) | `--sim "--no-fire"` (같은 씬, 불 효과만 끔) |
+| 침대 화재 | 최대 5개 무작위 선택 | `--sim "--view split --bed-fires 3 --bed-fire-seed 42"` |
 | YOLO | `--yolo recall --imgsz 640` | `--yolo base --imgsz 416` |
 | ROS_DOMAIN_ID | 102 | `export ROS_DOMAIN_ID=10x` |
 | 기록 | `~/ares_logs/version2_<날짜_시간>` | `--log 폴더` |
@@ -127,6 +187,69 @@ test1 스크립트는 불러와서 상속하고, 관제 · 웹은 main 것 그�
 ### 탐색을 시작 · 멈춤하는 방법
 관제는 좌표만 보낼 수 있어서 약속한 가짜 좌표를 쓴다: `(-50, -50)` = 탐색 시작 (1 m 움직이면 성공), `(-51, -51)` = 탐색기가 다 돌았다고 할 때까지.
 관제가 목표를 취소하면 어댑터가 속도를 막고 정지시킨다. 다시 목표가 오면 이어서 탐색한다.
+
+## 화염 hard-negative 데이터셋과 fine-tuning
+
+기존 양성 샘플을 재사용하면서 Isaac Sim/Omniverse Replicator 로 새 blue-base WispyFire 를 120개 시점에서 렌더링한다. 카메라 방위·거리·높이와 불꽃의 시간 변화를 바꾸고, 파랑·주황 RGB contour 로 YOLO segmentation polygon 을 만든다. 학습 split 양성에는 밝기·대비·색상 및 좌우 반전 증강을 적용하며, 검증 양성은 원본을 유지한다. 별도로 화염을 끈 병원 장면에 주황·황색 발광 경고등을 추가해 빈 라벨 hard-negative 이미지 120장을 렌더링한다.
+
+```bash
+cd ~/ares-version2-test
+~/isaacsim/python.sh isaacpjt/scripts/generate_bedside_fire_dataset.py \
+  --positive-source ~/ares/isaacpjt/runs/bed_thermal/labels_wispy \
+  --synthetic-positive-count 120 --fire-position 2.7 1.25 0.0 \
+  --negative-count 120 --augmentations 2 \
+  --output isaacpjt/runs/fire_hardneg_run1
+```
+
+`data.yaml`, `generation.json`, `wispy_positive_preview.png`, `hard_negative_preview.png` 가 만들어졌는지 확인한다. 생성기는 파랑·주황 화염 픽셀이 없는 양성 프레임과 주황 픽셀이 보이지 않는 hard-negative 프레임을 거부한다. 실제 source 경로가 다르면 `--positive-source` 를 수정하고, dataset 생성이 실패했거나 `data.yaml` 이 없으면 학습하지 않는다. 합성 양성 라벨도 렌더 RGB 색상으로 만든 pseudo-label 이므로, preview 와 polygon 을 확인한 뒤 학습한다.
+
+자판기를 화염으로 오인한 실제 프레임도 hard negative 로 넣는다. 로봇 카메라를 자판기에 여러 각도로 향하게 한 뒤 원본 RGB 토픽에서 30장을 저장한다. 실제 화재가 함께 찍힌 프레임은 넣지 않는다:
+
+```bash
+cd ~/ares-version2-test
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=101 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+# 다른 터미널에서 같은 domain의 시뮬레이터를 실행하고 카메라를 자판기에 향하게 한다.
+~/.venvs/go2-person/bin/python int4/capture_fire_hard_negatives.py \
+  --output isaacpjt/data/fire_vending_negatives \
+  --topic /robot1/camera/image_raw --count 30 --interval 1.5
+```
+
+수집된 RGB 프레임을 먼저 확인해 실제 불이 없고 자판기가 잘 보이는지 검수한다. `--hard-negative-images` 로 새 데이터셋을 만들면 이 폴더의 프레임은 화염이 없는 빈 라벨로 기록되고, 학습/검증 split 에 중복되지 않게 나뉜다:
+
+```bash
+~/isaacsim/python.sh isaacpjt/scripts/generate_bedside_fire_dataset.py \
+  --positive-source ~/ares/isaacpjt/runs/bed_thermal/labels_wispy \
+  --hard-negative-images isaacpjt/data/fire_vending_negatives \
+  --negative-count 120 --augmentations 2 \
+  --output isaacpjt/runs/fire_vending_hardneg_run1
+```
+
+GPU fine-tuning 은 INT4 실행용 `requirements-yolo.txt` (CPU 전용) 와 분리한 환경에서 한다. RTX 5080 에 CUDA wheel 을 쓰도록 아래 학습 환경을 만들고, GPU 인식까지 확인한다:
+
+```bash
+cd ~/ares-version2-test
+python3 -m venv ~/yolo_train_venv
+~/yolo_train_venv/bin/python -m pip install -r int4/requirements-yolo-train.txt
+~/yolo_train_venv/bin/python -c 'import torch, ultralytics; assert torch.cuda.is_available(), "CUDA unavailable"; print(torch.__version__, torch.cuda.get_device_name(0))'
+```
+
+GPU fine-tuning 과 baseline/후속 validation plot 생성:
+
+```bash
+~/yolo_train_venv/bin/python isaacpjt/scripts/train_bedside_fire_model.py \
+  --data isaacpjt/runs/fire_vending_hardneg_run1/data.yaml \
+  --weights ~/ares/isaacpjt/runs/bed_thermal/wispy_seg/weights/best.pt \
+  --epochs 60 --imgsz 640 --batch 8 --device 0 --name fire_vending_hardneg_run1
+```
+
+결과 모델 및 confusion/performance plot 은 `isaacpjt/runs/` 아래 baseline, train, validation 폴더에 저장된다. 기존 및 새 합성 양성 라벨은 RGB threshold 방식으로 만든 pseudo-label 이므로, 이 fine-tuning 은 데이터 다양성과 hard-negative 를 보강하지만 라벨 자체의 한계까지 제거하지는 않는다.
+새 모델을 기존 통합 런처에서 확인할 때는 경로를 명시해 실행한다:
+
+```bash
+THERMAL_FIRE_WEIGHTS="$PWD/isaacpjt/runs/fire_vending_hardneg_run1/weights/best.pt" \
+  bash int4/run_fire_thermal_test.sh
+```
 
 ## 5. 알려진 문제
 version2 기본값으로 처음 돌린 결과는 `int4/VERSION2.md` 에 적는다. 아래는 version1 (DWA, 로비) 때 본 것이다.
