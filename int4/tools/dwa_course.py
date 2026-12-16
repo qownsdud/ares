@@ -5,6 +5,7 @@
 계획.json: {"runs": [{"name": "base", "course": "C1", "rep": 1, "dwa": {...ARES_DWA...}, "max_vx": 1.0}, ...], "timeout": 180}
   계획에 "window": true 면 시뮬 화면을 띄운다 (헤드리스 아님, 화면은 robot1 을 따라감).
   계획에 "rays": true 면 시뮬에 아래로 기울인 광선 라이다 (--step-rays) 를 켠다. 주행마다 "step_src": depth | ray | both 로 안 B 입력을 고른다.
+  주행마다 "astar_lethal": A* 막힘 부풀리기 [m], "astar_ceil": true 면 칸 수 올림. DWA 반폭은 "dwa": {"half_width": ...}.
   "step": true 면 매퍼의 딛을 수 있는 칸 판단 (--step-layer) 을 켠다. "step_dwa": true 를 더하면 DWA 도 그 칸을 쓴다 (--step-dwa).
   dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만. "record": true 면 그 한 번을 isaac.mp4 로 녹화. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
 시뮬: 병원 전체, 화면 없음, 사람 없음, robot2 는 먼 방에 세워 둠, SLAM 끔 (매퍼 지도만), --teleport. 컨트롤러 출력은 관제 다리 없이 바로 /robot1/cmd_vel.
@@ -21,9 +22,9 @@ LOG = Path(sys.argv[1]).expanduser().resolve(); PLAN = json.loads(Path(sys.argv[
 STOP = LOG / "STOP"          # 이 파일이 생기면 지금 한 번을 끝내고 멈춘다
 
 
-def commands(log, course, max_vx, step=False, step_dwa=False, window=False, step_src="depth", rays=False):
+def commands(log, course, max_vx, step=False, step_dwa=False, window=False, step_src="depth", rays=False, astar_lethal=None, astar_ceil=False):
     sx, sy, syaw = COURSES[course]["start"]
-    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", *([] if window else ["--headless"]), "--max-vx", str(max_vx), *(["--step-layer"] if step else []), *(["--step-dwa"] if step_dwa else []), "--step-src", step_src,
+    a = argument_parser().parse_args(["--log", str(log), "--area", "full", "--slam", "off", *([] if window else ["--headless"]), "--max-vx", str(max_vx), *(["--step-layer"] if step else []), *(["--step-dwa"] if step_dwa else []), "--step-src", step_src, *(["--astar-lethal", str(astar_lethal)] if astar_lethal is not None else []), *(["--astar-ceil"] if astar_ceil else []),
                                       f"--sim=--spawns={sx},{sy},{syaw};19.0,30.0,0 --no-people --teleport" + (" --view robot1" if window else "") + (" --step-rays" if rays else "")])
     return build_commands(a, ROOT)
 
@@ -56,7 +57,7 @@ def main():
             d = LOG / f"{run['name']}_{run['course']}_{run['rep']}"
             if (d / "result.json").exists(): continue
             d.mkdir(exist_ok=True); (d / "teleported").unlink(missing_ok=True); (d / "run.json").write_text(json.dumps(run, ensure_ascii=False))
-            c = commands(d, run["course"], run.get("max_vx", 1.0), run.get("step", False), run.get("step_dwa", False), step_src=run.get("step_src", "depth")); ros = c["mapper"].split("exec ")[0]
+            c = commands(d, run["course"], run.get("max_vx", 1.0), run.get("step", False), run.get("step_dwa", False), step_src=run.get("step_src", "depth"), astar_lethal=run.get("astar_lethal"), astar_ceil=run.get("astar_ceil", False)); ros = c["mapper"].split("exec ")[0]
             procs = {}
             start("course", ros + "exec " + shlex.join(["python3", str(H / "course_node.py"), run["course"], str(d / "result.json"), "--timeout", str(timeout),
                                                           "--ros-args", "-p", "use_sim_time:=true"]), d / "course.log", procs)

@@ -403,3 +403,26 @@ def test_floor_ray_rings_cover_thin_bar():
     assert all(b-a<=S.BAR_W+S.BAR_T*a/S.RAY_H+1e-9 for a,b in zip(r,r[1:]))
     assert 2.5*2*math.pi/S.RAY_AZ<S.BAR_W
     assert all(abs(math.degrees(math.atan2(S.RAY_H,x))-d)<1e-6 for x,d in zip(r,deg))
+
+
+def test_width_options_default_unchanged():
+    """--astar-lethal / --astar-ceil / --dwa-half-width: 기본은 이전과 같은 명령. 켜면 ROS 공통 환경변수 · 컨트롤러 ARES_DWA."""
+    import json, shlex
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
+    base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28')
+    assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
+    assert 'ARES_DWA' not in base['controller']
+    assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28}
+
+
+def test_lethal_cells_floor_and_ceil():
+    """원래는 버림 (0.28 → 5칸), 올림이면 6칸. 0.25 · 0.30 · 0.33 처럼 나누어떨어지는 값은 소수 오차로 한 칸 덜 되지 않는다."""
+    import importlib, sys
+    sys.path.insert(0,str(ROOT/'isaacpjt'/'scripts'))
+    try: M=importlib.import_module('go2_global_planner')
+    except ImportError: import pytest; pytest.skip('rclpy 없음')
+    f=M.lethal_cells
+    assert [f(x,0.05) for x in (0.25,0.28,0.30,0.33)]==[5,5,6,6]
+    assert [f(x,0.05,True) for x in (0.25,0.28,0.30,0.33)]==[5,6,6,7]

@@ -64,6 +64,9 @@ def argument_parser(description=None):
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
     p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100 (기본 끔)")
     p.add_argument("--step-dwa", action="store_true", help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다 (기본 끔)")
+    p.add_argument("--astar-lethal", type=float, default=None, help="A* 막힘 부풀리기 [m] (기본: 원래 값 0.28, 버림이라 5칸 = 0.25 m 로 동작). 플래너 · 코스 노드 환경변수 INT4_ASTAR_LETHAL")
+    p.add_argument("--astar-ceil", action="store_true", help="A* 막힘 부풀리기 칸 수를 올림 (0.28 m → 6칸 = 0.30 m). 기본 버림 (원래 그대로)")
+    p.add_argument("--dwa-half-width", type=float, default=None, help="DWA 몸 폭 띠 반폭 [m] (기본 0.33). 컨트롤러 ARES_DWA 의 half_width")
     p.add_argument("--step-src", choices=("depth", "ray", "both"), default="depth", help="--step-layer 의 높이 지도 입력: depth (깊이 카메라) | ray (시뮬의 아래로 기울인 광선 라이다, --step-rays) | both")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
@@ -127,9 +130,11 @@ def build_commands(args, root: Path, env=None):
         sim_args += ["--area", "full"]
         # 탐색 범위, 지도 범위 (x최소,x최대,y최소,y최대). 탐색기 · Nav2 금지 구역 · 관제 다리가 같은 값을 읽는다
         area = " INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40"
+    astar = ((f" INT4_ASTAR_LETHAL={getattr(args, 'astar_lethal')}" if getattr(args, "astar_lethal", None) is not None else "")
+             + (" INT4_ASTAR_CEIL=1" if getattr(args, "astar_ceil", False) else ""))
     ros = (f"source /opt/ros/jazzy/setup.bash && source {q(root/'install/setup.bash')} && "
            f"export ROS_DOMAIN_ID={q(domain)} INT4_OUT={q(logs)} "
-           f"OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2{area} && exec ")
+           f"OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2{area}{astar} && exec ")
     sim_env = ("unset AMENT_PREFIX_PATH PYTHONPATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH LD_LIBRARY_PATH; "
                "export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp "
                f"LD_LIBRARY_PATH={q(Path(isaac)/'exts/isaacsim.ros2.bridge/jazzy/lib')} "
@@ -177,8 +182,10 @@ def build_commands(args, root: Path, env=None):
                     remap=("-r", "/cmd_vel:=/robot1/cmd_vel_explore"))
             if getattr(args, "step_dwa", False) and getattr(args, "step_layer", False):          # E39 ③: DWA 가 /robot1/step_cells 를 받는다
                 commands["controller"] = commands["controller"].replace(" && exec ", " INT4_STEP_DWA=1 && exec ", 1)
-            if getattr(args, "dwa_config", ""):          # E36: 바꿀 DWA 값만 담은 JSON 파일 → 컨트롤러 환경변수 ARES_DWA
-                dwa = json.dumps(json.loads(Path(args.dwa_config).expanduser().read_text()))
+            if getattr(args, "dwa_config", "") or getattr(args, "dwa_half_width", None) is not None:   # E36: 바꿀 DWA 값만 → 컨트롤러 환경변수 ARES_DWA
+                dwa = json.loads(Path(args.dwa_config).expanduser().read_text()) if getattr(args, "dwa_config", "") else {}
+                if getattr(args, "dwa_half_width", None) is not None: dwa["half_width"] = args.dwa_half_width
+                dwa = json.dumps(dwa)
                 commands["controller"] = commands["controller"].replace(" && exec ", f" ARES_DWA={shlex.quote(dwa)} && exec ", 1)
         else:
             commands["planner"] = py("t1_nodes.py", "planner", "--base-frame", "robot1/base",

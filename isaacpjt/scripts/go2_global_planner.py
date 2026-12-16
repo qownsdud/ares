@@ -13,6 +13,7 @@ Decoupled OS process from go2_local_controller.py (Method A: Zero Python GIL con
 import argparse
 import heapq
 import math
+import os
 import sys
 import threading
 from collections import deque
@@ -30,6 +31,12 @@ from rclpy.time import Time
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
+
+
+def lethal_cells(clearance_m: float, res: float, ceil: bool = False) -> int:
+    """막힘 부풀리기 칸 수. 원래는 버림 (0.28 m / 0.05 = 5.6 → 5칸 = 0.25 m), ceil 이면 올림 (6칸 = 0.30 m)."""
+    x = clearance_m / res
+    return max(1, math.ceil(x - 1e-6) if ceil else int(x + 1e-9))
 
 
 def dilate_mask(mask: np.ndarray, radius_cells: int) -> np.ndarray:
@@ -156,7 +163,9 @@ class Go2GlobalPlanner(Node):
         super().__init__("go2_global_planner")
         self._base_frame = base_frame
         self._min_cluster_cells = min_cluster_cells
-        self._lethal_clearance_m = lethal_clearance_m
+        # 시험용 (기본은 원래 그대로): INT4_ASTAR_LETHAL=막힘 부풀리기 [m], INT4_ASTAR_CEIL=1 이면 칸 수를 올림 (0.28 m 가 5칸 = 0.25 m 로 버려지는 것을 6칸으로)
+        self._lethal_clearance_m = float(os.environ.get("INT4_ASTAR_LETHAL") or lethal_clearance_m)
+        self._lethal_ceil = os.environ.get("INT4_ASTAR_CEIL", "") not in ("", "0")
         self._soft_clearance_m = soft_clearance_m
         self._goal_timeout_s = goal_timeout_s
         self._replan_period_s = replan_period_s
@@ -311,7 +320,7 @@ class Go2GlobalPlanner(Node):
         # Hard lethal obstacles (walls + tall furniture, grid >= 90) vs avoidable/climbable low debris (50..89)
         hard_occ = grid >= 90
         low_debris = (grid >= 50) & (grid < 90)
-        lethal_r = max(1, int(self._lethal_clearance_m / res))
+        lethal_r = lethal_cells(self._lethal_clearance_m, res, self._lethal_ceil)
         mid_r = max(lethal_r + 1, int(0.45 / res))
         soft_r = max(mid_r + 1, int(self._soft_clearance_m / res))
 
