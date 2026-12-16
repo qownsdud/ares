@@ -1,4 +1,5 @@
 """주행 기록 (위치 · 기울기) 위에서: 의자 · 난간을 언제 · 몇 m 에서 보는지, 0.25 m 부풀리기로 막히는 곳"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import json, csv, numpy as np
 from scipy import ndimage as nd
 R = 0.05; X0, Y0 = -52.0, -8.0
@@ -19,7 +20,7 @@ def visible(px, py, yaw, x, y, h):
     f = dx0 * np.cos(yaw) + dy0 * np.sin(yaw); l = -dx0 * np.sin(yaw) + dy0 * np.cos(yaw); dz = h - CAM_Z
     Z = f * np.cos(PITCH) - dz * np.sin(PITCH); u = f * np.sin(PITCH) + dz * np.cos(PITCH)
     return (Z >= 0.20) & (Z <= 2.8) & (np.abs(l) <= TH * Z) & (np.abs(u) <= TV * Z) & ((x - px) ** 2 + (y - py) ** 2 > 0.09)
-F = json.load(open("/home/rokey/ares_logs/night_1215/dwa/furniture.json")); chairs = [f for f in F if f["name"].startswith("SM_Chair_01a")]
+F = json.load(open(f"{HOME}/ares_logs/night_1215/dwa/furniture.json")); chairs = [f for f in F if f["name"].startswith("SM_Chair_01a")]
 targets = []
 for f in chairs:
     i0, i1 = int((f["lo"][1] - Y0) / R), int((f["hi"][1] - Y0) / R) + 1; j0, j1 = int((f["lo"][0] - X0) / R), int((f["hi"][0] - X0) / R) + 1
@@ -29,7 +30,7 @@ ii, jj = np.nonzero((H[i0:i1, j0:j1] > 0.04) & (H[i0:i1, j0:j1] < 0.30)); target
 print("난간 끝 칸 높이", np.round(np.sort(targets[-1][3]), 2), "x", np.round(targets[-1][1].min(), 2), np.round(targets[-1][1].max(), 2))
 rows = []
 for run in ("full_D8", "full_base"):
-    T = [r for r in csv.DictReader(open(f"/home/rokey/ares_logs/night_1215/dwa/{run}/trace.csv")) if r["robot"] == "robot1"]
+    T = [r for r in csv.DictReader(open(f"{HOME}/ares_logs/night_1215/dwa/{run}/trace.csv")) if r["robot"] == "robot1"]
     t = np.array([float(r["t"]) for r in T]); P = np.array([[float(r["x"]), float(r["y"]), float(r["yaw"]), float(r["up"])] for r in T])
     for nm, x, y, h in targets:
         d = np.hypot(P[:, 0, None] - x, P[:, 1, None] - y).min(axis=1); k = int(d.argmin())

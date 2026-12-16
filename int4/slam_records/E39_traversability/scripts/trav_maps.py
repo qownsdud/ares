@@ -1,10 +1,11 @@
 """오프라인: 지금 높이 구간 방식 vs 딛을 수 있는 칸 (높이 차 > 0.10 m) — 완벽한 높이 지도 (hscan) 기준"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import json, time, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 R = 0.05; X0, Y0 = -52.0, -8.0
 H = np.nan_to_num(np.load("T165.npy"), nan=0.0).astype(np.float32)     # 5 cm 칸 최고 높이 (≤ 1.65)
-RUN = "/home/rokey/ares_logs/night_1215/dwa/full_D8"
+RUN = f"{HOME}/ares_logs/night_1215/dwa/full_D8"
 pg = np.flipud(np.array(Image.open(f"{RUN}/ares_maps/hospital_light_latest.pgm")))      # origin -49.25, -5.2
 G = np.full(H.shape, 205, np.uint8); oi, oj = round((-5.2 - Y0) / R), round((-49.25 - X0) / R); G[oi:oi + pg.shape[0], oj:oj + pg.shape[1]] = pg
 seen = G != 205; walls = (G == 0) & (H < 0.07)                         # 라이다만 본 벽 (높이 광선은 벽 안에서 시작해 바닥을 침)
@@ -27,7 +28,7 @@ for W in (4.0, 6.0):
         t = time.time(); [rng(sub, r, how) for _ in range(20)]; tm[f"{W:.0f}m_{r}_{how}"] = round((time.time() - t) / 20 * 1000, 2)
 print("time ms", tm)
 # 의자
-F = json.load(open("/home/rokey/ares_logs/night_1215/dwa/furniture.json")); chairs = [f for f in F if f["name"].startswith("SM_Chair_01a")]
+F = json.load(open(f"{HOME}/ares_logs/night_1215/dwa/furniture.json")); chairs = [f for f in F if f["name"].startswith("SM_Chair_01a")]
 def cells(f, pad=0.0):
     i0, i1 = int((f["lo"][1] - pad - Y0) / R), int((f["hi"][1] + pad - Y0) / R) + 1; j0, j1 = int((f["lo"][0] - pad - X0) / R), int((f["hi"][0] + pad - X0) / R) + 1; return slice(i0, i1), slice(j0, j1)
 lethal = disc(0.25)

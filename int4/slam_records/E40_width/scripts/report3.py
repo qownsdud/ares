@@ -1,7 +1,8 @@
 """한 번씩: 도착, 되돌기, 멈춤, 받침 · 문틀 · 벽 접촉 (몸 상자 0.66 × 0.32 추정), 몸–장애물 최소 거리, A* 길 못 찾음 (직선 대체)"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import sys, json, csv, math, subprocess, numpy as np
 from pathlib import Path
-L = Path(sys.argv[1]); subprocess.run(["python3", "/home/rokey/ares_logs/day_1216/stepDWA/analyze.py", str(L)], capture_output=True)
+L = Path(sys.argv[1]); subprocess.run(["python3", f"{HOME}/ares_logs/day_1216/stepDWA/analyze.py", str(L)], capture_output=True)
 MET = {m["run"]: m for m in json.load(open(L / "metrics.json"))}
 TR = list(csv.DictReader(open(L / "trace.csv")))
 def boxd(W, px, py, yaw):

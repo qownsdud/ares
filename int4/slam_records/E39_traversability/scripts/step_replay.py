@@ -1,11 +1,12 @@
 """기록한 장면 점으로 안 B 를 다시 계산: 기준 0.10/0.12/0.14, 가짜 자리 (-44.17, 32.3) 높이 차 분포"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import sys, json, numpy as np
-sys.path.insert(0, "/home/rokey/ares-dwa/int4"); import step_layer as S
+sys.path.insert(0, f"{HOME}/ares-dwa/int4"); import step_layer as S
 from scipy import ndimage as nd
 from pathlib import Path
-L = Path("/home/rokey/ares_logs/day_1216/stepDump")
-Hh = np.load("/home/rokey/ares_logs/day_1216/trav/maps.npz")["H"]; flat = nd.maximum_filter(Hh, size=3) < 0.03
-B = json.load(open("/home/rokey/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]; top = np.array(B["top"]); xs, ys = np.array(B["xs"]), np.array(B["ys"])
+L = Path(f"{HOME}/ares_logs/day_1216/stepDump")
+Hh = np.load(f"{HOME}/ares_logs/day_1216/trav/maps.npz")["H"]; flat = nd.maximum_filter(Hh, size=3) < 0.03
+B = json.load(open(f"{HOME}/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]; top = np.array(B["top"]); xs, ys = np.array(B["xs"]), np.array(B["ys"])
 yy, xx = np.nonzero((top > 0.10) & (top < 0.30)); C = (-44.35, 31.32)
 A = np.c_[xs[xx], ys[yy]]; A = A[np.hypot(A[:, 0] - C[0], A[:, 1] - C[1]) > 0.30]
 def rise_cells(gx, gy, z, res=0.05, radius=0.15, q=5.0, min_pts=2):          # step_layer 와 같은 계산, 칸마다 (높이, 주변 하위 5%) 를 돌려줌

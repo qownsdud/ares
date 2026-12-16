@@ -1,7 +1,8 @@
 """안 B 끔 vs 켬 (C4): 받침 접촉 (발 추정), 기울기, A* 길 · 몸과 받침 거리, 의자 앞 멈춤, 평지 가짜 막힘"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import csv, json, math, sys, numpy as np
 from pathlib import Path
-L = Path(sys.argv[1]); B = json.load(open("/home/rokey/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]
+L = Path(sys.argv[1]); B = json.load(open(f"{HOME}/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]
 top = np.array(B["top"]); xs, ys = np.array(B["xs"]), np.array(B["ys"])
 yy, xx = np.nonzero((top > 0.10) & (top < 0.30)); A = np.c_[xs[xx], ys[yy]]          # 받침 (1 cm 칸, 높이 0.10~0.30)
 py, px = np.nonzero((top >= 0.30) & (top < 0.45)); C = (xs[px].mean(), ys[py].mean())

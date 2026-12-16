@@ -1,10 +1,11 @@
 """한 주행에서 같이 기록한 깊이 · 광선 점으로 입력별 (깊이만 / 광선만 / 둘 다) 안 B 지도를 다시 만든다 (기준 0.12)"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import sys, json, numpy as np
-sys.path.insert(0, "/home/rokey/ares-dwa/int4"); import step_layer as S
+sys.path.insert(0, f"{HOME}/ares-dwa/int4"); import step_layer as S
 from scipy import ndimage as nd
 D = np.load(sys.argv[1]); x0, y0, R = float(D["x_min"]), float(D["y_min"]), float(D["res"]); o = np.r_[0, np.cumsum(D["n"])]; src = D["src"]
-Hh = np.load("/home/rokey/ares_logs/day_1216/trav/maps.npz")["H"]; flat = nd.maximum_filter(Hh, size=3) < 0.03
-B = json.load(open("/home/rokey/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]; top = np.array(B["top"]); xs, ys = np.array(B["xs"]), np.array(B["ys"])
+Hh = np.load(f"{HOME}/ares_logs/day_1216/trav/maps.npz")["H"]; flat = nd.maximum_filter(Hh, size=3) < 0.03
+B = json.load(open(f"{HOME}/ares_logs/day_1216/legs/base.json"))["SM_Chair_01a7"]; top = np.array(B["top"]); xs, ys = np.array(B["xs"]), np.array(B["ys"])
 yy, xx = np.nonzero((top > 0.10) & (top < 0.30)); C = (-44.35, 31.32)
 A = np.c_[xs[xx], ys[yy]]; A = A[np.hypot(A[:, 0] - C[0], A[:, 1] - C[1]) > 0.30]; arm = np.unique(np.c_[((A[:, 1] - y0) / R).astype(int), ((A[:, 0] - x0) / R).astype(int)], axis=0)
 fi, fj = int((32.3 - y0) / R), int((-44.17 - x0) / R); out = {}

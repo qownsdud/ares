@@ -1,3 +1,4 @@
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import numpy as np, csv, json, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
 from matplotlib.colors import ListedColormap
@@ -6,7 +7,7 @@ from scipy import ndimage as nd
 R=0.05; X0,Y0=-52,-8
 M=np.load('maps.npz'); H=M['H']; seen=M['seen']; cur65=M['cur65']; cur100=M['cur100']
 V=np.load('variants.npz'); NEW=V[[k for k in V.files if k.startswith('높이_차만__0.15__p95p5')][0]]; SELF=np.load('variants_self.npz')['self_0.15_5']
-TR={run:np.array([[float(r['x']),float(r['y'])] for r in csv.DictReader(open(f'/home/rokey/ares_logs/night_1215/dwa/{run}/trace.csv')) if r['robot']=='robot1']) for run in ('full_D8','full_base')}
+TR={run:np.array([[float(r['x']),float(r['y'])] for r in csv.DictReader(open(f'{HOME}/ares_logs/night_1215/dwa/{run}/trace.csv')) if r['robot']=='robot1']) for run in ('full_D8','full_base')}
 def disc(r): n=int(round(r/R)); y,x=np.mgrid[-n:n+1,-n:n+1]; return (x*x+y*y)<=(r/R)**2+1e-6
 infl_cur=nd.binary_dilation(cur100,structure=disc(0.25)); infl_new=nd.binary_dilation(NEW,structure=disc(0.25)); infl_self=nd.binary_dilation(SELF,structure=disc(0.25))
 def code(B,infl,c65=None):

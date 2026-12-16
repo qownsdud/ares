@@ -1,8 +1,9 @@
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import sys, json, csv, math, subprocess, numpy as np
 from scipy import ndimage as nd
 from pathlib import Path
-L = Path(sys.argv[1]); subprocess.run(["python3", "/home/rokey/ares_logs/day_1216/stepDWA/analyze.py", str(L)], capture_output=True)
-flat = np.load("/home/rokey/ares_logs/day_1216/trav/flat_strict.npy")
+L = Path(sys.argv[1]); subprocess.run(["python3", f"{HOME}/ares_logs/day_1216/stepDWA/analyze.py", str(L)], capture_output=True)
+flat = np.load(f"{HOME}/ares_logs/day_1216/trav/flat_strict.npy")
 for m in json.load(open(L / "metrics.json")):
     d = L / m["run"]; r = json.load(open(d / "result.json")); G = np.load(d / "ares_maps/grid_latest.npz"); st, g = G["step"], G["grid"]; x0, y0, R = float(G["x_min"]), float(G["y_min"]), float(G["res"])
     fi, fj = int((32.3 - y0) / R), int((-44.17 - x0) / R); fl = st & flat

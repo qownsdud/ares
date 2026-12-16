@@ -1,15 +1,16 @@
 """실제 탐색 지도 (12/15 밤 full_D8 · full_base) 로 A* 부풀리기 0.25 / 0.30 / 0.35 (0.33 올림) 에서 몸이 닿는 넓이 비교, 잃는 곳 · 문 · 사람"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import json, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-P = json.load(open("/home/rokey/ares_logs/night_1215/placements.json")); people = [(k, *map(float, s.split(",")[:2])) for k, v in P.items() for s in v.split(";")]
-REF = np.load("/home/rokey/ares_logs/night_1215/dwa/hospital_ref.npz"); gr = REF["g"].astype(int)
+P = json.load(open(f"{HOME}/ares_logs/night_1215/placements.json")); people = [(k, *map(float, s.split(",")[:2])) for k, v in P.items() for s in v.split(";")]
+REF = np.load(f"{HOME}/ares_logs/night_1215/dwa/hospital_ref.npz"); gr = REF["g"].astype(int)
 def sq(m, r): return nd.binary_dilation(m, structure=np.ones((2 * r + 1, 2 * r + 1), bool))
 OUT = {}
 fig, axs = plt.subplots(1, 2, figsize=(20, 7))
 for ax, run in zip(axs, ("full_D8", "full_base")):
-    pg = np.flipud(np.array(Image.open(f"/home/rokey/ares_logs/night_1215/dwa/{run}/ares_maps/hospital_light_latest.pgm"))); X0, Y0, R = -49.25, -5.2, 0.05
+    pg = np.flipud(np.array(Image.open(f"{HOME}/ares_logs/night_1215/dwa/{run}/ares_maps/hospital_light_latest.pgm"))); X0, Y0, R = -49.25, -5.2, 0.05
     hard = pg == 0; passable = pg == 254; ij = lambda x, y: (int((y - Y0) / R), int((x - X0) / R)); edt = nd.distance_transform_edt(~hard) * R
     reach, cov = {}, {}
     for r in (5, 6, 7):
@@ -38,5 +39,5 @@ for ax, run in zip(axs, ("full_D8", "full_base")):
     ax.imshow(img, origin="lower", extent=(X0, X0 + pg.shape[1] * R, Y0, Y0 + pg.shape[0] * R))
     for k, x, y in people: ax.plot(x, y, "o", ms=7, mfc=(0.2, 0.4, 0.9), mec="white")
     ax.set_title(f"{run}: orange = lost at A* 0.30 m, red = also lost at 0.35 m (0.33 ceil), x = door, blue = people (15)"); ax.set_xlim(-50, 28); ax.set_ylim(-6, 38); ax.set_aspect("equal")
-fig.tight_layout(); fig.savefig("/home/rokey/ares_logs/day_1216/width/offline/width_real.png", dpi=100)
-json.dump(OUT, open("/home/rokey/ares_logs/day_1216/width/offline/width_real.json", "w"), ensure_ascii=False, indent=1); print(json.dumps(OUT, ensure_ascii=False, indent=1))
+fig.tight_layout(); fig.savefig(f"{HOME}/ares_logs/day_1216/width/offline/width_real.png", dpi=100)
+json.dump(OUT, open(f"{HOME}/ares_logs/day_1216/width/offline/width_real.json", "w"), ensure_ascii=False, indent=1); print(json.dumps(OUT, ensure_ascii=False, indent=1))

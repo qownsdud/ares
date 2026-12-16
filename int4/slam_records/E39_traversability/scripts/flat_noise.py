@@ -1,12 +1,13 @@
 """평지 가짜 막힘 (합성): 지난 주행 D8 robot1 위치 (5 Hz) 에서 카메라가 보는 칸에 각도 오차를 넣은 높이를 만들고, 장면마다 판단 → 로그 오즈 (+1.35 / -0.5, 1.15 이상 막힘; 지금 매퍼와 같은 값)
 각도 오차: 깊이 영상과 TF 시각 차 · 자세 추정 오차를 뭉뚱그린 것. z 오차 = 앞 거리 × εp + 옆 거리 × εr, 장면마다 새로 뽑음"""
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import csv, sys, time, json, numpy as np
 from scipy import ndimage as nd
 R = 0.05; X0, Y0 = -52.0, -8.0
 M = np.load("maps.npz"); H = M["H"]
 def disc(r): n = int(round(r / R)); y, x = np.mgrid[-n:n + 1, -n:n + 1]; return (x * x + y * y) <= (r / R) ** 2 + 1e-6
 flat = (nd.maximum_filter(H, footprint=disc(0.40)) < 0.01)          # 0.4 m 안이 모두 평평한 칸
-T = [r for r in csv.DictReader(open("/home/rokey/ares_logs/night_1215/dwa/full_D8/trace.csv")) if r["robot"] == "robot1"]
+T = [r for r in csv.DictReader(open(f"{HOME}/ares_logs/night_1215/dwa/full_D8/trace.csv")) if r["robot"] == "robot1"]
 P = np.array([[float(r["x"]), float(r["y"]), float(r["yaw"]), float(r["up"])] for r in T]); P = P[P[:, 3] >= 0.97]
 W = 64; yy, xx = np.mgrid[-W:W, -W:W]
 CAM_F, CAM_Z, PITCH = 0.32, 0.30, np.radians(18); TH, TV = np.tan(np.radians(43.6)), np.tan(np.radians(35.55))

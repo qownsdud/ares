@@ -1,3 +1,4 @@
+import os; HOME = os.path.expanduser("~")          # 기록 · 로그 위치는 홈 아래 (절대 경로를 저장소에 두지 않음)
 import csv, json, numpy as np
 from scipy import ndimage as nd
 R = 0.05; X0, Y0 = -52.0, -8.0
@@ -14,7 +15,7 @@ def reach(B):
 base = reach(cur100); A0 = base.sum() * R * R
 tr = []
 for run in ("full_D8", "full_base"):
-    for r in csv.DictReader(open(f"/home/rokey/ares_logs/night_1215/dwa/{run}/trace.csv")):
+    for r in csv.DictReader(open(f"{HOME}/ares_logs/night_1215/dwa/{run}/trace.csv")):
         if r["robot"] == "robot1": tr.append((round((float(r["y"]) - Y0) / R), round((float(r["x"]) - X0) / R)))
 tr = np.array(tr)
 out = {}
