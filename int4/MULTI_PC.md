@@ -22,7 +22,7 @@ export ROS_DOMAIN_ID=102 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 unset ROS_LOCALHOST_ONLY
 ```
 - PC A 만: Isaac Sim (`~/isaacsim`, 다르면 `export ISAACSIM_DIR=...`), YOLO 파이썬 (`~/yolo_venv`), `python3 -m pip install --target ~/scope_pylibs --no-deps -r int4/requirements-scope.txt`
-- PC B 만: `cd ui_web && npm ci && npm run build && cd ..`, apt: `ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox ros-jazzy-rosbridge-server`
+- PC B 만: `cd frontend && npm ci && npm run build && cd ..`, apt: `ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox ros-jazzy-rosbridge-server`
 
 ## 실행
 ```bash

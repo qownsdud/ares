@@ -14,7 +14,7 @@
                                                          isaacpjt/scripts/run_bridge.sh 가 같은 토픽을 낸다)
     rosbridge_websocket                                 ws://0.0.0.0:<port> (기본 9090)
 
-웹 UI 는 별도 터미널에서: cd ui_web && npm run dev
+웹 UI 는 별도 터미널에서: cd frontend && npm run dev
 """
 import os
 

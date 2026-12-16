@@ -12,7 +12,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -32,7 +32,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort"
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort"
   }
  },
  {
@@ -51,7 +51,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive nav2 --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -72,7 +72,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -95,7 +95,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive nav2 --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -115,7 +115,7 @@
    "controller": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/dwa_nodes.py controller --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --base-frame robot1/base --scan-topic /robot1/scan --max-vx 1.0 --wall-side left --ros-args -p use_sim_time:=true -r /cmd_vel:=/robot1/cmd_vel_explore",
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -136,7 +136,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=shadow",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -157,7 +157,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -227,7 +227,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights /REPO/yolo11n.pt --imgsz 416 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -252,7 +252,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -273,7 +273,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort",
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort",
    "rviz": "source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=102 && exec rviz2 -d /REPO/int4/config/version2.rviz --ros-args -p use_sim_time:=true",
    "browser": "xdg-open http://localhost:5175/"
   }
@@ -295,7 +295,7 @@
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec python3 /REPO/int4/mission_bridge.py --slam-on --explore-drive dwa --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml -r /map:=/map_fused",
    "slam": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40 && exec ros2 launch /REPO/int4/slam.launch.py mode:=on",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort"
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort"
   }
  },
  {
@@ -318,7 +318,7 @@
    "controller": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec python3 /REPO/int4/nav2_path_follower.py --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml",
    "people": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec nice -n 5 ~HOME/yolo_venv/bin/python /REPO/int4/t1_nodes.py people --weights ~HOME/ares_models/go2_person_yolo11n_recall.pt --imgsz 640 --confidence 0.35 --rgb-topic /robot1/camera/image_raw --depth-topic /robot1/camera/depth/image_raw --camera-info-topic /robot1/camera/camera_info --ros-args -p use_sim_time:=true",
    "bridge": "source /opt/ros/jazzy/setup.bash && source /REPO/install/setup.bash && export ROS_DOMAIN_ID=102 INT4_OUT=/LOG OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 && exec python3 /REPO/int4/mission_bridge.py --explore-drive nav2 --ros-args -p use_sim_time:=true --params-file /REPO/int4/config/nav2_migration.yaml",
-   "web": "cd /REPO/ui_web && exec npx vite preview --port 5175 --strictPort"
+   "web": "cd /REPO/frontend && exec npx vite preview --port 5175 --strictPort"
   }
  }
 ]

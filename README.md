@@ -97,7 +97,7 @@
 | `src/ares_planning` | A\* 경로 계획 (`path_planner`), 지도 읽기·부풀리기 | `ros2 launch ares_planning web_nav_demo.launch.py` |
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
-| `ui_web` | 관제 웹 (Vite + React + TS) — [ui_web/README.md](ui_web/README.md) | `npm run dev` |
+| `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run dev` |
 | `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
 | `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
 
@@ -106,7 +106,7 @@
 
 ```text
 ares/
-├── ui_web/                   # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
+├── frontend/                   # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
 ├── src/                      # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
 │   ├── ares_interfaces/      # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
 │   ├── ares_mission/         # mission_fsm · robot_task_server · mission_recorder · 가짜 탐지 · 라이다 · 매퍼
@@ -207,7 +207,7 @@ git clone https://github.com/qownsdud/ares.git && cd ares
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install                 # build/ install/ log/ 는 커밋하지 않음
 source install/setup.bash
-cd ui_web && npm install && cd ..              # 처음 한 번
+cd frontend && npm install && cd ..              # 처음 한 번
 ```
 
 ### 실행 (GPU 없이 한 PC 에서 전체 임무 시험)
@@ -220,7 +220,7 @@ export ROS_DOMAIN_ID=102                       # 팀원과 겹치지 않는 값 
 ros2 launch ares_mission hospital_demo.launch.py          # port:=9090  speed:=2.0  fake_victims:=true
 
 # 터미널 2: 관제 웹 → http://localhost:5173 → [출동]
-cd ui_web && npm run dev
+cd frontend && npm run dev
 ```
 
 | 다른 실행 | 명령 |
@@ -246,8 +246,13 @@ source install/setup.bash
 python3 -m pytest -q src/ares_mission/test     # 임무 상태 머신 · 탐색 동선 · 매퍼 · 교통 규칙
 python3 -m pytest -q src/ares_planning/test    # A* · 지도
 python3 -m pytest -q src/ares_control/test     # Pure Pursuit
-cd ui_web && npm test && npx tsc -b            # 웹 로직 · 타입 검사
+python3 -m pytest -q tests/nav2_migration       # int4 통합 실행: Nav2 설정 · 노드 구성 · 실행 명령 기준값 · 임무 종료
+python3 -m pytest -q int4/tests                 # int4 열화상 · 화재 데이터 생성
+python3 -m pytest -q isaacpjt/tests isaacpjt/scripts/tests   # 열화상 표시 · 화재 배치 · Isaac Go2 브리지 계산
+cd frontend && npm test && npx tsc -b            # 웹 로직 · 타입 검사
 ```
+
+모두 Isaac Sim · GPU 없이 돕니다. `tests/nav2_migration` 의 `golden_commands_*.json` 은 `int4/run.py` 가 만드는 실행 명령의 기준값이라, 실행 명령을 일부러 바꿨으면 이 파일도 함께 고칩니다.
 
 <br/>
 
@@ -283,7 +288,7 @@ TF: map → odom (static, 항등) → base_link (fake_go2)
 
 ```bash
 sudo apt install ros-jazzy-nav2-map-server ros-jazzy-nav2-lifecycle-manager ros-jazzy-rosbridge-suite
-# Node.js 20 이상 (ui_web/README.md 참고)
+# Node.js 20 이상 (frontend/README.md 참고)
 ```
 
 지도 파일(yaml + png)은 레포에 넣지 않습니다. 기본 경로는 `~/ares_maps/hospital_fire_disaster.yaml`이고, 다른 곳에 있으면 `map:=`으로 지정합니다.
@@ -299,7 +304,7 @@ ros2 launch ares_planning web_nav_demo.launch.py
 #   map:=/경로/지도.yaml   start_x:=-4.8 start_y:=4.0 start_yaw:=0.0   port:=9090
 
 # 터미널 2: 웹 UI
-cd ui_web
+cd frontend
 npm install        # 처음 한 번
 npm run dev        # http://localhost:5173  (다른 PC의 rosbridge: http://localhost:5173/?ws=ws://IP:9090)
 ```
@@ -340,17 +345,6 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 - 웹 UI(headless Chrome으로 확인): 지도 방향이 맞음(로봇이 planner와 같은 복도 위), 커서 좌표 표시, 미지 칸 클릭은 경고만 뜨고 발행 안 됨, (-14, 4) 클릭 → 이동 중 → 도착 배지, NO_PATH 빨간 배지.
 - 테스트: `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
 
-### 화면 (headless Chrome 캡처, 1600×900)
-
-| | |
-|---|---|
-| ![대기](docs/images/web_nav_demo/01_idle.png) | ![미지 칸 클릭 거부](docs/images/web_nav_demo/02_reject_unknown.png) |
-| **1. 접속 직후**: 지도 수신, 로봇 (-4.8, 4.0), 배지 "목표 대기". 커서 좌표는 왼쪽 아래 (미지 영역 위) | **2. 미지 칸 클릭**: 발행하지 않고 빨간 경고, 목표 지정 모드 유지 |
-| ![이동 중](docs/images/web_nav_demo/03_following.png) | ![도착](docs/images/web_nav_demo/04_arrived.png) |
-| **3. (-14, 4) 클릭 후 아래로 끌기 (yaw -90°)**: 계획 경로(점선), 배지 "이동 중" | **4. 도착** (13.2 s): 배지 "도착", 지나온 길(옅은 선) |
-| ![경로 없음](docs/images/web_nav_demo/05_no_path.png) | |
-| **5. CLI 로 (-12.5, 12.4) 전송**: 배지 "경로 없음" 빨간색, 그 목표 마커도 빨간색, 경로 지움 | |
-
 </details>
 
 <details>
@@ -360,7 +354,7 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 웹에서 지도를 클릭하면 A* 경로가 나오고, `path_follower` 의 `cmd_vel` 을 Go2 RL 보행 정책 (rough_2026) 이 받아 실제 다리로 걷는다.
 
 ```text
-웹 (ui_web) ──goal_pose──▶ path_planner ──plan──▶ path_follower ──cmd_vel──▶ Isaac Go2 브리지
+웹 (frontend) ──goal_pose──▶ path_planner ──plan──▶ path_follower ──cmd_vel──▶ Isaac Go2 브리지
      ▲                                                                       │
      └───────────── rosbridge 9090 ◀── /robot1/odom · TF odom→base_link ◀────┘
 ```
@@ -418,7 +412,7 @@ cd ~/ares-nav
 isaacpjt/scripts/run_bridge.sh                 # 예: --no-fire  --spawn -4.8,4.0,0.0
 
 # 터미널 3: 웹 → http://localhost:5173 에서 지도 클릭
-cd ~/ares-nav/ui_web && npm run dev
+cd frontend && npm run dev
 ```
 
 ### 확인 (터미널 4: `source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=101`)

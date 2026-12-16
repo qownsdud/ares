@@ -41,7 +41,7 @@ Collected_*/
 *.swp
 *~
 
-# Web UI (ui_web)
+# Web UI (frontend)
 node_modules/
 dist/
 *.local
@@ -53,5 +53,5 @@ int4/out/
 node_modules
 
 # Synthetic fire hard-negative datasets and training runs
-/isaacpjt/runs/fire_hardneg_*/
+/isaacpjt/runs/
 /isaacpjt/data/fire_vending_negatives/

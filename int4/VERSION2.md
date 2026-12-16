@@ -30,7 +30,7 @@
 | `[slam]` | `--slam on`: slam_toolbox + `/map_fused` |
 | `[scope]` | SCOPE 탐색기: 목표만 SCOPE, 길 · 이동은 Nav2 |
 | `[mission]` | 기지 복귀를 포기하지 않음 (BackUp → Spin → 지나온 자리로 되돌아가기 → Wait, `home_retry.csv`) |
-| `[web]` | 웹 화면 (ui_web) 과 관제 (src/ares_mission): main 것 |
+| `[web]` | 웹 화면 (frontend) 과 관제 (src/ares_mission): main 것 |
 | `[yolo]` | `--yolo recall|base`, `--imgsz` |
 | `[people]` | `--people` 에 누운 자세 (side, prone) |
 | `[run]` | 시간 제한 0 = 제한 없음 |
@@ -69,7 +69,7 @@
    ultralytics 8.4.234, torch 2.15.0+cpu, torchvision 0.29.2+cpu, numpy 1.26.4, opencv-python 4.11.0.86.
 6. 웹 화면:
    ```bash
-   cd ui_web && npm ci      # node 18.18 이상 또는 20 이상 (이 PC: node 24.24, npm 11.21)
+   cd frontend && npm ci      # node 18.18 이상 또는 20 이상 (이 PC: node 24.24, npm 11.21)
    ```
 7. YOLO recall 가중치: `~/ares_models/go2_person_yolo11n_recall.pt`. 없으면 `run.py` 가 `origin/test1` 에서 꺼내 둡니다 (git 원격에 test1 이 있어야 함). `YOLO_WEIGHTS` 로 다른 파일을 줄 수 있습니다.
 
@@ -81,7 +81,7 @@
 | YOLO 파이썬 | `~/yolo_venv/bin/python` | `YOLO_PY` |
 | YOLO recall 가중치 | `~/ares_models/go2_person_yolo11n_recall.pt` | `YOLO_WEIGHTS` (없으면 `origin/test1` 에서 꺼냄) |
 | SCOPE 라이브러리 | `~/scope_pylibs` | `SCOPE_PYLIBS` |
-| 웹 라이브러리 | `ui_web/node_modules` | `npm ci` |
+| 웹 라이브러리 | `frontend/node_modules` | `npm ci` |
 | ROS 2 패키지 | `/opt/ros/jazzy` | - |
 | 빌드 결과 | 저장소의 `install/` | `colcon build` |
 | **NVIDIA 자산 서버 (인터넷)** | `omniverse-content-production.s3-us-west-2.amazonaws.com` | - |

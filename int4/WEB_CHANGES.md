@@ -1,6 +1,6 @@
-# int4 에서 바꾼 웹 (ui_web)
+# int4 에서 바꾼 웹 (frontend)
 
-원본 (main 의 ui_web) 과 다른 점만 적는다.
+원본 (main 의 frontend) 과 다른 점만 적는다.
 
 ## 2026-12-13 지도 칸에 SLAM 지도 보기
 - 지도 칸 오른쪽 아래에 [매퍼 지도 | SLAM 지도] 버튼. 기본은 매퍼 지도 (`/map`), SLAM 지도는 `/slam/map`.
@@ -9,7 +9,7 @@
 - 고른 지도 하나만 구독한다. SLAM 지도는 자주 오므로 첫 장만 이벤트 목록에 남긴다.
 - SLAM 지도는 `--slam shadow` 로 켰을 때만 나온다.
 - 바꾼 파일: `src/config/mapSource.ts` (새 파일, 시험 포함), `src/config/rosNames.ts`, `src/ros/store.ts`, `src/ros/rosClient.ts`, `src/components/MapCanvas.tsx`, `src/App.tsx`.
-- 다시 빌드: `cd ui_web && npm run build` (`dist` 는 커밋하지 않는다).
+- 다시 빌드: `cd frontend && npm run build` (`dist` 는 커밋하지 않는다).
 
 ## 2026-12-14 새로 출동하면 지난 이동 경로를 지움
 - 새 임무가 시작되거나 시뮬레이션이 다시 켜지면 두 로봇의 '지나온 길' 과 계획 경로를 지운다.

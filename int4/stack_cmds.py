@@ -253,7 +253,7 @@ def build_commands(args, root: Path, env=None):
             raise SystemExit("--rqt-cameras requires --thermal-camera")
         commands["camera_views"] = ros + join("bash", home/"view_cameras.sh")
     if args.stack == "full":
-        commands["web"] = f"cd {q(root/'ui_web')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
+        commands["web"] = f"cd {q(root/'frontend')} && exec " + join("npx", "vite", "preview", "--port", web, "--strictPort")
     return commands
 
 

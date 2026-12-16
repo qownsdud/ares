@@ -13,7 +13,7 @@ export ROSBRIDGE_PORT="${ROSBRIDGE_PORT:-9091}"
 
 for path in \
     "$root_dir/install/setup.bash" \
-    "$root_dir/ui_web/dist/index.html" \
+    "$root_dir/frontend/dist/index.html" \
     "$YOLO_PY" \
     "$THERMAL_FIRE_WEIGHTS" \
     "$THERMAL_PERSON_WEIGHTS"; do

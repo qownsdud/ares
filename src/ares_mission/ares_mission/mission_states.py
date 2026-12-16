@@ -1,6 +1,6 @@
 """ARES 임무 상태 상수.
 
-mission_fsm 과 관제 웹(ui_web/src/config/missionStates.ts)이 함께 쓰는 단일 정의이다.
+mission_fsm 과 관제 웹(frontend/src/config/missionStates.ts)이 함께 쓰는 단일 정의이다.
 /mission/state (std_msgs/String) 의 data 값은 아래 문자열 중 하나여야 한다.
 """
 

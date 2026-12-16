@@ -53,7 +53,7 @@ ros2 launch ares_bringup pc_a.launch.py            # 옵션: dwa_half_width:=0.3
 python3 int4/run.py --pc pc_b
 python3 int4/run.py --pc pc_a
 ```
-자세한 것은 `int4/MULTI_PC.md`. 처음 받으면 `colcon build --symlink-install` 과 `ui_web` 빌드 (dist 는 저장소에 없음).
+자세한 것은 `int4/MULTI_PC.md`. 처음 받으면 `colcon build --symlink-install` 과 `frontend` 빌드 (dist 는 저장소에 없음).
 
 ## 5. 관련 실험 기록 (`int4/slam_records/`)
 E36 DWA 조정 · 깊이 기억, E37 YOLO conf, E38 걷기 시험 (떠 있는 막대 높이), E39 딛을 수 있는 칸 판단 · 광선 라이다, E40 A* 부풀리기 · DWA 띠 폭.
