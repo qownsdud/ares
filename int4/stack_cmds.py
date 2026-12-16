@@ -60,6 +60,8 @@ def argument_parser(description=None):
     p.add_argument("--yolo", default="recall", choices=("recall", "base"),
                    help="recall = 팀원이 12/14 에 다시 학습한 가중치 (origin/test1, 640 으로 학습), base = 학습 전 yolo11n")
     p.add_argument("--imgsz", type=int, default=640, help="YOLO 에 넣는 그림 크기 (원본 고정값 416, recall 은 640 으로 학습)")
+    p.add_argument("--yolo-conf", type=float, default=0.35,
+                   help="YOLO 박스 confidence 기준 (E37: F2 최고 0.20, 재현율 쪽 0.10). 관제 후보 조건 (mission_bridge --min-conf 0.6 등) 은 따로")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
     p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100 (기본 끔)")
@@ -195,7 +197,7 @@ def build_commands(args, root: Path, env=None):
                 commands["planner"] = py("scope_explorer.py", "--base-frame", "robot1/base", configured_node=True, remap=fused)
             commands["controller"] = py("nav2_path_follower.py", configured_node=True)
         commands["people"] = ros + join("nice", "-n", "5", yolo, home/"t1_nodes.py", "people",
-                "--weights", weights, "--imgsz", args.imgsz, "--confidence", "0.35", "--rgb-topic", "/robot1/camera/image_raw",
+                "--weights", weights, "--imgsz", args.imgsz, "--confidence", args.yolo_conf, "--rgb-topic", "/robot1/camera/image_raw",
                 "--depth-topic", "/robot1/camera/depth/image_raw", "--camera-info-topic",
                 "/robot1/camera/camera_info", *sim_time)
         commands["bridge"] = py("mission_bridge.py", *(["--slam-on"] if args.slam == "on" else []), "--explore-drive", args.drive,
