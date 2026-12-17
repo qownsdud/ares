@@ -210,19 +210,6 @@ source install/setup.bash
 cd frontend && npm install && cd ..              # 처음 한 번
 ```
 
-### 실행 (GPU 없이 한 PC 에서 전체 임무 시험)
-
-공식 병원 지도 위에서 가짜 Go2 두 대 · 가짜 라이다 · 가짜 탐지로 임무 전체를 돌립니다. 요구조자 2명과 오탐 1개는 임무마다 다른 방에 숨겨집니다.
-
-```bash
-# 터미널 1: 임무 노드 + 지도 + 경로 계획·추종 + 가짜 로봇 + rosbridge
-export ROS_DOMAIN_ID=102                       # 팀원과 겹치지 않는 값 (우리 조 101 ~ 107)
-ros2 launch ares_mission hospital_demo.launch.py          # port:=9090  speed:=2.0  fake_victims:=true
-
-# 터미널 2: 관제 웹 → http://localhost:5173 → [출동]
-cd frontend && npm run dev
-```
-
 | 다른 실행 | 명령 |
 |---|---|
 | 작은 테스트 지도로 임무 | `ros2 launch ares_mission mission_demo.launch.py rosbridge:=true` |
