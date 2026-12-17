@@ -64,12 +64,14 @@ def argument_parser(description=None):
                    help="YOLO 박스 confidence 기준 (E37: F2 최고 0.20, 재현율 쪽 0.10). 관제 후보 조건 (mission_bridge --min-conf 0.6 등) 은 따로")
     p.add_argument("--max-vx", type=float, default=1.0)
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: int4/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
-    p.add_argument("--step-layer", action="store_true", help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B) 켬. 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100 (기본 끔)")
-    p.add_argument("--step-dwa", action="store_true", help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다 (기본 끔)")
+    p.add_argument("--step-layer", action=argparse.BooleanOptionalAction, default=True, help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B). 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100. version3 기본 켬, 끄기 --no-step-layer")
+    p.add_argument("--step-dwa", action=argparse.BooleanOptionalAction, default=True, help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다. version3 기본 켬, 끄기 --no-step-dwa")
     p.add_argument("--astar-lethal", type=float, default=None, help="A* 막힘 부풀리기 [m] (기본: 원래 값 0.28, 버림이라 5칸 = 0.25 m 로 동작). 플래너 · 코스 노드 환경변수 INT4_ASTAR_LETHAL")
     p.add_argument("--astar-ceil", action="store_true", help="A* 막힘 부풀리기 칸 수를 올림 (0.28 m → 6칸 = 0.30 m). 기본 버림 (원래 그대로)")
     p.add_argument("--dwa-half-width", type=float, default=0.25, help="DWA 몸 폭 띠 반폭 [m]. version3 기본 0.25 (E40: A* 막힘 부풀리기 0.25 m 와 맞춤, 컨트롤러 안 기본은 0.33)")
     p.add_argument("--dwa-depth-memory", type=float, default=8.0, help="DWA 깊이 기억 [s]: 그 초 안에 본 깊이 장애물 칸도 채점 (E36). version3 기본 8, 0 = 끔")
+    p.add_argument("--dwa-low-cost", type=float, default=0.0, help="--step-layer --step-dwa 와 함께: 낮은 칸 (주변보다 0.05~0.12 m 높음) 위를 지나는 궤적의 점수를 이 무게 × 지나는 길이 [m] 만큼 깎는다. 작게 3, 크게 6. 0 = 끔 (기본)")
+    p.add_argument("--dwa-turn-stop", action=argparse.BooleanOptionalAction, default=True, help="DWA: 고른 방향이 60° 넘게 틀어지고 몸 앞 0.45 m 안에 장애물 점 (깊이 기억 · step_cells 포함) 이 있으면 전진 0, 회전만 (E44). version3 기본 켬, 끄기 --no-dwa-turn-stop")
     p.add_argument("--step-src", choices=("depth", "ray", "both"), default="depth", help="--step-layer 의 높이 지도 입력: depth (깊이 카메라) | ray (시뮬의 아래로 기울인 광선 라이다, --step-rays) | both")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
@@ -184,6 +186,7 @@ def build_commands(args, root: Path, env=None):
         if getattr(args, "step_layer", False):          # E39: 매퍼 환경변수 INT4_STEP=1
             src = getattr(args, "step_src", "depth")
             commands["mapper"] = commands["mapper"].replace(" && exec ", " INT4_STEP=1" + (" INT4_STEP_PUB=1" if getattr(args, "step_dwa", False) else "")
+                                                            + (" INT4_STEP_LOW=1" if getattr(args, "step_dwa", False) and getattr(args, "dwa_low_cost", 0.0) > 0 else "")
                                                             + (f" INT4_STEP_SRC={src}" if src != "depth" else "") + " && exec ", 1)
         commands["inputs"] = py("nav2_inputs.py", configured_node=True)
         commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
@@ -205,6 +208,9 @@ def build_commands(args, root: Path, env=None):
             dwa = {}                                    # 바꿀 DWA 값 → 컨트롤러 환경변수 ARES_DWA. version3 기본: 반폭 0.25, 깊이 기억 8 s
             if getattr(args, "dwa_half_width", None) not in (None, 0.33): dwa["half_width"] = args.dwa_half_width     # 0.33 = 컨트롤러 안 기본 (version2)
             if getattr(args, "dwa_depth_memory", 0.0): dwa["depth_memory"] = args.dwa_depth_memory
+            if getattr(args, "dwa_low_cost", 0.0) > 0 and getattr(args, "step_dwa", False) and getattr(args, "step_layer", False):
+                dwa["low_cost"] = args.dwa_low_cost         # 매퍼 INT4_STEP_LOW=1 과 짝
+            if getattr(args, "dwa_turn_stop", False): dwa["turn_stop"] = True
             if getattr(args, "dwa_config", ""):         # E36: JSON 파일 값이 위 기본보다 앞선다
                 dwa.update(json.loads(Path(args.dwa_config).expanduser().read_text()))
             if dwa:
