@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MAP_SOURCE_LABEL, OFFICIAL_MAP_IMAGE, OFFICIAL_MAP_INFO, type MapSource } from '../config/mapSource'
+import { exploreStatusText } from '../config/exploreStatus'
+import { MAP_SOURCE_LABEL, MAP_SOURCE_SELECT, OFFICIAL_MAP_IMAGE, OFFICIAL_MAP_INFO, type MapSource } from '../config/mapSource'
 import { ROBOT_NAMES, robotStatusText } from '../config/robots'
 import { GOAL_MIN_DRAG_PX, GOAL_WARNING_MS, TOPICS } from '../config/rosNames'
 import {
@@ -174,7 +175,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
 
   return (
     <section className="panel map-panel">
-      <div className="map-heading"><h2><span className="section-index">02</span>지도 관제</h2><div className="map-source-tabs" role="group" aria-label="지도 선택">{(['official', 'mapper', 'slam'] as const).map((id) => <button key={id} aria-pressed={store.mapSource === id} title={id === 'slam' ? '/slam/map · 조회 전용' : id === 'official' ? `${TOPICS.hospitalMap.name} · 공식 병원 지도 위 실시간 로봇 · 경로 · 후보` : '/map · 로봇이 움직이며 채워 가는 매퍼 지도'} onClick={() => onMapSource(id)}>{MAP_SOURCE_LABEL[id]}</button>)}</div><button className={`btn goal-toggle ${goalMode ? 'selected' : ''}`} disabled={!canGoal} aria-pressed={goalMode} title={canGoal ? '실제 정찰로봇 목표 발행 · G 키' : '목표 지정은 ROS 연결 및 매퍼 지도 수신 후에만 가능합니다'} onClick={() => goalMode ? cancelGoal() : setGoalMode(true)}>{goalMode ? '지정 취소' : '목표 지정'}</button></div>
+      <div className="map-heading"><h2><span className="section-index">02</span>지도 관제</h2>{store.exploreStatus && (() => { const t = exploreStatusText(store.exploreStatus); return <span className={`explore-status ${t.tone}`} role="status">{t.text}</span> })()}{MAP_SOURCE_SELECT && <div className="map-source-tabs" role="group" aria-label="지도 선택">{(['official', 'mapper', 'slam'] as const).map((id) => <button key={id} aria-pressed={store.mapSource === id} title={id === 'slam' ? '/slam/map · 조회 전용' : id === 'official' ? `${TOPICS.hospitalMap.name} · 공식 병원 지도 위 실시간 로봇 · 경로 · 후보` : '/map · 로봇이 움직이며 채워 가는 매퍼 지도'} onClick={() => onMapSource(id)}>{MAP_SOURCE_LABEL[id]}</button>)}</div>}<button className={`btn goal-toggle ${goalMode ? 'selected' : ''}`} disabled={!canGoal} aria-pressed={goalMode} title={canGoal ? '실제 정찰로봇 목표 발행 · G 키' : '목표 지정은 ROS 연결 및 매퍼 지도 수신 후에만 가능합니다'} onClick={() => goalMode ? cancelGoal() : setGoalMode(true)}>{goalMode ? '지정 취소' : '목표 지정'}</button></div>
       <div className={`map-wrap ${goalMode ? 'goal-mode' : ''}`} ref={wrapRef}>
         <canvas
           aria-label={`${MAP_SOURCE_LABEL[store.mapSource]} · 드래그 이동, 휠 확대 축소`}
@@ -262,7 +263,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
             {store.mapSource === 'mapper' && <span className="legend-note">매핑 중 · 회색은 아직 못 본 곳</span>}
             <span><i className="sw sw-r1" />정찰로봇</span>
             <span><i className="sw sw-r2" />보급로봇</span>
-            <span><i className="sw sw-cand" />후보(판단 대기)</span>
+            <span><i className="sw sw-cand" />후보(판단 대기)</span>{store.exploreStatus?.reason === 'gave_up' && <span><i className="sw sw-gaveup" />탐색 포기한 곳</span>}
             <span><i className="sw sw-victim" />요구조자</span>
             <span><i className="sw sw-goal" />목표</span>
             <span><i className="sw sw-trail" />지나온 길</span>

@@ -29,9 +29,9 @@ class Explorer(M.Go2GlobalPlanner):
     def __init__(self, cfg, base):
         self.b = tuple(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); self.c = cfg; self.enabled = False; self.eye = None; self.cleaned = None; self.ppl = []; self.said = False; self.last = -9.0; self.shot = -99.0; self.state = ""; self.nev = 0
         super().__init__(base_frame=base, explore_x_bounds=self.b[:2], explore_y_bounds=self.b[2:]); self.sc = S.ScopePlanner(cfg, lambda m: self.get_logger().info(m))
-        self.create_subscription(Bool, "/robot1/explore_enable", self._on_enable, LATCH); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
+        self.create_subscription(Bool, "/robot1/explore_enable", self._on_enable, LATCH); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH); self.done_why = self.create_publisher(String, "/planner/explore_status", LATCH)
         self._timer.cancel(); self._timer = self.create_timer(0.1, self._fast, callback_group=self._plan_cb_group); (OUT / "scope").mkdir(parents=True, exist_ok=True)
-        self.ft = open(OUT / "scope_ticks.csv", "a"); self.fg = open(OUT / "scope_goals.csv", "a"); self.ft.write("t,plan,astar,map,skeleton,frontier,probe,nodes,active,regions,left_m2,area_m2\n"); self.fg.write("t,n,event,why,x,y,yaw,kind\n")
+        self.ft = open(OUT / "scope_ticks.csv", "a"); self.fg = open(OUT / "scope_goals.csv", "a"); self.ft.write("t,plan,astar,map,skeleton,frontier,probe,nodes,active,regions,left_m2,area_m2,dead_cells,blacklist_n\n"); self.fg.write("t,n,event,why,x,y,yaw,kind\n")
 
     def _on_enable(self, m):
         if m.data == self.enabled: return
@@ -69,8 +69,9 @@ class Explorer(M.Go2GlobalPlanner):
         if L is None: self._send("SCAN", []); return
         with self._lock: req = self._pending_request; self._pending_request = None
         grid, blocked, soft, _near, ox, oy, res = L; st, path = sc.tick(t, p, (grid, blocked, ox, oy, res, self.b), self.eye, org, req, lambda x, y, only: self._plan_to(blocked if only is None else blocked | ~only, soft, ox, oy, res, p[0], p[1], x, y)); self._send(st, path); self._events(); f, k = sc.f, sc.ms
-        if "plan" in k and f: self.ft.write(f"{t:.2f},{k['plan']:.1f},{k.get('astar', 0):.1f}," + ",".join(f"{k.get(q, 0):.1f}" for q in ("map", "skeleton", "frontier", "probe")) + f",{len(f.nodes)},{len(f.active)},{len(f.order)},{f.left:.1f},{f.area:.1f}\n"); self.ft.flush()
-        if sc.done and not self.said: self.said = True; self.done.publish(Bool(data=True))
+        if "plan" in k and f: self.ft.write(f"{t:.2f},{k['plan']:.1f},{k.get('astar', 0):.1f}," + ",".join(f"{k.get(q, 0):.1f}" for q in ("map", "skeleton", "frontier", "probe")) + f",{len(f.nodes)},{len(f.active)},{len(f.order)},{f.left:.1f},{f.area:.1f},{int((sc.visits >= self.c['visit_max']).sum()) if sc.visits is not None else 0},{len(sc.black)}\n"); self.ft.flush()
+        if sc.done and not self.said:          # 이유 (E46) 를 먼저, 그다음 done
+            self.said = True; why = sc.status(org); self.done_why.publish(String(data=json.dumps(why, ensure_ascii=False))); self.get_logger().info(f"[SCOPE] 탐색 끝 이유 {why['reason']}: 안 본 곳 {why['left_m2']} m2, 활성 {why['active_n']}, 블랙리스트 {why['blacklist_n']}, 포기 칸 {why['dead_m2']} m2, 다시 하기 {why['retry_used']}"); self.done.publish(Bool(data=True))
         if f is not None and "skeleton" in k: self._markers(f, p)
         if f is not None and t - self.shot >= 10: self.shot = t; a = (f, sc.goal and dict(sc.goal), list(sc.path), p, list(self._visited_pts), [(q["map_x"], q["map_y"]) for q in self.ppl]); threading.Thread(target=lambda: cv2.imwrite(str(OUT / f"scope/{t:06.1f}.png"), S.draw(*a)), daemon=True).start()
 
