@@ -7,7 +7,7 @@
   계획에 "rays": true 면 시뮬에 아래로 기울인 광선 라이다 (--step-rays) 를 켠다. 주행마다 "step_src": depth | ray | both 로 안 B 입력을 고른다.
   주행마다 "astar_lethal": A* 막힘 부풀리기 [m], "astar_ceil": true 면 칸 수 올림. DWA 반폭은 "dwa": {"half_width": ...}.
   "step": true 면 매퍼의 딛을 수 있는 칸 판단 (--step-layer) 을 켠다. "step_dwa": true 를 더하면 DWA 도 그 칸을 쓴다 (--step-dwa).
-  dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만. "record": true 면 그 한 번을 isaac.mp4 로 녹화. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
+  dwa 는 go2_local_controller.py 의 DWA_DEFAULTS 에서 바꿀 값만 ("low_cost" > 0 이면 매퍼도 낮은 칸을 낸다, INT4_STEP_LOW). "record": true 면 그 한 번을 isaac.mp4 로 녹화. 이미 결과가 있는 한 번 (<기록>/<name>_<course>_<rep>/result.json) 은 건너뛴다 → 끊겨도 다시 돌리면 이어 간다.
 시뮬: 병원 전체, 화면 없음, 사람 없음, robot2 는 먼 방에 세워 둠, SLAM 끔 (매퍼 지도만), --teleport. 컨트롤러 출력은 관제 다리 없이 바로 /robot1/cmd_vel.
 기록: <기록>/sim.log · trace.csv (전체), 한 번마다 폴더에 course.log · mapper.log · controller.log · dwa_ticks.csv · result.json
 """
@@ -68,7 +68,7 @@ def main():
             if not (d / "teleported").exists():
                 print(time.strftime("%H:%M:%S"), d.name, "출발점에 못 섬", flush=True); stop_processes(procs); (d / "result.json").write_text(json.dumps(dict(arrived=False, why="teleport 실패"))); continue
             if run.get("record"): (LOG / "rec.ctl").write_text(str(d / "isaac.mp4"))          # 시뮬 화면 녹화 (robot1 을 따라감)
-            start("mapper", c["mapper"].replace(" && exec ", " INT4_GRID_DUMP=1" + (" INT4_STEP_DUMP=1" if run.get("step_dump") else "") + " && exec ", 1), d / "mapper.log", procs)          # 65 · 100 을 가르는 격자도 저장
+            start("mapper", c["mapper"].replace(" && exec ", " INT4_GRID_DUMP=1" + (" INT4_STEP_DUMP=1" if run.get("step_dump") else "") + (" INT4_STEP_LOW=1" if (run.get("dwa") or {}).get("low_cost", 0) > 0 else "") + " && exec ", 1), d / "mapper.log", procs)          # 65 · 100 을 가르는 격자도 저장
             ctl = c["controller"].replace("/cmd_vel:=/robot1/cmd_vel_explore", "/cmd_vel:=/robot1/cmd_vel")
             if run.get("dwa"): ctl = ctl.replace(" && exec ", f" ARES_DWA={shlex.quote(json.dumps(run['dwa']))} && exec ", 1)
             start("controller", ctl, d / "controller.log", procs)

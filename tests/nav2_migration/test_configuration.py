@@ -427,3 +427,33 @@ def test_lethal_cells_floor_and_ceil():
     f=M.lethal_cells
     assert [f(x,0.05) for x in (0.25,0.28,0.30,0.33)]==[5,5,6,6]
     assert [f(x,0.05,True) for x in (0.25,0.28,0.30,0.33)]==[5,6,6,7]
+
+
+def test_dwa_low_cost_prefers_flat_ground():
+    """--dwa-low-cost: 매퍼는 주변보다 0.05~0.12 m 높은 칸의 높이를 함께 내고, DWA 는 발 닿는 띠 (0.25 m) 가 그 위를 지나는 길이 × 무게만큼 깎는다.
+    막힘이 아니라 비용 (최대 1.2 m × 무게 6 < 막힘 10). 기본 끔이면 명령이 이전과 같다."""
+    import json, shlex, sys, numpy as np
+    sys.path.insert(0,str(ROOT/'int4')); import step_layer as S
+    # 매퍼: 0.08 m 판은 딛을 수 있지만 낮은 칸 (자기 칸 − 둘레 하위 5% 가 0.05 넘음), 평지는 0
+    H=np.zeros((40,40),np.float32); H[18:22,18:22]=0.08
+    yy,xx=np.mgrid[0:40,0:40]; gx=np.repeat(xx.ravel(),2); gy=np.repeat(yy.ravel(),2); z=np.repeat(H.ravel(),2)
+    sy,sx,oy,ox,rise=S.frame_step_cells(gx,gy,z,np.zeros_like(z),with_rise=True)
+    assert len(sy)==0 and len(rise)==len(oy)==40*40
+    low=np.zeros(H.shape,bool); low[oy[rise>S.LOW_RISE],ox[rise>S.LOW_RISE]]=True
+    assert low[18:22,18:22].any() and not low[:15].any() and not low[25:].any()
+    # DWA: 앞 0.6 m 의 받침 끝 (0.1 × 0.2 m, 높이 0.09 m). 똑바로는 비용, 옆 (40°) 은 띠 밖이라 0
+    bar=np.array([[x,y,0.09] for x in (0.575,0.625) for y in np.arange(-0.1,0.11,0.05)],np.float32)
+    a=np.deg2rad([0.0,40.0,-40.0])
+    c=S.low_cost(np.cos(a),np.sin(a),bar)
+    assert abs(c[0]-2*0.05*0.09/0.12)<1e-5 and c[1]==0 and c[2]==0
+    assert S.low_cost(np.cos(a),np.sin(a),np.zeros((0,3))).tolist()==[0,0,0]
+    full=np.array([[x,y,0.12] for x in np.arange(0,1.3,0.05) for y in np.arange(-0.2,0.21,0.05)],np.float32)
+    assert S.low_cost([1.0],[0.0],full)[0]<=1.2+1e-6 and 1.2*6<10
+    # 옵션: 기본 끔, --step-layer --step-dwa 와 함께일 때만 매퍼 INT4_STEP_LOW=1 · 컨트롤러 ARES_DWA low_cost
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    sd=('--step-layer','--step-dwa')
+    assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--dwa-low-cost','3')==cmd()
+    on=cmd(*sd,'--dwa-low-cost','3')
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0}

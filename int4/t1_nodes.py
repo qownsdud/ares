@@ -72,6 +72,9 @@ if kind == "mapper":
                 super().__init__(*a, **k)
                 self.step = np.zeros((self._h, self._w), np.float32) if STEP else None          # 딛을 수 있는 칸 판단 (--step-layer, 기본 끔)
                 self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
+                LOW = STEP and os.environ.get("INT4_STEP_LOW", "") not in ("", "0")         # --dwa-low-cost: 주변보다 0.05~0.12 m 높은 낮은 칸도 쌓아 높이와 함께 낸다
+                self.low = np.zeros((self._h, self._w), np.float32) if LOW else None
+                self.low_h = np.zeros((self._h, self._w), np.float32) if LOW else None
                 if STEP:
                     self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.12 m, 2.0 m 안 점, 두 장 이상 → 100")
                 self.step_at = None
@@ -150,7 +153,8 @@ if kind == "mapper":
                 gx = np.floor((P[0][keep] - self._x_min) * self._inv_res).astype(np.int64)
                 gy = np.floor((P[1][keep] - self._y_min) * self._inv_res).astype(np.int64)
                 inb = (gx >= 0) & (gx < self._w) & (gy >= 0) & (gy < self._h)
-                sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts)
+                R = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts, with_rise=self.low is not None)
+                sy, sx, oy, ox = R[:4]
                 if self.step_dump is not None:
                     w2 = dist[keep][inb] <= 2.0
                     self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32), src))
@@ -159,6 +163,12 @@ if kind == "mapper":
                     self.step_wait_ms = getattr(self, "step_wait_ms", 0.0) + (time.perf_counter() - t1) * 1000
                     self.step[sy, sx] = np.clip(self.step[sy, sx] + step_layer.HIT, step_layer.LO, step_layer.HI)
                     self.step[oy, ox] = np.clip(self.step[oy, ox] - step_layer.MISS, step_layer.LO, step_layer.HI)
+                    if self.low is not None:          # 낮은 칸: 막힘과 같은 쌓기 (두 장 이상), 높이는 마지막 값
+                        lo = R[4] > step_layer.LOW_RISE
+                        ly, lx = oy[lo], ox[lo]
+                        self.low[ly, lx] = np.clip(self.low[ly, lx] + step_layer.HIT, step_layer.LO, step_layer.HI)
+                        self.low_h[ly, lx] = R[4][lo]
+                        self.low[oy[~lo], ox[~lo]] = np.clip(self.low[oy[~lo], ox[~lo]] - step_layer.MISS, step_layer.LO, step_layer.HI)
                     self._depth_seen[sy, sx] = True
                     self._depth_seen[oy, ox] = True
                     self.grow(bx, by, 2.5)
@@ -178,11 +188,26 @@ if kind == "mapper":
                 r = int(3.0 * self._inv_res)
                 i, j = int((by - self._y_min) * self._inv_res), int((bx - self._x_min) * self._inv_res)
                 i0, j0 = max(0, i - r), max(0, j - r)
+                win = (slice(i0, i + r + 1), slice(j0, j + r + 1))
                 with self._lock:
-                    yy, xx = np.nonzero(self.step[i0:i + r + 1, j0:j + r + 1] >= step_layer.OCC)
+                    blk = self.step[win] >= step_layer.OCC
+                    yy, xx = np.nonzero(blk)
+                    if self.low is not None:
+                        ly, lx = np.nonzero((self.low[win] >= step_layer.OCC) & ~blk)
+                        lh = self.low_h[win][ly, lx]
                 xy = np.column_stack((self._x_min + (xx + j0 + 0.5) * self._res, self._y_min + (yy + i0 + 0.5) * self._res))
-                xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
-                self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
+                if self.low is None:
+                    xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
+                    self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
+                    return
+                # --dwa-low-cost: (x, y, 높이) 세 개씩. 막힌 칸은 높이 1.0 (> 0.12), 낮은 칸은 0.05~0.12. layout 이름 "xyh" 로 알린다
+                lxy = np.column_stack((self._x_min + (lx + j0 + 0.5) * self._res, self._y_min + (ly + i0 + 0.5) * self._res))
+                xyh = np.vstack((np.column_stack((xy, np.ones(len(xy)))), np.column_stack((lxy, lh))))
+                xyh = xyh[np.hypot(xyh[:, 0] - bx, xyh[:, 1] - by) <= 3.0].astype(np.float32)
+                from std_msgs.msg import MultiArrayDimension
+                m = self.step_msg(data=xyh.ravel().tolist())
+                m.layout.dim = [MultiArrayDimension(label="xyh", size=len(xyh), stride=3)]
+                self.step_pub.publish(m)
 
             def save_map_files(self, tag="latest"):
                 out = super().save_map_files(tag)

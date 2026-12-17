@@ -53,6 +53,9 @@ DWA_DEFAULTS = dict(
     depth_memory=0.0,     # 0 = 깊이 장애물은 그 순간 한 장만. >0 = 그 초 안에 본 깊이 장애물 칸 (5 cm) 도 채점에 넣는다
     depth_z_min=0.14,     # 깊이 장애물로 보는 가장 낮은 높이 [m]
     step_cells=False,     # True = 매퍼의 딛을 수 없는 칸 (E39 안 B, /robot1/step_cells) 도 장애물 점으로 채점 (run.py --step-dwa)
+    low_cost=0.0,         # >0 = 낮은 칸 (주변보다 0.05~0.12 m 높음, 매퍼 INT4_STEP_LOW) 위를 지나는 길이 [m] × 이 무게를 점수에서 뺀다 (run.py --dwa-low-cost)
+    low_half_width=0.25,  # 낮은 칸 비용의 발 닿는 띠 반폭 [m] (몸 중심에서)
+    low_look=1.2,         # 낮은 칸 비용을 보는 앞 거리 [m]
 )
 DWA = {**DWA_DEFAULTS, **json.loads(os.environ.get("ARES_DWA") or "{}")}
 if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
@@ -60,6 +63,9 @@ if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
 unknown = set(DWA) - set(DWA_DEFAULTS)
 if unknown:
     raise SystemExit(f"ARES_DWA: 모르는 이름 {sorted(unknown)} (쓸 수 있는 것: {sorted(DWA_DEFAULTS)})")
+if float(DWA["low_cost"]) > 0:          # 낮은 칸 비용 계산은 int4/step_layer.py (ROS 없이 시험)
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "int4"))
+    import step_layer
 
 
 class Go2LocalController(Node):
@@ -153,6 +159,8 @@ class Go2LocalController(Node):
         )
         self._step_xy = np.zeros((0, 2), np.float32)            # 매퍼의 딛을 수 없는 칸 중심 (map, x · y)
         self._step_t = -1e9
+        self._low_xyh = np.zeros((0, 3), np.float32)             # 매퍼의 낮은 칸 (map, x · y · 높이), --dwa-low-cost
+        self._low_n, self._low_changed, self._low_log = 0, 0, -1e9
         if DWA["step_cells"]:
             self.create_subscription(Float32MultiArray, "/robot1/step_cells", self._on_step_cells, 1, callback_group=self._lidar_cb_group)
 
@@ -270,7 +278,14 @@ class Go2LocalController(Node):
             self._has_sensor = True
 
     def _on_step_cells(self, msg: Float32MultiArray) -> None:
-        self._step_xy = np.asarray(msg.data, dtype=np.float32).reshape(-1, 2)
+        a = np.asarray(msg.data, dtype=np.float32)
+        if msg.layout.dim and msg.layout.dim[0].label == "xyh":          # --dwa-low-cost: (x, y, 높이), 높이 > 0.12 = 막힘
+            a = a.reshape(-1, 3)
+            blk = a[:, 2] > 0.12
+            self._low_xyh = a[~blk]
+            self._step_xy = np.ascontiguousarray(a[blk, :2])
+        else:
+            self._step_xy = a.reshape(-1, 2)
         self._step_t = self._now_sec()
 
     def _on_depth(self, msg: Image) -> None:
@@ -375,7 +390,7 @@ class Go2LocalController(Node):
                 self._local_obs_cells = {k: v for k, v in self._local_obs_cells.items() if v > now_sim}
 
     def _evaluate_dwa_headings(
-        self, obs_xy: np.ndarray, desired_yaw_err: float
+        self, obs_xy: np.ndarray, desired_yaw_err: float, low_xyh: np.ndarray | None = None
     ) -> tuple[float, float, float]:
         """Vectorized DWA corridor scoring across 25 headings [-110..+110 deg].
 
@@ -419,6 +434,12 @@ class Go2LocalController(Node):
         )
         # Penalize blocked corridors (< 0.55m) heavily so Go2 only picks genuinely passable gaps
         scores = np.where(free_dists < 0.55, scores - 10.0, scores)
+        if low_xyh is not None and low_xyh.shape[0] and float(DWA["low_cost"]) > 0:
+            # 낮은 장애물 비용: 발 닿는 띠가 낮은 칸 위를 지나는 길이 [m] (높이 0.12 기준으로 가중) × 무게. 막힘이 아니라 평지를 고르게 할 뿐
+            before = int(np.argmax(scores))
+            scores = scores - float(DWA["low_cost"]) * step_layer.low_cost(cos_a, sin_a, low_xyh, float(DWA["low_half_width"]), float(DWA["low_look"]))
+            self._low_n += 1
+            self._low_changed += int(int(np.argmax(scores)) != before)
 
         best_i = int(np.argmax(scores))
         return float(angles[best_i]), float(free_dists[best_i]), desired_free
@@ -649,7 +670,19 @@ class Go2LocalController(Node):
             if np.any(near):
                 obs_xy = np.vstack((obs_xy.reshape(-1, 2), np.column_stack((mx[near], my[near])).astype(np.float32)))
 
-        best_theta, best_free, _ = self._evaluate_dwa_headings(obs_xy, yaw_err)
+        low_rel = None
+        low_xyh = self._low_xyh          # 한 번만 읽는다 (위 step_xy 와 같은 까닭)
+        if float(DWA["low_cost"]) > 0 and low_xyh.shape[0] and now_sim - self._step_t < 2.0:
+            dx, dy = low_xyh[:, 0] - rx, low_xyh[:, 1] - ry
+            mx = math.cos(yaw) * dx + math.sin(yaw) * dy
+            my = -math.sin(yaw) * dx + math.cos(yaw) * dy
+            near = np.hypot(mx, my) < float(DWA["low_look"]) + 0.5
+            if np.any(near):
+                low_rel = np.column_stack((mx[near], my[near], low_xyh[near, 2])).astype(np.float32)
+        if float(DWA["low_cost"]) > 0 and now_sim - self._low_log > 10.0:
+            self._low_log = now_sim
+            self.get_logger().info(f"[LOW] 낮은 칸 {low_xyh.shape[0]}, 비용을 쓴 틱 {self._low_n}, 그중 방향이 바뀐 틱 {self._low_changed}")
+        best_theta, best_free, _ = self._evaluate_dwa_headings(obs_xy, yaw_err, low_rel)
         self._prev_best_theta = best_theta
 
         speed_cap = 0.90 if rough_ahead else self._max_vx
