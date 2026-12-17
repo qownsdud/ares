@@ -192,7 +192,7 @@ export class RosClient {
     const topic = source === 'slam' ? TOPICS.slamMap : source === 'official' ? TOPICS.hospitalMap : TOPICS.map
     this.sub<OccupancyGridMsg>(ros, topic, (m) => {
       if (this.store.mapSource === source) this.onMap(m) // 바꾼 뒤 늦게 온 옛 지도는 버린다
-    }, { compression: MAP_COMPRESSION }, MAP_SUB_QOS)
+    }, { compression: MAP_COMPRESSION, throttle_rate: 1000, queue_length: 1 }, MAP_SUB_QOS)
     this.mapTopic = this.topics[this.topics.length - 1] ?? null
   }
 
@@ -225,7 +225,7 @@ export class RosClient {
       if (typeof m.data !== "string" || !m.data) return
       s.thermalPair = { src: "data:image/jpeg;base64," + m.data, received: performance.now() }
       s.notify()
-    }, { queue_length: 1 })
+    }, { throttle_rate: 500, queue_length: 1 })
     const odom = (id: RobotId) => (m: OdometryMsg) => {
       const r = s.robots[id]
       const p = m.pose.pose

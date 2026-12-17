@@ -416,12 +416,13 @@ export function EventLog({ store, robot, title = '이벤트 로그' }: { store: 
       list.scrollTop = 0
       followRef.current = true
       setFollowing(true)
+      anchorRef.current = null
     } else if (anchorRef.current) {
       const anchor = Array.from(list.children).find((child) => (child as HTMLElement).dataset.logId === anchorRef.current?.id)
       if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - anchorRef.current.offset
+      rememberAnchor()
     }
     previousFilter.current = filter
-    rememberAnchor()
   }, [filtered[0]?.id, filtered.length, filter])
 
   const showLatest = () => {

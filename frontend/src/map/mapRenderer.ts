@@ -41,11 +41,11 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
 
   for (const id of [1, 2] as RobotId[]) {
     const t = store.robots[id].trail
-    if (t.length >= 2) drawTrail(ctx, t.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
+    if (t.length >= 2) drawTrail(ctx, t, w2c, ROBOT_COLORS[id])
   }
   for (const id of [1, 2] as RobotId[]) {
     const r = store.robots[id]
-    if (r.plan.length >= 2) drawPlan(ctx, r.plan.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
+    if (r.plan.length >= 2) drawPlan(ctx, r.plan, w2c, ROBOT_COLORS[id])
   }
   // 탐색 끝 이유 (E46): 포기한 곳은 주황 네모 점
   if (store.exploreStatus?.reason === 'gave_up') {
@@ -87,10 +87,27 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
   if (Math.abs(info.originYaw) > 1e-3) drawNorth(ctx, info, view, width)
 }
 
-function polyline(ctx: CanvasRenderingContext2D, pts: Point[]) {
+function worldPolyline(ctx: CanvasRenderingContext2D, pts: Point[], w2c: (x: number, y: number) => Point, minStepSq = 0): Point {
+  const first = w2c(pts[0].x, pts[0].y)
   ctx.beginPath()
-  ctx.moveTo(pts[0].x, pts[0].y)
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
+  ctx.moveTo(first.x, first.y)
+  let lx = first.x
+  let ly = first.y
+  let last = first
+  for (let i = 1; i < pts.length; i++) {
+    const p = w2c(pts[i].x, pts[i].y)
+    last = p
+    if (minStepSq > 0 && i < pts.length - 1) {
+      const dx = p.x - lx
+      const dy = p.y - ly
+      if (dx * dx + dy * dy < minStepSq) continue
+    }
+    ctx.lineTo(p.x, p.y)
+    lx = p.x
+    ly = p.y
+  }
+  if (last.x !== lx || last.y !== ly) ctx.lineTo(last.x, last.y)
+  return last
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, info: MapInfo, view: View) {
@@ -114,11 +131,11 @@ function drawGrid(ctx: CanvasRenderingContext2D, info: MapInfo, view: View) {
   }
 }
 
-function drawTrail(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
+function drawTrail(ctx: CanvasRenderingContext2D, pts: Point[], w2c: (x: number, y: number) => Point, color: string) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.setLineDash([])
-  polyline(ctx, pts)
+  worldPolyline(ctx, pts, w2c, 2.25) // 1.5 px 미만 중복 세그먼트 생략 (20,000점 궤적 성능 보호)
   ctx.globalAlpha = 0.35 // 지나온 길은 옅게 (계획 경로보다 눈에 덜 띄게)
   ctx.strokeStyle = color
   ctx.lineWidth = 3
@@ -126,16 +143,15 @@ function drawTrail(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
   ctx.globalAlpha = 1
 }
 
-function drawPlan(ctx: CanvasRenderingContext2D, pts: Point[], color: string) {
+function drawPlan(ctx: CanvasRenderingContext2D, pts: Point[], w2c: (x: number, y: number) => Point, color: string) {
   ctx.lineCap = 'round'
   ctx.setLineDash([4, 5])
-  polyline(ctx, pts)
+  const g = worldPolyline(ctx, pts, w2c, 1.0)
   ctx.globalAlpha = 0.9
   ctx.strokeStyle = color
   ctx.lineWidth = 1.75
   ctx.stroke()
   ctx.setLineDash([])
-  const g = pts[pts.length - 1]
   ctx.beginPath()
   ctx.arc(g.x, g.y, 4.5, 0, Math.PI * 2)
   ctx.fillStyle = COLORS.surface
