@@ -59,7 +59,7 @@ def main(argv=None):
         return 0
     logs = Path(args.log).expanduser().resolve()
     logs.mkdir(parents=True, exist_ok=True)
-    note = Path(args.note).expanduser() if args.note else root/"NIGHT_LOG.md"
+    note = Path(args.note).expanduser() if args.note else logs/"NIGHT_LOG.md"
     processes, starts, screens = {}, {}, {}
     stopping = False
     def signal_stop(_signum, _frame):

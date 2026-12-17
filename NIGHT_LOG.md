@@ -1,1 +1,0 @@
-- 12-16 19:22:39 version2_20261216_192152: filter exited (1); stop entire stack (Nav2 ownership safety)

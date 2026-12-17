@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd)"   # 이 파일은 int4/ 안: 한 단계 위가 레포 루트
 scripts="$root/isaacpjt/scripts"
 cd "${ARES_VERSION2_ROOT:-$root}"   # version3-fire: 실행기 · 열화상 모듈 · 통합 스택이 한 저장소에 있다
 export ROS_DOMAIN_ID="${THERMAL_DOMAIN:-105}" ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
