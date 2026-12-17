@@ -1,0 +1,20 @@
+{
+  "run_name": "v3_matched_r1",
+  "obs_dim": 235,
+  "num_envs": 1536,
+  "iterations": 500,
+  "render_interval": 12,
+  "warm_start": "model1499:/home/rokey/ares_rl_qownsdud/ares/isaacpjt/policies/go2/rough_2026/model_1499.pt (16 tensors)",
+  "lr": 0.00025,
+  "init_std": 0.28,
+  "weights": {
+    "lin_vel": 1.85,
+    "ang_vel": 1.4,
+    "air_time": 0.25,
+    "flat_ori": -1.2,
+    "undesired": -1.0
+  },
+  "train_elapsed_s": 1215.47,
+  "log_dir": "/home/rokey/ares_rl_qownsdud/ares/rl_locomotion/results/rsl_rl_runs/v3_matched_r1",
+  "exported_pt": "/home/rokey/ares_rl_qownsdud/ares/rl_locomotion/policies/policy_v3_matched.pt"
+}

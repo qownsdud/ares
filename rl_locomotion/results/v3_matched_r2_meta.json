@@ -1,0 +1,20 @@
+{
+  "run_name": "v3_matched_r2",
+  "obs_dim": 235,
+  "num_envs": 1536,
+  "iterations": 350,
+  "render_interval": 12,
+  "warm_start": "resume:/home/rokey/ares_rl_qownsdud/ares/rl_locomotion/results/rsl_rl_runs/v3_matched_r1/model_499.pt",
+  "lr": 0.00018,
+  "init_std": 0.22,
+  "weights": {
+    "lin_vel": 2.25,
+    "ang_vel": 1.4,
+    "air_time": 0.35,
+    "flat_ori": -2.2,
+    "undesired": -1.5
+  },
+  "train_elapsed_s": 818.89,
+  "log_dir": "/home/rokey/ares_rl_qownsdud/ares/rl_locomotion/results/rsl_rl_runs/v3_matched_r2",
+  "exported_pt": "/home/rokey/ares_rl_qownsdud/ares/rl_locomotion/policies/policy_v3_matched.pt"
+}

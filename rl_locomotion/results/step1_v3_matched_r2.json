@@ -1,0 +1,281 @@
+{
+  "conditions": {
+    "ground_friction": [
+      0.5,
+      0.5
+    ],
+    "go2_usd": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Robots/Unitree/Go2/go2.usd",
+    "physics_hz": 200,
+    "policy_hz": 50,
+    "cmd_filter": "0.65*old + 0.35*new"
+  },
+  "modes": {
+    "v3_matched": {
+      "test1_fwd_brake": {
+        "fallen": false,
+        "severe_tilt": false,
+        "phases": {
+          "stand_init": {
+            "mean_vx_mps": -0.016,
+            "disp_m": 0.012,
+            "max_tilt_deg": 5.03,
+            "up_z_lt_097_pct": 0.0,
+            "end_speed_mps": 0.014,
+            "fallen": false
+          },
+          "fwd_0.35": {
+            "mean_vx_mps": 0.364,
+            "disp_m": 1.422,
+            "max_tilt_deg": 4.54,
+            "up_z_lt_097_pct": 0.0,
+            "end_speed_mps": 0.367,
+            "fallen": false,
+            "track_err_pct": 3.9
+          },
+          "brake_0.35": {
+            "mean_vx_mps": -0.004,
+            "disp_m": 0.02,
+            "max_tilt_deg": 12.68,
+            "up_z_lt_097_pct": 0.0,
+            "end_speed_mps": 0.027,
+            "fallen": false
+          },
+          "fwd_1.00": {
+            "mean_vx_mps": 1.07,
+            "disp_m": 4.036,
+            "max_tilt_deg": 8.86,
+            "up_z_lt_097_pct": 0.0,
+            "end_speed_mps": 1.02,
+            "fallen": false,
+            "track_err_pct": 7.0
+          },
+          "brake_1.00": {
+            "mean_vx_mps": 0.033,
+            "disp_m": 0.187,
+            "max_tilt_deg": 12.03,
+            "up_z_lt_097_pct": 0.0,
+            "end_speed_mps": 0.023,
+            "fallen": false
+          }
+        },
+        "dual_switches": 0
+      },
+      "test2_pivot": {
+        "wz_+0.55": {
+          "target_wz": 0.55,
+          "mean_wz": 0.565,
+          "track_err_pct": 2.7,
+          "total_yaw_deg": 152.9,
+          "max_xy_drift_m": 0.117,
+          "max_tilt_deg": 6.94,
+          "foot_air_pct": 3.1,
+          "foot_step_hz": 0.6,
+          "fallen": false,
+          "severe_tilt": false
+        },
+        "wz_+0.90": {
+          "target_wz": 0.9,
+          "mean_wz": 0.897,
+          "track_err_pct": 0.4,
+          "total_yaw_deg": 251.4,
+          "max_xy_drift_m": 0.097,
+          "max_tilt_deg": 6.4,
+          "foot_air_pct": 3.3,
+          "foot_step_hz": 0.71,
+          "fallen": false,
+          "severe_tilt": false
+        },
+        "wz_-0.90": {
+          "target_wz": -0.9,
+          "mean_wz": -0.838,
+          "track_err_pct": 6.9,
+          "total_yaw_deg": -241.6,
+          "max_xy_drift_m": 0.217,
+          "max_tilt_deg": 7.33,
+          "foot_air_pct": 21.4,
+          "foot_step_hz": 0.65,
+          "fallen": false,
+          "severe_tilt": false
+        }
+      },
+      "test3_back_lat": {
+        "back_-0.35": {
+          "target_v": -0.35,
+          "mean_v": -0.291,
+          "track_err_pct": 16.8,
+          "disp_m": 1.11,
+          "late_2.5s_move_m": 0.727,
+          "stuck": false,
+          "max_tilt_deg": 5.83,
+          "fallen": false,
+          "severe_tilt": false
+        },
+        "back_-0.15": {
+          "target_v": -0.15,
+          "mean_v": -0.068,
+          "track_err_pct": 54.7,
+          "disp_m": 0.292,
+          "late_2.5s_move_m": 0.164,
+          "stuck": false,
+          "max_tilt_deg": 5.59,
+          "fallen": false,
+          "severe_tilt": false
+        },
+        "lat_+0.30": {
+          "target_v": 0.3,
+          "mean_v": 0.226,
+          "track_err_pct": 24.8,
+          "disp_m": 0.854,
+          "late_2.5s_move_m": 0.569,
+          "stuck": false,
+          "max_tilt_deg": 5.09,
+          "fallen": false,
+          "severe_tilt": false
+        },
+        "lat_-0.30": {
+          "target_v": -0.3,
+          "mean_v": -0.249,
+          "track_err_pct": 16.9,
+          "disp_m": 0.961,
+          "late_2.5s_move_m": 0.633,
+          "stuck": false,
+          "max_tilt_deg": 5.82,
+          "fallen": false,
+          "severe_tilt": false
+        }
+      },
+      "test4_boxes": {
+        "box_10cm": {
+          "height_m": 0.1,
+          "pass_count": 5,
+          "reps": 5,
+          "pass_rate": "5/5",
+          "falls": 0,
+          "stucks": 0,
+          "max_tilt_deg_worst": 16.76,
+          "max_tilt_deg_mean": 13.74,
+          "runs": [
+            {
+              "rep": 0,
+              "result": "pass",
+              "t_pass_s": 3.64,
+              "max_tilt_deg": 13.39,
+              "shin_hits": 39,
+              "body_hits": 0,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 1,
+              "result": "pass",
+              "t_pass_s": 3.66,
+              "max_tilt_deg": 13.29,
+              "shin_hits": 64,
+              "body_hits": 0,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 2,
+              "result": "pass",
+              "t_pass_s": 3.66,
+              "max_tilt_deg": 12.25,
+              "shin_hits": 70,
+              "body_hits": 0,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 3,
+              "result": "pass",
+              "t_pass_s": 3.64,
+              "max_tilt_deg": 16.76,
+              "shin_hits": 44,
+              "body_hits": 0,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 4,
+              "result": "pass",
+              "t_pass_s": 3.66,
+              "max_tilt_deg": 13.02,
+              "shin_hits": 68,
+              "body_hits": 0,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            }
+          ]
+        },
+        "box_14cm": {
+          "height_m": 0.14,
+          "pass_count": 5,
+          "reps": 5,
+          "pass_rate": "5/5",
+          "falls": 0,
+          "stucks": 0,
+          "max_tilt_deg_worst": 36.59,
+          "max_tilt_deg_mean": 34.21,
+          "runs": [
+            {
+              "rep": 0,
+              "result": "pass",
+              "t_pass_s": 5.12,
+              "max_tilt_deg": 29.38,
+              "shin_hits": 461,
+              "body_hits": 16,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 1,
+              "result": "pass",
+              "t_pass_s": 4.44,
+              "max_tilt_deg": 34.56,
+              "shin_hits": 361,
+              "body_hits": 63,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 2,
+              "result": "pass",
+              "t_pass_s": 4.48,
+              "max_tilt_deg": 36.59,
+              "shin_hits": 380,
+              "body_hits": 70,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 3,
+              "result": "pass",
+              "t_pass_s": 4.46,
+              "max_tilt_deg": 34.59,
+              "shin_hits": 364,
+              "body_hits": 59,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            },
+            {
+              "rep": 4,
+              "result": "pass",
+              "t_pass_s": 4.5,
+              "max_tilt_deg": 35.95,
+              "shin_hits": 327,
+              "body_hits": 58,
+              "dual_switches": 0,
+              "end_active_policy": "rough"
+            }
+          ]
+        }
+      },
+      "timing_ms_per_policy_step": {
+        "mean": 1.35,
+        "p95": 1.897,
+        "count": 5228
+      }
+    }
+  },
+  "total_wall_s": 63.8
+}

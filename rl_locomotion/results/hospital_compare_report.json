@@ -1,0 +1,107 @@
+{
+  "courses": [
+    "C1",
+    "C2",
+    "C3"
+  ],
+  "timeout_s": 120.0,
+  "results": {
+    "mixed_74k": {
+      "policy": "mixed_74k",
+      "sim_stats": {
+        "rtf_samples": 21,
+        "rtf_mean": 0.816,
+        "rtf_min": 0.79,
+        "falls_total": 0,
+        "falls_robot1": 0
+      },
+      "courses": {
+        "C1": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 26.8,
+          "goals_reached": 3,
+          "goals_total": 3,
+          "samples": 134,
+          "max_tilt_deg": 9.94,
+          "p95_tilt_deg": 7.25,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        },
+        "C2": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 21.3,
+          "goals_reached": 2,
+          "goals_total": 2,
+          "samples": 107,
+          "max_tilt_deg": 8.51,
+          "p95_tilt_deg": 5.13,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        },
+        "C3": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 27.3,
+          "goals_reached": 1,
+          "goals_total": 1,
+          "samples": 137,
+          "max_tilt_deg": 9.6,
+          "p95_tilt_deg": 7.25,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        }
+      }
+    },
+    "v3_matched": {
+      "policy": "v3_matched",
+      "sim_stats": {
+        "rtf_samples": 20,
+        "rtf_mean": 0.779,
+        "rtf_min": 0.71,
+        "falls_total": 0,
+        "falls_robot1": 0
+      },
+      "courses": {
+        "C1": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 26.0,
+          "goals_reached": 3,
+          "goals_total": 3,
+          "samples": 130,
+          "max_tilt_deg": 6.28,
+          "p95_tilt_deg": 4.44,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        },
+        "C2": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 20.8,
+          "goals_reached": 2,
+          "goals_total": 2,
+          "samples": 104,
+          "max_tilt_deg": 5.13,
+          "p95_tilt_deg": 4.44,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        },
+        "C3": {
+          "arrived": true,
+          "why": "도착",
+          "sim_time_s": 26.0,
+          "goals_reached": 1,
+          "goals_total": 1,
+          "samples": 130,
+          "max_tilt_deg": 11.76,
+          "p95_tilt_deg": 5.73,
+          "up_z_lt_097_pct": 0.0,
+          "falls_in_course": 0
+        }
+      }
+    }
+  },
+  "total_wall_s": 351.8
+}
