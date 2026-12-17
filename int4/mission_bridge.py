@@ -85,6 +85,7 @@ class Bridge(Node):
         self.explored = False
         self.state = ""
         self.sent = []
+        self.cand_seq = 0
         self.seen = {}
         self.photo = None
         self.map = None
@@ -606,6 +607,7 @@ class Bridge(Node):
     def on_state(self, m):
         if m.data in ("IDLE", "INITIALIZING"):
             self.sent.clear()
+            self.cand_seq = 0
             self.explored = False
         self.state = m.data
 
@@ -634,8 +636,9 @@ class Bridge(Node):
                 continue          # 건물 밖 (깊이가 사람을 지나 벽 너머로 잡힌 것)
             if e["good"] < 3 or (e["good"] < A.min_hits and (c < A.min_conf or time.time() - e["t"] < 2.5)) or any(pid == i or math.dist((x, y), q) < A.merge for i, q in self.sent):
                 continue
+            self.cand_seq += 1
             m = VictimCandidate()
-            m.id = int(pid)
+            m.id = int(self.cand_seq)
             m.pose.header.frame_id = "map"
             m.pose.header.stamp = self.get_clock().now().to_msg()
             m.pose.pose.position.x = x
@@ -650,7 +653,7 @@ class Bridge(Node):
                 m.snapshot.data = j.tobytes()
             self.sent.append((pid, (x, y)))
             self.cand.publish(m)
-            self.get_logger().info(f"후보 {pid} ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")
+            self.get_logger().info(f"후보 {m.id} (track={pid}) ({x:.2f}, {y:.2f}) 신뢰도 {c:.2f} 본 횟수 {p['hits']}")
 
 
 rclpy.init(args=ros)

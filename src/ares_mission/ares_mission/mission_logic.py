@@ -98,10 +98,11 @@ class Victim:
     confirm: str = None       # 관제 판단: SUPPORT · CANCELLED · AUTO_SUPPORT · AUTO_CANCELLED · EXPIRED (None: 판단 없이 지원)
     confidence: float = None
     decided_at: float = None
+    victim_no: int = None     # 사람이 승인(지원)한 요구조자 순번 (1, 2, 3, ...; 취소/만료는 None)
 
     def to_dict(self):
         return {
-            'id': self.victim_id, 'x': self.x, 'y': self.y,
+            'id': self.victim_id, 'victim_no': self.victim_no, 'x': self.x, 'y': self.y,
             'path_distance': self.path_distance, 'decision': self.decision,
             'found_at': self.found_at, 'result': self.result,
             'confirm': self.confirm, 'confidence': self.confidence, 'decided_at': self.decided_at,
@@ -152,6 +153,7 @@ class _Run:
     current: Victim = None
     queue: deque = field(default_factory=deque)
     victims: dict = field(default_factory=dict)
+    approved_seq: int = 0        # 승인(지원)된 요구조자 순번 카운터 (1부터 시작)
     end_time: float = None
     end_reason: str = None
     time_up_at: float = None     # 11번 제한 시간이 된 시각. 이후엔 새 일을 받지 않고 두 로봇 모두 기지로 복귀만
@@ -424,8 +426,10 @@ class MissionCore:
 
     def _support(self, cid, x, y, path_distance, found_at, now, confirm, confidence):
         """Victim 기록 + 보급로봇 대기열에 넣는다 (출동은 부르는 쪽이 _dispatch_next)."""
+        self.run.approved_seq += 1
         v = Victim(cid, x, y, path_distance, SUPPORT, found_at,
-                   confirm=confirm, confidence=confidence, decided_at=now)
+                   confirm=confirm, confidence=confidence, decided_at=now,
+                   victim_no=self.run.approved_seq)
         self.run.victims[cid] = v
         self.run.queue.append(v)
         return v
@@ -474,9 +478,10 @@ class MissionCore:
                                       decided_at=now)
             support, reason = False, f'{who} → 지원 취소'
         elif not self.cfg.robot2_enabled:
+            run.approved_seq += 1
             run.victims[cid] = Victim(cid, c.x, c.y, c.path_distance, SUPPORT, c.found_at,
                                       result='NO_ROBOT2', confirm=label, confidence=c.confidence,
-                                      decided_at=now)
+                                      decided_at=now, victim_no=run.approved_seq)
             support, reason = False, f'{who} 지원 요청 → 보급로봇 없음 (기록만)'
         else:
             self._support(cid, c.x, c.y, c.path_distance, c.found_at, now, label, c.confidence)
@@ -610,8 +615,9 @@ class MissionCore:
         return Command(NAVIGATE, robot, home, '기지 복귀', RETURN)
 
     def _nav_victim(self):
+        v = self.run.current
         return Command(NAVIGATE, ROBOT2, self._r2_goal(),
-                       f'요구조자 {self.run.current.victim_id} 물자 지원', SUPPORT_TASK)
+                       f'요구조자 {v.victim_no or v.victim_id} 물자 지원', SUPPORT_TASK)
 
     # ===================================================== 마무리 · 상태 계산
     def _maybe_finish(self, now):

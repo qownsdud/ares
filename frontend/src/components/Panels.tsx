@@ -259,7 +259,7 @@ export function CandidatesPanel({ store, onDecide }: {
                   : <div className="cand-snap none">사진 없음</div>}
                 <div className="cand-body">
                   <div className="cand-head">
-                    <span className="vid">{c.id}</span>
+                    <span className="vid">{c.victim_no != null ? c.victim_no : (c.status === 'PENDING' ? '?' : '×')}</span>
                     <span className={`cand-status tone-${st.tone}`}>{st.text}</span>
                     <span className="cand-conf" title="AI 신뢰도">{Math.round(c.confidence * 100)}%</span>
                   </div>
@@ -324,7 +324,7 @@ export function CandidateAlert({ store, onDecide }: {
       <div className="cand-alert-head">
         <i className="cand-alert-dot" />
         <strong>요구조자 후보 발견</strong>
-        <span className="vid cand-alert-id">{c.id}</span>
+        <span className="vid cand-alert-id">?</span>
         {others > 0 && <span className="cand-alert-more">확인 대기 {others}건 더</span>}
         <button className="cand-alert-close" aria-label="알림 닫기" title="알림 닫기 (후보 목록에는 남음)"
           onClick={() => setClosed((s) => new Set(s).add(c.id))}>×</button>

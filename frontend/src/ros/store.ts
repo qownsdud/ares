@@ -47,6 +47,8 @@ export interface RobotTask {
 /** /mission/candidates 의 항목 (mission_fsm 이 판단 상태를 관리) */
 export interface Candidate {
   id: number
+  /** 사람이 승인(지원)한 요구조자 순번 (1, 2, 3, ...; 대기/취소는 null) */
+  victim_no?: number | null
   x: number
   y: number
   confidence: number

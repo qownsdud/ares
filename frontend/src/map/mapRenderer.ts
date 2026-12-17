@@ -55,7 +55,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     const off = st.endsWith('CANCELLED') || st === 'EXPIRED'
     const color = st === 'PENDING' ? COLORS.warn : off ? COLORS.text3 : COLORS.victim
     const live = !off
-    drawVictim(ctx, w2c(c.x, c.y), st === 'PENDING' ? `?${c.id}` : c.id, live ? pulse : null, color)
+    const label = c.victim_no != null ? c.victim_no : (st === 'PENDING' ? '?' : '×')
+    drawVictim(ctx, w2c(c.x, c.y), label, live ? pulse : null, color)
   }
   if (store.goal) {
     drawGoal(ctx, store.goal, info, view, false, store.planStatus === 'NO_PATH' ? COLORS.err : COLORS.robot1)

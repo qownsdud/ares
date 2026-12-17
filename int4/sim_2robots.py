@@ -14,7 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
 ap.add_argument("--area", default="part", choices=("part", "full"), help="part = 로비 둘레만 남기고 먼 벽 · 가구를 끔 (test1 과 같음), full = 병원 전체")
-ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand (기본), side (옆으로 누움), prone (엎드림). 비우면 test1 기본 3명")
+ap.add_argument("--people", default="", help="생존자 x,y,yaw[도][,자세];... 자세: stand, stand_wave, sit, sit_wall, crouch, side, prone. 비우면 스폰 시야 밖 현실 배치 5명")
 ap.add_argument("--lidar2", choices=("rtx", "ray"), default="rtx", help="robot2 라이다: rtx (Slamtec) 또는 ray (PhysX 360줄, 가볍다)")
 ap.add_argument("--lidar1", choices=("rtx", "ray"), default="rtx", help="robot1 라이다: rtx (원래 값) 또는 ray (광선 720줄, 30 m, 몸 위 0.47 m 수평. 빠지는 조각이 없다)")
 ap.add_argument("--teleport", action="store_true", help="시험용: /sim/teleport (String \"robotN x y yaw[도]\") 를 받으면 그 로봇을 옮겨 세운다 (DWA 시험 코스, int4/tools/dwa_course.py)")
@@ -31,6 +31,10 @@ ap.add_argument("--bed-fires", type=int, default=5, help="매트리스 위 무�
 ap.add_argument("--bed-fire-seed", type=int, default=None, help="매트리스 선택 재현용 seed (생략하면 실행마다 무작위)")
 ap.add_argument("--fire-positions", default="", help="추가 WispyFire 월드 좌표 x,y,z 목록 (세미콜론으로 구분; z는 표면 높이)")
 ap.add_argument("--thermal-source", type=Path, help="test1 WispyFire corridor scripts")
+ap.add_argument("--policy", choices=("mixed_74k", "v3_matched", "v3_highspec", "flat_sprint", "rough_fast", "dual"), default=os.environ.get("ARES_POLICY", "v3_highspec"), help="Go2 보행 정책 (기본: v3_highspec, 환경변수 ARES_POLICY 로도 지정)")
+ap.add_argument("--light-scale", type=float, default=0.55, help="화재 모드 병원 천장등 밝기 배율 (0~1, 기본 0.55; 천장 조명 메쉬는 유지)")
+ap.add_argument("--headlight", type=float, default=75000.0, help="robot1 전방 카메라 헤드라이트 강도 (원본 15000, 기본 75000)")
+ap.add_argument("--cam3p", default="", help="robot1 3인칭 카메라 ROS 발행 'WxH:skip' (예: 640x360:4 -> /robot1/camera_3p/image_raw)")
 A = ap.parse_args()
 if A.thermal_source:
     if A.no_rgb or A.no_fire or A.fire_test or A.fire_positions:
@@ -63,7 +67,7 @@ import run_go2_hospital_mapping as T1                  # noqa: E402  (여기서 
 import viewport_recorder                               # noqa: E402
 import numpy as np, omni.usd, omni.kit.commands, torch, omni.graph.core as og  # noqa: E401,E402
 import omni.replicator.core as rep                     # noqa: E402
-from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdPhysics  # noqa: E402
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
 from isaacsim.core.api import World                    # noqa: E402
 from isaacsim.core.prims import SingleArticulation     # noqa: E402
 from isaacsim.core.utils.rotations import quat_to_rot_matrix  # noqa: E402
@@ -78,7 +82,7 @@ class Robot:
     def __init__(self, i, spawn):
         self.ns, self.path = f"robot{i}", f"/World/Go2_{i}"; x, y, yaw = spawn; self.spawn = (x, y, math.radians(yaw))
         self.cmd = np.zeros(3, np.float32); self.want = np.zeros(3, np.float32); self.cmd_t = -9.0
-        self.falls = 0; self.trail = []; self.last_fall = -9.0; self.first = True; self.step = 0; self.calm = 99
+        self.falls = 0; self.trail = []; self.last_fall = -9.0; self.first = True; self.step = 0; self.calm = 99; self.tilt_bad = 0
 
     def build(self, stage, world, usd):
         T1.add_reference_to_stage(usd, self.path)
@@ -91,28 +95,45 @@ class Robot:
     @staticmethod
     def quat(yaw): return np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)], np.float32)
 
-    def ready(self):
-        n = list(self.art.dof_names); self.s2m = np.array([n.index(j) for j in T1.MODEL_JOINT_NAMES]); self.m2s = np.array([T1.MODEL_JOINT_NAMES.index(j) for j in n])
-        self.q0 = T1.MOE_DEFAULT_POS[self.m2s]; self.lim = T1.MOE_EFFORT_LIMITS[self.m2s]
+    def ready(self, sq=None):
+        n = list(self.art.dof_names); self.sq = sq; self.runner = None
+        if A.policy != "mixed_74k":
+            for root_p in (str(HERE.parent), str(HERE.parent.parent)):
+                if root_p not in sys.path: sys.path.insert(0, root_p)
+            from rl_locomotion.adapter import PolicyRunner, StandStillGate
+            gate = StandStillGate(calm_steps=10**9 if A.stand_mode == "policy" else 15)
+            self.runner = PolicyRunner(mode=A.policy, dof_names=n, own_prim=self.path, stand_gate=gate)
+            self.q0 = self.runner.default_sim; self.lim = self.runner.effort_sim
+        else:
+            self.s2m = np.array([n.index(j) for j in T1.MODEL_JOINT_NAMES]); self.m2s = np.array([T1.MODEL_JOINT_NAMES.index(j) for j in n])
+            self.q0 = T1.MOE_DEFAULT_POS[self.m2s]; self.lim = T1.MOE_EFFORT_LIMITS[self.m2s]
 
-    def put(self, x, y, yaw):
+    def put(self, x, y, yaw, z=0.42):
         c = self.art.get_articulation_controller(); c.set_gains(kps=np.zeros(12, np.float32), kds=np.zeros(12, np.float32)); c.set_max_efforts(self.lim)
-        self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
-        self.art.set_world_pose(position=np.array([x, y, 0.42]), orientation=self.quat(yaw)); z = np.zeros(3, np.float32)
-        self.art.set_linear_velocity(z); self.art.set_angular_velocity(z); self.art.set_joint_positions(self.q0); self.art.set_joint_velocities(np.zeros(12, np.float32))
-        self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0
+        if self.runner is not None: self.runner.reset(start_standing=(A.stand_mode == "freeze"))
+        else: self.policy = torch.jit.load(str(T1.MIXED_74K_POLICY_PATH), map_location="cpu").eval()
+        self.art.set_world_pose(position=np.array([x, y, z], np.float32), orientation=self.quat(yaw)); z0 = np.zeros(3, np.float32)
+        self.art.set_linear_velocity(z0); self.art.set_angular_velocity(z0); self.art.set_joint_positions(self.q0); self.art.set_joint_velocities(np.zeros(12, np.float32))
+        self.act = np.zeros(12, np.float32); self.target = self.q0.copy(); self.step = 0; self.tilt_bad = 0
 
     def fell(self, pos, yaw):
         t = sim_t(); self.falls += 1; again = t - self.last_fall < 6.0; self.last_fall = t
-        to = (float(pos[0]), float(pos[1]), yaw)
+        to = (float(pos[0]), float(pos[1]), yaw, max(0.42, float(pos[2]) + 0.25))
         if A.fall_reset == "spawn": to = self.spawn
-        elif again and self.trail: to = self.trail[0]             # 금방 또 넘어지면 조금 전 지나온 자리로
+        elif (again or self.runner is not None) and self.trail: to = self.trail[0]  # 안전하게 지나온 직전 지점으로 복귀
         print(f"[FALL] {self.ns} #{self.falls} t={t:.1f} ({pos[0]:.2f},{pos[1]:.2f}) → ({to[0]:.2f},{to[1]:.2f})", flush=True); self.put(*to)
 
     def physics(self):                                            # 원본 on_physics_step 과 같은 계산
         if self.first: self.put(*self.spawn); self.first = False
         if getattr(self, "tp", None): to, self.tp = self.tp, None; self.put(*to); self.cmd[:] = 0; self.want[:] = 0; self.trail = []; return
         q = self.art.get_joint_positions().astype(np.float32); qd = self.art.get_joint_velocities().astype(np.float32)
+        if self.runner is not None:
+            if self.step % 4 == 0:
+                pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat); lv = self.art.get_linear_velocity()
+                self.tilt_bad = self.tilt_bad + 1 if (g[2] > -0.82 and float(np.linalg.norm(lv[:2])) < 0.12) else 0
+                if g[2] > -0.25 or pos[2] < -4.2 or self.tilt_bad >= 150: return self.fell(pos, self.yaw)
+                self.target = self.runner.compute_target(pos, quat, lv, self.art.get_angular_velocity(), q, qd, self.cmd, self.sq)
+            self.art.apply_action(ArticulationAction(joint_efforts=self.runner.compute_effort(q, qd))); self.step += 1; return
         if self.step % 4 == 0:
             pos, quat = self.art.get_world_pose(); g = T1.gravity_from_quat(quat)
             if g[2] > -0.25 or pos[2] < 0.08: return self.fell(pos, self.yaw)
@@ -303,6 +324,9 @@ class Ros:
         if A.step_rays:
             from sensor_msgs.msg import PointCloud2, PointField
             self.PC, self.PF = PointCloud2, PointField; self.rays = n.create_publisher(PointCloud2, "/robot1/step_rays", 2)
+        if A.cam3p:
+            from sensor_msgs.msg import Image
+            self.Img = Image; self.cam3p_pub = n.create_publisher(Image, "/robot1/camera_3p/image_raw", 1)
         for r in robots: n.create_subscription(Twist, f"/{r.ns}/cmd_vel", lambda m, r=r: self.on_cmd(r, m), 1)
         if A.teleport:
             from std_msgs.msg import String
@@ -343,6 +367,15 @@ class Ros:
         if ns == "robot1" and A.lidar1 == "ray": m.range_max = 30.0; m.ranges = np.where(np.isnan(rng), 0.0, np.where(np.isinf(rng), -1.0, rng)).tolist()      # RTX 라이다와 같은 약속: 안 맞음 = -1 (매퍼가 빈칸으로 칠함), 재지 않은 각도 = 0 (아무것도 안 함)
         (self.scan if ns == "robot2" else self.scan1).publish(m)
 
+    def send_cam3p(self, t, rgba):
+        if not self.cam3p_pub.get_subscription_count(): return
+        arr = np.asarray(rgba)
+        if arr.ndim != 3 or arr.shape[2] < 3: return
+        rgb = np.ascontiguousarray(arr[:, :, :3], dtype=np.uint8)
+        m = self.Img(); m.header.stamp = self.stamp(t); m.header.frame_id = "robot1/FollowCam1"
+        m.height, m.width = rgb.shape[:2]; m.encoding = "rgb8"; m.step = m.width * 3; m.data = rgb.tobytes()
+        self.cam3p_pub.publish(m)
+
 
 def follow(sq, view, who, r1, r2, eye):
     """보기용 카메라의 다음 (눈, 목표). 벽 · 천장 뒤로 넘어가면 앞으로 당긴다"""
@@ -352,7 +385,7 @@ def follow(sq, view, who, r1, r2, eye):
     else: f = np.array([math.cos(who.yaw), math.sin(who.yaw), 0]); e = who.pos - 2.4 * f + [0, 0, 1.4]; tg = who.pos + 0.8 * f
     o = tg + [0, 0, 0.3] if view == "both" else who.pos + [0, 0, 0.45]; v = e - o; L = float(np.linalg.norm(v)); v = v / L
     hit = sq.sweep_sphere_closest(0.12, tuple(map(float, o)), tuple(map(float, v)), L) if view[:4] != "fix:" else {"hit": False}
-    if hit["hit"]: e = o + v * max(0.5, hit["distance"] - 0.05)
+    if hit["hit"] and not str(hit.get("collision", "")).startswith("/World/FireAvoidance/"): e = o + v * max(0.5, hit["distance"] - 0.05)
     al = 1.0 if eye is None or np.linalg.norm(e - eye[0]) > 5 else 0.06
     return (e, tg) if eye is None else (eye[0] + al * (e - eye[0]), eye[1] + max(al, 0.12) * (tg - eye[1]))
 
@@ -360,6 +393,11 @@ def follow(sq, view, who, r1, r2, eye):
 def main():
     import hospital_fire_module
     fire_config = hospital_fire_module.load_fire_config(A.fire_config or None)
+    fire_config.setdefault("flow", {})["steps_per_second"] = 50.0  # 50 Hz 렌더와 동기화
+    if not A.no_fire:
+        lcfg = fire_config.setdefault("lighting", {})
+        lcfg["dim_hospital_lights"] = False   # 천장 조명 메쉬(geo_m_light) 숨김 방지
+        lcfg["enable_fog"] = False            # 검은 안개 제거로 Stage Light 시야 확보
     if A.thermal_source:
         fire_config["zones"] = []  # Only the tracked WispyFire effects.
     if not A.no_fire:
@@ -373,6 +411,46 @@ def main():
         hospital_fire_module.apply_flow_rtx_settings(fire_config)
         app.update()
     stage = ctx.get_stage(); far = (-1e4, 1e4); print(f"[SCENE] {T1.prune_hospital_scene(stage, *((far, far) if A.area == 'full' else ()), preserve_flow=A.fire_test)} 개 끔 ({'병원 전체' if A.area == 'full' else '원본과 같은 정리'})", flush=True)
+    # 내려가는 계단(서쪽/북동쪽) 위를 막던 무한 z=0 CollisionPlane 을 계단 구멍이 뚫린 바닥 슬랩들로 교체해 실제 계단 메쉬 콜라이더를 노출
+    gp = stage.GetPrimAtPath("/World/Hospital/GroundPlane/CollisionPlane")
+    if gp and gp.IsValid():
+        gp.SetActive(False)
+        slabs = [(-100.0, 100.0, -100.0, 100.0)]
+        holes = [(-48.35, -42.04, 1.75, 6.97), (10.71, 17.96, 32.25, 36.91), (10.71, 13.36, 30.27, 32.25)]
+        for hx0, hx1, hy0, hy1 in holes:
+            nxt = []
+            for x0, x1, y0, y1 in slabs:
+                if x1 <= hx0 or x0 >= hx1 or y1 <= hy0 or y0 >= hy1:
+                    nxt.append((x0, x1, y0, y1)); continue
+                if x0 < hx0: nxt.append((x0, hx0, y0, y1))
+                if x1 > hx1: nxt.append((hx1, x1, y0, y1))
+                cx0, cx1 = max(x0, hx0), min(x1, hx1)
+                if y0 < hy0: nxt.append((cx0, cx1, y0, hy0))
+                if y1 > hy1: nxt.append((cx0, cx1, hy1, y1))
+            slabs = nxt
+        UsdGeom.Xform.Define(stage, "/World/HospitalFloorCutout")
+        for idx, (x0, x1, y0, y1) in enumerate(slabs):
+            c = UsdGeom.Cube.Define(stage, f"/World/HospitalFloorCutout/Slab_{idx}")
+            c.CreateSizeAttr(1.0); c.GetVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+            xf = UsdGeom.Xformable(c); xf.AddTranslateOp().Set(Gf.Vec3d(0.5 * (x0 + x1), 0.5 * (y0 + y1), -0.10))
+            xf.AddScaleOp().Set(Gf.Vec3f(x1 - x0, y1 - y0, 0.20)); UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+        print(f"[SCENE] 내려가는 계단 2곳 콜라이더 개방 (바닥 슬랩 {len(slabs)}개 교체)", flush=True)
+        # 계단 하단/지하층 에셋 미구현 → 돌출 난간 숨김 + 병원 복도 벽과 동일한 M_Wall_Plaster 재질의 바닥~천장 벽체로 계단 2곳 깔끔하게 밀봉
+        for rail in ("Geo_M_StairsPlaneHalfRail", "Geo_M_StairsPlaneHalfRail2", "Geo_M_StairsPlaneHalfRail3", "Geo_M_StairsPlaneHalfRail4", "Geo_M_StairsPlaneHalfRail5"):
+            rp_ = stage.GetPrimAtPath(f"/World/Hospital/{rail}")
+            if rp_ and rp_.IsValid(): UsdGeom.Imageable(rp_).MakeInvisible(); rp_.SetActive(False)
+        wall_mat_prim = stage.GetPrimAtPath("/World/Hospital/Geo_M1_WallPanelDoor24/Looks/M_Wall_Plaster")
+        if not (wall_mat_prim and wall_mat_prim.IsValid()):
+            wall_mat_prim = next((p for p in stage.Traverse(Usd.TraverseInstanceProxies()) if p.IsA(UsdShade.Material) and p.GetName() == "M_Wall_Plaster"), None)
+        wall_mat = UsdShade.Material(wall_mat_prim) if wall_mat_prim and wall_mat_prim.IsValid() else None
+        UsdGeom.Xform.Define(stage, "/World/StairBlockers")
+        for idx, (x0, x1, y0, y1) in enumerate(((-48.35, -41.95, 1.65, 7.15), (10.65, 18.20, 31.98, 36.95), (10.65, 13.45, 30.15, 32.30))):
+            b = UsdGeom.Cube.Define(stage, f"/World/StairBlockers/Wall_{idx}")
+            b.CreateSizeAttr(1.0)
+            xf = UsdGeom.Xformable(b); xf.AddTranslateOp().Set(Gf.Vec3d(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.55))
+            xf.AddScaleOp().Set(Gf.Vec3f(x1 - x0, y1 - y0, 3.10)); UsdPhysics.CollisionAPI.Apply(b.GetPrim())
+            if wall_mat: UsdShade.MaterialBindingAPI.Apply(b.GetPrim()).Bind(wall_mat)
+        print(f"[SCENE] 내려가는 계단 2곳 복도 동일 재질 벽체 밀봉 완료 (mat={wall_mat_prim.GetPath() if wall_mat_prim else None})", flush=True)
     fire_info = hospital_fire_module.apply_level3_fire(
         stage, config=fire_config, force_enabled=(False if A.no_fire else None),
         preserve_base_flow=A.fire_test,
@@ -382,6 +460,12 @@ def main():
         raise RuntimeError("--fire-positions requires Level 3 fire to be enabled")
     if A.fire_test and FIRE_POSITIONS:
         activate_original_flow_pipeline(stage)
+        flow = stage.GetPrimAtPath("/World/Disaster/FlowFire/flowSimulate_Fire")
+        rate = flow.GetAttribute("stepsPerSecond") if flow and flow.IsValid() else None
+        if rate:
+            with Usd.EditContext(stage, stage.GetSessionLayer()):
+                rate.Set(50.0)
+            print(f"[FIRE] WispyFire layer 0 synced to {rate.Get()} Hz (render=50 Hz)", flush=True)
         print(
             "[FIRE] Original layer-0 FlowFire pipeline kept active; "
             "its original emitters are disabled for the WispyFire camera check",
@@ -423,24 +507,68 @@ def main():
             f"world placements: {FIRE_POSITIONS}",
             flush=True,
         )
+        # 화염은 순수 볼륨 효과라 라이다·깊이·충돌에 보이지 않음 → 투명 PhysX 원기둥 콜라이더로 라이다·SLAM·A*·DWA·Nav2 우회 유도
+        fire_pts = list(FIRE_POSITIONS)
+        if not fire_pts and bed_fire and getattr(bed_fire, "effects", None):
+            for eff in bed_fire.effects:
+                p0 = eff.get("origin") or eff.get("position")
+                if p0 is not None: fire_pts.append((float(p0[0]), float(p0[1]), float(p0[2])))
+        if fire_pts:
+            UsdGeom.Xform.Define(stage, "/World/FireAvoidance")
+            for idx, (fx, fy, _fz) in enumerate(fire_pts):
+                cyl = UsdGeom.Cylinder.Define(stage, f"/World/FireAvoidance/FireCol_{idx}")
+                cyl.CreateRadiusAttr(0.52); cyl.CreateHeightAttr(0.55); cyl.CreateAxisAttr("Z")
+                cyl.GetVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                UsdGeom.Xformable(cyl).AddTranslateOp().Set(Gf.Vec3d(float(fx), float(fy), 0.375))
+                UsdPhysics.CollisionAPI.Apply(cyl.GetPrim())
+            print(f"[FIRE] 화염 회피 투명 콜라이더 {len(fire_pts)}개 배치 (r=0.52m, z=0.10~0.65m)", flush=True)
     fire_lights = hospital_fire_module.collect_fire_lights(stage)
+    if not A.no_fire and 0.0 < float(A.light_scale) < 1.0:
+        for p in stage.Traverse():
+            if str(p.GetPath()).startswith("/World/Hospital/") and (p.IsA(UsdLux.LightAPI) or "Light" in p.GetTypeName()):
+                at = p.GetAttribute("inputs:intensity") or p.GetAttribute("intensity")
+                if at and at.IsValid() and isinstance(at.Get(), (int, float)) and at.Get() > 15.0:
+                    at.Set(float(at.Get()) * float(A.light_scale))
     if not A.no_people:
-        if A.people: T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(A.people.split(";")))
+        people_spec = A.people or "5.05,14.2,90,sit_wall;-4.5,9.55,180,sit;-13.4,14.0,90,crouch;-29.5,7.5,90,stand_wave;18.0,14.5,0,stand"
+        people_items = [p.strip() for p in people_spec.split(";") if p.strip()]
+        T1.HOSPITAL_PEOPLE_SPAWNS = tuple((f"Person_{i+1}", *map(float, p.split(",")[:2]), 0.0, float(p.split(",")[2])) for i, p in enumerate(people_items))
         n_people = T1.spawn_hospital_people(stage, root)
-        for i, p in enumerate(A.people.split(";") if A.people else []):      # 누운 사람: 발은 (x, y) 에 두고 몸만 눕힌다. side = 머리가 yaw 쪽, prone = 머리가 yaw - 90도 쪽
-            pose = (p.split(",") + ["stand"])[3].strip()
-            if pose == "stand": continue
-            ch = T1.UsdGeom.Xformable(stage.GetPrimAtPath(f"/World/HospitalPeople/Person_{i+1}/Character")); old = ch.GetOrderedXformOps(); up = ch.AddTranslateOp(opSuffix="lie"); up.Set(T1.Gf.Vec3d(0, 0, 0.22 if pose == "side" else 0.14)); turn = (ch.AddRotateYOp if pose == "side" else ch.AddRotateXOp)(opSuffix="lie"); turn.Set(90.0); ch.SetXformOpOrder([up, turn, *old])
-        print("[PEOPLE]", n_people, [(round(p[1], 2), round(p[2], 2)) for p in T1.HOSPITAL_PEOPLE_SPAWNS], flush=True)
+        for root_p in (str(HERE.parent), str(HERE.parent.parent)):
+            if root_p not in sys.path: sys.path.insert(0, root_p)
+        from rl_locomotion.person_poses import POSE_PRESETS, apply_person_pose
+        poses_applied = []
+        for i, p in enumerate(people_items):
+            pose = (p.split(",") + ["stand"])[3].strip().lower()
+            char_path = f"/World/HospitalPeople/Person_{i+1}/Character"
+            if pose in POSE_PRESETS:
+                apply_person_pose(stage, char_path, pose)
+            else:
+                ch = T1.UsdGeom.Xformable(stage.GetPrimAtPath(char_path)); old = ch.GetOrderedXformOps(); up = ch.AddTranslateOp(opSuffix="lie"); up.Set(T1.Gf.Vec3d(0, 0, 0.22 if pose == "side" else 0.14)); turn = (ch.AddRotateYOp if pose == "side" else ch.AddRotateXOp)(opSuffix="lie"); turn.Set(90.0); ch.SetXformOpOrder([up, turn, *old])
+            poses_applied.append(pose)
+        print("[PEOPLE]", n_people, [(round(p[1], 2), round(p[2], 2), poses_applied[i]) for i, p in enumerate(T1.HOSPITAL_PEOPLE_SPAWNS)], flush=True)
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 200, rendering_dt=1 / 50)
     robots = [Robot(i + 1, tuple(map(float, s.split(",")))) for i, s in enumerate(A.spawns.split(";"))]
     for r in robots: r.build(stage, world, root + "/Isaac/Robots/Unitree/Go2/go2.usd")
     r1, r2 = robots; a = math.radians(CAMERA_PITCH) / 2                      # 카메라 · 전조등 값은 원본 main() 그대로
-    cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
+    use_shared_vp = bool(A.fire_test or (not A.no_fire and A.view != "split"))
+    shared_product = None
+    if use_shared_vp:
+        from omni.kit.viewport.utility import get_active_viewport
+        viewport = get_active_viewport()
+        if viewport is None: raise RuntimeError("No active viewport is available for Flow fire rendering")
+        shared_product = viewport.get_render_product_path()
+        if not shared_product: raise RuntimeError("Missing Flow viewport render product")
+    cam = world.scene.add(T1.Camera(prim_path=r1.path + "/base/FrontCamera", render_product_path=shared_product, name="cam1", frequency=15, resolution=(320, 240), translation=np.array([0.32, 0, 0.06]),
                                     orientation=np.array([math.cos(a), 0, math.sin(a), 0], np.float32), annotator_device="cpu"))
     cam.set_clipping_range(0.05, 50.0)
     for k, v in (("focalLength", 11.0), ("horizontalAperture", 20.955), ("verticalAperture", 15.716)): cam.prim.GetAttribute(k).Set(v)
-    L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.08); L.CreateIntensityAttr(15000.0)
+    L = UsdLux.SphereLight.Define(stage, r1.path + "/base/FrontCamera/Headlight"); L.CreateRadiusAttr(0.18); L.CreateIntensityAttr(float(A.headlight))
+    cam3p_ann = None; cam3p_op = None; cam3p_skip = 4; cam3p_res = None; eye3p = None
+    if A.cam3p:
+        res_s, skip_s = (A.cam3p.split(":") + ["4"])[:2]; cam3p_res = tuple(map(int, res_s.split("x"))); cam3p_skip = max(1, int(skip_s))
+        c3 = UsdGeom.Camera.Define(stage, "/World/FollowCam1"); c3.CreateFocalLengthAttr(18.0); c3.CreateClippingRangeAttr(Gf.Vec2f(0.05, 1000.0))
+        cam3p_op = UsdGeom.Xformable(c3.GetPrim()).AddTransformOp()
     lid = {}
     for r in robots:
         if (A.lidar1 if r is r1 else A.lidar2) == "ray": continue
@@ -448,25 +576,30 @@ def main():
         lid[r.ns] = rep.create.render_product(str(p.GetPath()), resolution=(128, 128), render_vars=["GenericModelOutput", "RtxSensorMetadata"]).path
     world.reset()
     rgb_render_product = None
-    if A.fire_test:
-        from omni.kit.viewport.utility import get_active_viewport
-        viewport = get_active_viewport()
-        if viewport is None: raise RuntimeError("No active viewport is available for Flow fire rendering")
+    if use_shared_vp:
         viewport.camera_path = cam.prim.GetPath(); viewport.resolution = (320, 240)
         for _ in range(12): app.update()
         rgb_render_product = viewport.get_render_product_path()
         if not rgb_render_product: raise RuntimeError("Go2 Flow RGB viewport render product is unavailable")
-        print(f"[FIRE] Publishing RGB from Flow viewport render product: {rgb_render_product}", flush=True)
+        if cam.get_render_product_path() != rgb_render_product:
+            raise RuntimeError("Camera and viewport render products differ")
+        print(f"[FIRE] RGB and Depth share Flow viewport render product: {rgb_render_product}", flush=True)
     graph(cam, lid, rgb_render_product)
+    if cam3p_res is not None:
+        # world.reset() 이후 생성 + rep.Annotator 직접 발행 (ROS2CameraHelper frameSkipCount 와 Flow 충돌 방지)
+        cam3p_rp = rep.create.render_product("/World/FollowCam1", resolution=cam3p_res)
+        cam3p_ann = rep.AnnotatorRegistry.get_annotator("rgb"); cam3p_ann.attach([cam3p_rp.path])
+        print(f"[CAM3P] /robot1/camera_3p/image_raw ({cam3p_res[0]}x{cam3p_res[1]}, skip={cam3p_skip}, annotator)", flush=True)
     guard = CamGuard(stage, cam.prim)
-    for r in robots: r.ready()
+    from omni.physx import get_physx_scene_query_interface
+    sq = get_physx_scene_query_interface()
+    for r in robots: r.ready(sq)
     # 불 모드: 기본 화면은 앞 카메라 (불 RGB) 라서 robot1 · robot2 를 따라가는 창을 따로 하나씩 띄운다
     wins = [SecondWindow(stage, w, i) for i, w in enumerate(("robot1", "robot2") if A.fire_test else ("robot2",))] if A.view == "split" and not A.headless else []
     win2 = next((w for w in wins if w.who == "robot2"), None) if not A.fire_test else None
     world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
-    from omni.physx import get_physx_scene_query_interface
-    ros = Ros(robots); sq = get_physx_scene_query_interface()
+    ros = Ros(robots)
     if A.thermal_source:
         from thermal_flow import FlowSamples
         samples = FlowSamples(ros.n, "/robot1/camera", CAMERA_PITCH, stage)
@@ -474,7 +607,7 @@ def main():
     if tr: tr.writerow("wall t robot x y z yaw up cmd_vx cmd_vy cmd_wz vx vy wz falls".split())
     sweeps = {**({"robot2": Sweep(sq, r2, 360)} if A.lidar2 == "ray" else {}), **({"robot1": Sweep(sq, r1, 720, z=0.47, rmax=30.0 if A.lidar1 == "ray" else 12.0)} if A.slam_scan or A.lidar1 == "ray" else {})}; ray_ms = 0.0
     floor_rays = FloorRays(sq, r1) if A.step_rays else None; ray2_ms = 0.0
-    print("[READY] 로봇 2대 준비", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
+    print(f"[READY] 로봇 2대 준비 (policy={A.policy})", flush=True); k = 0; eye = None; who = r1; keep = 0.0; log_t = 0.0; w0 = time.time(); s0 = world.current_time; last_w, last_s = w0, s0
     while app.is_running():
         world.step(render=True); k += 1
         if bed_fire:
@@ -487,10 +620,11 @@ def main():
         for r in robots:
             r.read()
             if t - r.cmd_t > 0.5: r.want[:] = 0
-            r.cmd[:] = 0.65 * r.cmd + 0.35 * r.want                # 원본과 같은 부드럽게 하기
-            if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw)])[-6:]
+            al = 0.65 if r.runner is not None else 0.35
+            r.cmd[:] = (1.0 - al) * r.cmd + al * r.want            # mixed_74k 원본(0.35) 유지, RL 정책은 이중 스무딩 완화
+            if k % 25 == 0 and t - r.last_fall > 3 and r.R[2, 2] > 0.95: r.trail = (r.trail + [(float(r.pos[0]), float(r.pos[1]), r.yaw, float(r.pos[2]) + 0.05)])[-6:]
             if tr and k % 10 == 0: tr.writerow([round(time.time(), 2), round(t, 2), r.ns, *[round(float(x), 3) for x in (*r.pos, r.yaw, r.R[2, 2], *r.cmd, *r.v[:2], r.w[2])], r.falls])
-        if A.thermal_source and k % 4 == 0:
+        if A.thermal_source and k % 2 == 0:
             samples.publish(bed_fire.effects, r1, ros.stamp(t))
         ros.publish(t)
         c0 = time.perf_counter()
@@ -508,8 +642,13 @@ def main():
             if np.abs(r2.cmd).max() > 0.05: who = r2; keep = t
             elif t - keep > 3: who = r1
         elif view in ("robot1", "robot2"): who = r1 if view == "robot1" else r2
-        if not A.fire_test:
+        if not use_shared_vp:
             eye = follow(sq, view, who, r1, r2, eye); set_camera_view(eye=eye[0], target=eye[1], **({"viewport_api": win2.main} if win2 else {}))
+        if cam3p_op is not None:
+            eye3p = follow(sq, "robot1", r1, r1, r2, eye3p)
+            cam3p_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye3p[0]), Gf.Vec3d(*eye3p[1]), Gf.Vec3d(0.0, 0.0, 1.0)).GetInverse())
+            if cam3p_ann is not None and k % cam3p_skip == 0:
+                ros.send_cam3p(t, cam3p_ann.get_data())
         for w in wins: w.eye = follow(sq, view, r1 if w.who == "robot1" else r2, r1, r2, w.eye); set_camera_view(eye=w.eye[0], target=w.eye[1], camera_prim_path=w.cam, viewport_api=w.api)
         if now - log_t > 5:
             wt = time.time(); print(f"[SIM] t={t:.0f} RTF={(now-last_s)/(wt-last_w):.2f} " + " | ".join(f"{r.ns} ({r.pos[0]:.2f},{r.pos[1]:.2f}) cmd=({r.cmd[0]:.2f},{r.cmd[1]:.2f},{r.cmd[2]:.2f}) 넘어짐 {r.falls}" for r in robots) + f" | 광선 {ray_ms / max(k, 1):.1f} ms/프레임" + (f" | 바닥 광선 {ray2_ms / max(k, 1):.1f} ms/프레임" if floor_rays is not None else ""), flush=True); log_t = now; last_w, last_s = wt, now

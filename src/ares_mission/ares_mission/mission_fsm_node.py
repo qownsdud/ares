@@ -399,7 +399,7 @@ class MissionFsmNode(Node):
                             'auto_in_s': (max(0.0, t - (now - c.found_at)) if t > 0 else None),
                             'auto_action': self.core.cfg.confirm_timeout_action})
             for v in run.victims.values():
-                out.append({'id': v.victim_id, 'x': v.x, 'y': v.y, 'confidence': v.confidence,
+                out.append({'id': v.victim_id, 'victim_no': v.victim_no, 'x': v.x, 'y': v.y, 'confidence': v.confidence,
                             'path_distance': v.path_distance, 'status': v.confirm or 'DIRECT',
                             'decision': v.decision, 'result': v.result,
                             'reported': v.victim_id not in run.holds})
