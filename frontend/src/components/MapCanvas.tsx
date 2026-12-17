@@ -100,26 +100,33 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
     return () => ro.disconnect()
   }, [fit])
 
-  // 그리기 루프
+  // 그리기 루프 (평시 15 FPS 상한, 드래그/줌/목표 지정 시에는 즉시 반응)
+  const interactionAt = useRef(0)
+  const touchInteract = () => { interactionAt.current = performance.now() }
   useEffect(() => {
     let raf = 0
+    let lastDraw = 0
     const loop = (t: number) => {
-      const canvas = canvasRef.current
-      const ctx = canvas?.getContext('2d')
-      if (canvas && ctx && size.current.w > 0) {
-        const seq = store.map?.seq ?? 0
-        if (seq !== lastMapSeq.current) {
-          if (lastMapSeq.current === 0) autoFit.current = true // 첫 지도는 전체 보기
-          lastMapSeq.current = seq
-          if (autoFit.current) fit()
+      const interval = t - interactionAt.current < 300 ? 16 : 66
+      if (t - lastDraw >= interval) {
+        lastDraw = t
+        const canvas = canvasRef.current
+        const ctx = canvas?.getContext('2d')
+        if (canvas && ctx && size.current.w > 0) {
+          const seq = store.map?.seq ?? 0
+          if (seq !== lastMapSeq.current) {
+            if (lastMapSeq.current === 0) autoFit.current = true // 첫 지도는 전체 보기
+            lastMapSeq.current = seq
+            if (autoFit.current) fit()
+          }
+          const dpr = canvas.width / size.current.w
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          renderMap(ctx, {
+            store, view: view.current, width: size.current.w, height: size.current.h, timeMs: t,
+            draftGoal: draftGoal.current,
+            fallback: store.mapSource === 'official' && officialImage ? { image: officialImage, info: OFFICIAL_MAP_INFO } : null,
+          })
         }
-        const dpr = canvas.width / size.current.w
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        renderMap(ctx, {
-          store, view: view.current, width: size.current.w, height: size.current.h, timeMs: t,
-          draftGoal: draftGoal.current,
-          fallback: store.mapSource === 'official' && officialImage ? { image: officialImage, info: OFFICIAL_MAP_INFO } : null,
-        })
       }
       raf = requestAnimationFrame(loop)
     }
@@ -133,6 +140,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
     if (!canvas) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      touchInteract()
       const r = canvas.getBoundingClientRect()
       zoom(Math.pow(1.0015, -e.deltaY), e.clientX - r.left, e.clientY - r.top)
     }
@@ -182,6 +190,7 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.button !== 1 && e.button !== 2) return
+            touchInteract()
             e.currentTarget.setPointerCapture(e.pointerId)
             const p = local(e)
             if (e.button !== 0) {
@@ -197,8 +206,10 @@ export function MapCanvas({ store, onGoal, onMapSource }: Props) {
           onPointerMove={(e) => {
             const p = local(e)
             if (goalStart.current) {
+              touchInteract()
               draftGoal.current = goalFromDrag(goalStart.current, p, info(), view.current, GOAL_MIN_DRAG_PX)
             } else if (drag.current) {
+              touchInteract()
               autoFit.current = false
               view.current = {
                 ...view.current,

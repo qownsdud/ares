@@ -177,7 +177,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .map-warning {
   position: absolute; top: 52px; left: 50%; transform: translateX(-50%); padding: 7px 14px;
   border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text);
-  background: rgba(240, 97, 109, 0.2); border: 1px solid var(--err); backdrop-filter: blur(6px);
+  background: rgba(240, 97, 109, 0.28); border: 1px solid var(--err);
 }
 
 /* ---- 오른쪽 ----------------------------------------------------------- */
