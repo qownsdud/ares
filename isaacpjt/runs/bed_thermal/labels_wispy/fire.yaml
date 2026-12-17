@@ -1,4 +1,0 @@
-path: /home/rokey/ares/isaacpjt/runs/bed_thermal/labels_wispy
-train: images/train
-val: images/val
-names: [fire]

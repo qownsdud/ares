@@ -1,2 +1,0 @@
-L=~/ares_logs/int4slam/$1; for k in slam_eval map_film perf_log; do p=$(pgrep -f "^python3 .*$k.py.* ?$L"); [ -n "$p" ] && kill -INT $p; done; python3 -c "import time;time.sleep(3)"
-p=$(pgrep -f "^python3 int4/run.py --log $L "); [ -n "$p" ] && kill -INT $p; for i in $(seq 30); do [ -n "$p" ] && kill -0 $p 2>/dev/null || break; python3 -c "import time;time.sleep(1)"; done; tmux kill-session -t int4slam 2>/dev/null; echo "GPU:"; nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader

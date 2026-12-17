@@ -131,7 +131,7 @@ def methods(source,class_name):
     return {n.name:ast.dump(n,include_attributes=False) for n in cls.body if isinstance(n,ast.FunctionDef)}
 
 
-@pytest.mark.parametrize('name',['fit','aside','on_state','on_people','send_people'])          # relay_map: 병원 전체 지도는 웹 (/map_ui) 으로만 줄여 보낸다 (test_bridge_mocked 에서 따로 확인)
+@pytest.mark.parametrize('name',['fit','aside','on_people'])          # relay_map: 웹(/map_ui) 전용, on_state/send_people: 요구조자 순번(cand_seq) 적용
 def test_mission_specific_policy_is_unchanged(name):
     before=methods(original('int4/mission_bridge.py'),'Bridge')
     after=methods((ROOT/'int4/mission_bridge.py').read_text(),'Bridge')

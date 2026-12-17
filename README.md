@@ -98,28 +98,39 @@
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
 | `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run dev` |
-| `int4` | Isaac 로봇 2대 통합 실행. 기본값: Nav2 이동 + SCOPE 탐색 + SLAM on + 병원 전체 + 시간 제한 없음 + 불 맵 + YOLO recall — [RUN_INT4.md](RUN_INT4.md), 설치 · 남은 문제는 [int4/VERSION2.md](int4/VERSION2.md) | `python3 int4/run.py` |
-| `isaacpjt` | Isaac Sim 씬·정책·standalone 스크립트 (colcon 제외) | `isaacpjt/scripts/*.sh` |
+| `int4` | Isaac 로봇 2대 통합 실행 (`sim_2robots.py` · `run.py` · `mission_bridge.py` · SCOPE + DWA + SLAM) | `./run_ares.sh` 또는 `python3 int4/run.py` |
+| `rl_locomotion` | 최종 RL 보행 정책(`policy_v3_highspec.pt`, 96.02/100) · 어댑터(회전 안정화/계단 회전 방지) · 요구조자 5종 포즈 · 3카메라 통합 뷰어 · 무깜빡임 열화상 브리지 *(상세 학습 기록은 `rl` 브랜치)* | `./run_ares.sh` 자동 연동 |
+| `isaacpjt` | Isaac Sim 병원 씬·화재·열화상 핵심 에셋/스크립트 (colcon 제외) | `sim_2robots.py` 내부 호출 |
+
+### 🚀 최종 원클릭 실행 (3카메라 + `v3_highspec` + 열화상 + 관제 웹)
+
+```bash
+./run_ares.sh
+```
+- **자동 기동**: Headless Isaac Sim(`policy_v3_highspec.pt`, 화염 회피 콜라이더 7곳, 계단 벽체 밀봉 2곳, 현실 포즈 요구조자 5명) + 무깜빡임 열화상 + 3카메라 통합 창(`GO2 Tri-View`) + 관제 웹(`http://localhost:5175/`).
+- **관제 요구조자 번호**: 사람이 승인(지원)한 첫 요구조자부터 `1 ~ 5`번 순차 부여(대기 `?`, 취소 `×`).
+- **브랜치 안내**: `main`(최종 정리본), `rl`(RL 학습 스크립트 · `EXPERIMENTS.md` · 벤치마크 JSON · 체크포인트), `version4`/`version5`(이전 마일스톤 스냅샷).
 
 <details>
 <summary>📦 디렉터리 구성 펼쳐보기</summary>
 
 ```text
 ares/
+├── run_ares.sh                 # 최종 원클릭 실행 스크립트 (3카메라 + v3_highspec + 열화상 + 관제웹)
+├── rl_locomotion/              # 최종 RL 보행 정책 · 어댑터 · 5종 포즈 · 3카메라 뷰어 · 열화상 브리지 (COLCON_IGNORE)
 ├── frontend/                   # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
-├── src/                      # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
-│   ├── ares_interfaces/      # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
-│   ├── ares_mission/         # mission_fsm · robot_task_server · mission_recorder · 가짜 탐지 · 라이다 · 매퍼
-│   │   ├── config/           # mission.yaml (Isaac) · mission_demo.yaml · mission_carter_hospital.yaml (공식 병원)
-│   │   ├── launch/           # mission_demo · hospital_demo · mission_real · control_station
-│   │   └── maps/             # carter_hospital_navigation.{yaml,png} (NVIDIA 공식 병원 지도)
-│   ├── ares_planning/        # path_planner (A*) · grid_map · path_utils
-│   └── ares_control/         # path_follower (Pure Pursuit) · fake_go2
-├── int4/                     # Isaac 2대 통합 실행 · SLAM 기록 · 도구
-├── isaacpjt/                 # Isaac Sim 씬 · 정책 · 스크립트 (COLCON_IGNORE, Isaac 내장 Python 3.11)
-├── docs/                     # 다이어그램 · 화면 캡처 (images/)
-├── build/ install/ log/      # colcon 산출물 (커밋하지 않음)
-└── RUN_INT4.md               # int4 실행 안내
+├── src/                        # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
+│   ├── ares_interfaces/        # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
+│   ├── ares_mission/           # mission_fsm (승인 요구조자 1~5 순번) · robot_task_server · mission_recorder
+│   │   ├── config/             # mission.yaml (Isaac) · mission_demo.yaml · mission_carter_hospital.yaml
+│   │   ├── launch/             # mission_demo · hospital_demo · mission_real · control_station
+│   │   └── maps/               # carter_hospital_navigation.{yaml,png}
+│   ├── ares_planning/          # path_planner (A*) · grid_map · path_utils
+│   └── ares_control/           # path_follower (Pure Pursuit) · fake_go2
+├── int4/                       # Isaac 2대 통합 실행 · 탐색 · 브리지 · 설정
+├── isaacpjt/                   # Isaac Sim 병원 씬 · 에셋 · 화재/열화상 핵심 스크립트 (COLCON_IGNORE)
+├── docs/                       # 다이어그램 · 설계/실행 문서
+└── tests/                      # 단위/통합 테스트
 ```
 
 </details>
