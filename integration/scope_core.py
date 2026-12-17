@@ -179,6 +179,18 @@ class ScopePlanner:
     def _end(s, t, why):
         g = s.goal; s.log(f"[SCOPE #{s.n:03d}] 끝: {why} ({t - g['t']:.1f}초)"); s.events.append((t, s.n, "end", why, *g["view"][:3], g["kind"])); s.goal = None; s.path = []
 
+    def status(s, origin):
+        """탐색 끝 이유 (E46). origin = 전체 지도 (원점 x, 원점 y, 칸 크기).
+        다 봄 = 남은 활성 노드 0 · 블랙리스트 0 · 포기 칸 0 · 안 본 곳 retry_unseen (5 m2) 이하, 그 밖은 포기 포함 끝. 포기한 곳 = 블랙리스트 + 포기 칸 덩어리 가운데"""
+        ox, oy, res = origin; f = s.f; dead = (s.visits >= s.c["visit_max"]) if s.visits is not None else np.zeros((1, 1), bool)
+        spots = [[round(float(x), 2), round(float(y), 2)] for x, y in s.black]
+        if dead.any():
+            n, _, _, C = cv2.connectedComponentsWithStats(dead.astype(np.uint8), connectivity=8); spots += [[round(float(ox + (cx + .5) * res), 2), round(float(oy + (cy + .5) * res), 2)] for cx, cy in C[1:n]]
+        active = len(f.active) if f is not None else 0; left = float(f.left) if f is not None else 0.0; dead_m2 = float(dead.sum() * res * res)
+        seen = active == 0 and not s.black and dead_m2 == 0 and left <= s.c["retry_unseen"]
+        return dict(reason="all_seen" if seen else "gave_up", left_m2=round(left, 1), area_m2=round(float(f.area) if f is not None else 0.0, 1), active_n=active,
+                    blacklist_n=len(s.black), dead_m2=round(dead_m2, 2), dead_cells=int(dead.sum()), retry_used=bool(s.again), spots=spots)
+
     def _give_up(s, full, xy):          # 가서 봤는데 (또는 볼 자리가 없는데) 남은 frontier 칸에 한 번씩 더한다
         ox, oy, res = full
         if len(xy): m = np.zeros(s.visits.shape, np.uint8); m[((xy[:, 1] - oy) / res).astype(int), ((xy[:, 0] - ox) / res).astype(int)] = 1; s.visits += cv2.dilate(m, np.ones((5, 5), np.uint8))

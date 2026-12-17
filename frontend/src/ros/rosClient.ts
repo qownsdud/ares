@@ -1,4 +1,5 @@
 import { MAP_SOURCE_LABEL, type MapSource } from '../config/mapSource'
+import { exploreStatusText, parseExploreStatus } from '../config/exploreStatus'
 import { Ros, Service, Topic } from 'roslib'
 import { stateLabel } from '../config/missionStates'
 import { planStatusView } from '../config/planStatus'
@@ -306,6 +307,14 @@ export class RosClient {
       } catch {
         // 형식이 다르면 무시
       }
+    })
+    this.sub<StringMsg>(ros, TOPICS.exploreStatus, (m) => {
+      const e = parseExploreStatus(m.data)
+      if (!e) return
+      s.exploreStatus = e
+      const t = exploreStatusText(e)
+      s.addLog(t.tone === 'ok' ? 'ok' : 'warn', t.text, 1)
+      s.notify()
     })
     this.sub<StringMsg>(ros, TOPICS.missionCandidates, (m) => {
       try {

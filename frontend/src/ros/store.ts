@@ -1,4 +1,5 @@
 import { resolveMapSource, type MapSource } from '../config/mapSource'
+import type { ExploreStatus } from '../config/exploreStatus'
 import { useEffect, useState } from 'react'
 import { ROBOT_NAMES } from '../config/robots'
 import { ODOM_TIMEOUT_MS, VICTIM_MATCH_DIST_M } from '../config/rosNames'
@@ -117,6 +118,8 @@ export class AresStore {
   readiness: Readiness | null = null
   /** 후보 목록 (mission_fsm 기준) */
   candidates: Candidate[] = []
+  /** SCOPE 탐색 끝 이유 (없으면 null: 아직 탐색 중이거나 SCOPE 가 아님) */
+  exploreStatus: ExploreStatus | null = null
   /** 후보 id → 스냅샷 data URL (/victim/candidate 에서) */
   thermalPair: { src: string; received: number } | null = null
   snapshots = new Map<number, string>()
@@ -171,6 +174,7 @@ export class AresStore {
   clearMissionView(): void {
     this.tracker.clear()
     this.candidates = []
+    this.exploreStatus = null
     this.snapshots.clear()
     this.reports.clear()
     for (const r of Object.values(this.robots)) {

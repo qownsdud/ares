@@ -75,6 +75,9 @@ h2 { font-size: 14px; color: #0f172a; font-weight: 650; letter-spacing: -.2px; }
 .map-panel { grid-area: auto; display: flex; flex-direction: column; }
 .map-heading { display: flex; align-items: center; gap: 10px; padding: 7px 12px; min-height: 45px; border-bottom: 1px solid var(--line); }
 .map-heading h2 { font-size: 13px; margin-right: auto; white-space: nowrap; }
+.explore-status { font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+.explore-status.ok { background: #dcfce7; color: #15803d; }
+.explore-status.warn { background: #ffedd5; color: #b45309; }
 .map-source-tabs { display: flex; background: #f1f5f9; padding: 2px; border-radius: 6px; gap: 2px; }
 .map-source-tabs button { background: transparent; border: 0; border-radius: 4px; padding: 6px 8px; font-size: 11px; color: #475569; white-space: nowrap; cursor: pointer; }
 .map-source-tabs button[aria-pressed=true] { background: #1d4ed8; color: #fff; }

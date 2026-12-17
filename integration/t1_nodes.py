@@ -72,6 +72,9 @@ if kind == "mapper":
                 super().__init__(*a, **k)
                 self.step = np.zeros((self._h, self._w), np.float32) if STEP else None          # 딛을 수 있는 칸 판단 (--step-layer, 기본 끔)
                 self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
+                LOW = STEP and os.environ.get("INT4_STEP_LOW", "") not in ("", "0")         # --dwa-low-cost: 주변보다 0.05~0.12 m 높은 낮은 칸도 쌓아 높이와 함께 낸다
+                self.low = np.zeros((self._h, self._w), np.float32) if LOW else None
+                self.low_h = np.zeros((self._h, self._w), np.float32) if LOW else None
                 if STEP:
                     self.get_logger().info("[STEP] 딛을 수 있는 칸 판단 켬: 자기 칸 − 0.15 m 안 하위 5% > 0.12 m, 2.0 m 안 점, 두 장 이상 → 100")
                 self.step_at = None
@@ -150,7 +153,8 @@ if kind == "mapper":
                 gx = np.floor((P[0][keep] - self._x_min) * self._inv_res).astype(np.int64)
                 gy = np.floor((P[1][keep] - self._y_min) * self._inv_res).astype(np.int64)
                 inb = (gx >= 0) & (gx < self._w) & (gy >= 0) & (gy < self._h)
-                sy, sx, oy, ox = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts)
+                R = step_layer.frame_step_cells(gx[inb], gy[inb], P[2][keep][inb], dist[keep][inb], res=self._res, min_pts=min_pts, with_rise=self.low is not None)
+                sy, sx, oy, ox = R[:4]
                 if self.step_dump is not None:
                     w2 = dist[keep][inb] <= 2.0
                     self.step_dump.append((self._now_sec(), bx, by, gx[inb][w2].astype(np.int32), gy[inb][w2].astype(np.int32), P[2][keep][inb][w2].astype(np.float32), dist[keep][inb][w2].astype(np.float32), src))
@@ -159,6 +163,12 @@ if kind == "mapper":
                     self.step_wait_ms = getattr(self, "step_wait_ms", 0.0) + (time.perf_counter() - t1) * 1000
                     self.step[sy, sx] = np.clip(self.step[sy, sx] + step_layer.HIT, step_layer.LO, step_layer.HI)
                     self.step[oy, ox] = np.clip(self.step[oy, ox] - step_layer.MISS, step_layer.LO, step_layer.HI)
+                    if self.low is not None:          # 낮은 칸: 막힘과 같은 쌓기 (두 장 이상), 높이는 마지막 값
+                        lo = R[4] > step_layer.LOW_RISE
+                        ly, lx = oy[lo], ox[lo]
+                        self.low[ly, lx] = np.clip(self.low[ly, lx] + step_layer.HIT, step_layer.LO, step_layer.HI)
+                        self.low_h[ly, lx] = R[4][lo]
+                        self.low[oy[~lo], ox[~lo]] = np.clip(self.low[oy[~lo], ox[~lo]] - step_layer.MISS, step_layer.LO, step_layer.HI)
                     self._depth_seen[sy, sx] = True
                     self._depth_seen[oy, ox] = True
                     self.grow(bx, by, 2.5)
@@ -178,11 +188,26 @@ if kind == "mapper":
                 r = int(3.0 * self._inv_res)
                 i, j = int((by - self._y_min) * self._inv_res), int((bx - self._x_min) * self._inv_res)
                 i0, j0 = max(0, i - r), max(0, j - r)
+                win = (slice(i0, i + r + 1), slice(j0, j + r + 1))
                 with self._lock:
-                    yy, xx = np.nonzero(self.step[i0:i + r + 1, j0:j + r + 1] >= step_layer.OCC)
+                    blk = self.step[win] >= step_layer.OCC
+                    yy, xx = np.nonzero(blk)
+                    if self.low is not None:
+                        ly, lx = np.nonzero((self.low[win] >= step_layer.OCC) & ~blk)
+                        lh = self.low_h[win][ly, lx]
                 xy = np.column_stack((self._x_min + (xx + j0 + 0.5) * self._res, self._y_min + (yy + i0 + 0.5) * self._res))
-                xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
-                self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
+                if self.low is None:
+                    xy = xy[np.hypot(xy[:, 0] - bx, xy[:, 1] - by) <= 3.0].astype(np.float32)
+                    self.step_pub.publish(self.step_msg(data=xy.ravel().tolist()))
+                    return
+                # --dwa-low-cost: (x, y, 높이) 세 개씩. 막힌 칸은 높이 1.0 (> 0.12), 낮은 칸은 0.05~0.12. layout 이름 "xyh" 로 알린다
+                lxy = np.column_stack((self._x_min + (lx + j0 + 0.5) * self._res, self._y_min + (ly + i0 + 0.5) * self._res))
+                xyh = np.vstack((np.column_stack((xy, np.ones(len(xy)))), np.column_stack((lxy, lh))))
+                xyh = xyh[np.hypot(xyh[:, 0] - bx, xyh[:, 1] - by) <= 3.0].astype(np.float32)
+                from std_msgs.msg import MultiArrayDimension
+                m = self.step_msg(data=xyh.ravel().tolist())
+                m.layout.dim = [MultiArrayDimension(label="xyh", size=len(xyh), stride=3)]
+                self.step_pub.publish(m)
 
             def save_map_files(self, tag="latest"):
                 out = super().save_map_files(tag)
@@ -289,6 +314,44 @@ elif kind == "people":
         import ultralytics
         _pred = ultralytics.YOLO.predict
         ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
+    if "--thermal-gate" in sys.argv:    # YOLO 박스마다 열화상 (go2_thermal_ros.py, 같은 RGB 시각) 에서 사람 체온 화소 비율을 보고 모자라면 버린다 (thermal_gate.py)
+        import collections
+        import numpy as np
+        import thermal_gate as TG
+        k = sys.argv.index("--thermal-gate"); TMIN, TMAX, RATIO = (float(v) for v in sys.argv[k + 1:k + 4]); del sys.argv[k:k + 4]
+        from sensor_msgs.msg import Image as _Img
+
+        class ThermalGated(M.HospitalPersonMapper):
+            def __init__(self, *a, **q):
+                super().__init__(*a, **q)
+                self.temps = collections.deque(maxlen=12); self.rgb_t = 0.0; self.tn = [0, 0, 0]
+                self.tlog = open(OUT / "thermal_gate.csv", "a"); self.tlog.write("t,conf,ratio,temp_c,ok,x0,y0,x1,y1\n")
+                self.create_subscription(_Img, "/robot1/camera/thermal/temperature", self._on_temp, 5)
+                model, gate = self._model, self
+                class Gated:            # predict 결과에서 사람 온도가 모자란 박스를 뺀다. 나머지 (깊이 · 지도 핀) 는 원본 그대로
+                    def __getattr__(_, n): return getattr(model, n)
+                    def predict(_, frame, **q):
+                        r = model.predict(frame, **q); return [gate._gate(r[0], frame.shape[1], frame.shape[0])]
+                self._model = Gated()
+                self.get_logger().info(f"[THERMAL-GATE] 박스 안 {TMIN:.0f} ~ {TMAX:.0f} 도 화소가 {RATIO:.0%} 넘는 YOLO 박스만 사람 후보로")
+
+            def _on_temp(self, m):
+                self.temps.append((m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, np.frombuffer(m.data, np.float32).reshape(m.height, m.width).copy()))
+
+            def _on_rgb(self, msg):
+                self.rgb_t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9; super()._on_rgb(msg)
+
+            def _gate(self, r, w, h):
+                if r.boxes is None or not len(r.boxes): return r
+                T = TG.nearest(list(self.temps), self.rgb_t); keep = []
+                for i, (b, c) in enumerate(zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist())):
+                    ratio, tc = TG.box_person_ratio(T, b, w, h, TMIN, TMAX) if T is not None else (None, None); ok = TG.is_person(ratio, RATIO)
+                    self.tn[0] += 1; self.tn[1 if ok else 2] += 1
+                    self.tlog.write(f"{self.rgb_t:.2f},{c:.3f},{'' if ratio is None else f'{ratio:.3f}'},{'' if tc is None else f'{tc:.1f}'},{int(ok)},{b[0]:.0f},{b[1]:.0f},{b[2]:.0f},{b[3]:.0f}\n"); self.tlog.flush()
+                    if ok: keep.append(i)
+                    else: self.get_logger().info(f"[THERMAL-GATE] 버림: YOLO {c:.2f}, 사람 온도 화소 {'열화상 없음' if ratio is None else f'{ratio:.0%}'} (박스 {self.tn[0]}개 중 통과 {self.tn[1]} · 버림 {self.tn[2]})")
+                return r[keep]
+        M.HospitalPersonMapper = ThermalGated
 elif kind == "planner":
     import go2_global_planner as M
 
