@@ -7,7 +7,7 @@
 - 원래 기록에 없고 이 정리에서 판단한 것은 **추정**, 로그에서 직접 계산한 것은 **(이 정리에서 계산)** 으로 표시했습니다.
 - 경로
   - `~/ares_logs/...`, `~/ares_media/...` : 이 정리를 만든 PC (PC A) 의 로그 · 영상. 저장소에 없습니다.
-  - `~/ares_share/videos/...` : 공유용으로 줄인 영상 사본 (원본은 그대로).
+  - 공유용으로 줄인 영상 사본은 GitHub Release [`docs-videos-20261217`](https://github.com/YunYeong89/rokey-project2-test/releases/tag/docs-videos-20261217) 에 있습니다 (14장). 원본 경로는 PC A 기준.
   - `int4/...` : 저장소 경로. **실험 README 상당수가 이 브랜치 (version3 기준) 에 없습니다.** 카드에 브랜치를 함께 적었습니다 (E15~E29: `feature/int4-bench`, E20: 태그 `int4-nav2explore-1213`, E34 · E35: `personal/backup/20261215/...`, E41 · E43 · E44 · E45: `origin/feature/dwa-lowcost`).
   - README 의 그림 · 영상 링크 상당수는 개인 저장소 GitHub Release (`int4-slam-20261213`, `int4-night2-20261213`, `night-20261215`, `policy-20261214`, `perception-20261215`) 에 있습니다.
 - 브랜치 약칭: **v3** = `origin/version3`, **main** = `origin/main`, **lowcost** = `origin/feature/dwa-lowcost` (12/17 푸시, `052f745e`), **thermal** = `feature/thermal` (푸시 전).
@@ -1712,37 +1712,37 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 
 ## 14. 대표 영상
 
-실험마다 1개. 길이는 `ffprobe` 로 잰 원본 길이 [s] (4배속 영상은 시뮬 시간이 아님). 원본은 그대로 두고, 공유용 사본은 H.264 (veryfast, CRF 28, 가로 최대 1280, 소리 없음) 로 줄였습니다. 영상은 저장소에 넣지 않습니다.
+실험마다 1개. 길이는 `ffprobe` 로 잰 원본 길이 [s] (4배속 영상은 시뮬 시간이 아님). 원본은 그대로 두고, 공유용 사본 (Release [`docs-videos-20261217`](https://github.com/YunYeong89/rokey-project2-test/releases/tag/docs-videos-20261217)) 은 H.264 (veryfast, CRF 28, 가로 최대 1280, 소리 없음) 로 줄였습니다. 영상은 저장소에 넣지 않습니다.
 
-| 실험 | 원본 | 길이 [s] | 보여 주는 것 | 공유 사본 |
+| 실험 | 원본 | 길이 [s] | 보여 주는 것 | 공유 사본 (Release 다운로드) |
 |---|---|---|---|---|
-| E07 | `~/ares_logs/int4slam/shadow3/isaac.mp4` | 539.1 | 그림자 모드 전체 주행 (SLAM 전용 광선 라이다, 2/3 찾음, 카메라 · 화면 녹화) | `~/ares_share/videos/E07_shadow3_isaac.mp4` |
-| E12 | `~/ares_logs/int4slam/S2_run1/isaac.mp4` | 249.0 | 범위 · 깊이 가짜 벽 고친 뒤 전체 주행 (178 s 완료) | `~/ares_share/videos/E12_S2_run1_isaac.mp4` |
-| E13 | `~/ares_logs/int4slam/S3_rayA_film/isaac.mp4` | 288.8 | robot1 광선 라이다 전체 주행, 배치 A, 3/3, 231 s | `~/ares_share/videos/E13_S3_rayA_film_isaac.mp4` |
-| E14 | `~/ares_logs/int4slam/S4_onA_film/isaac.mp4` | 270.6 | --slam on 전체 주행, 배치 A, 3/3, 215 s | `~/ares_share/videos/E14_S4_onA_film_isaac.mp4` |
-| E15 | `~/ares_media/int4night2/S5_forced_recheck_full_run1.mp4` | 93.1 | 일부러 일으킨 다시 보러 가기 (Isaac + 웹, 4배속) | `~/ares_share/videos/E15_S5_forced_recheck_full_run1.mp4` |
-| E16 | `~/ares_media/int4night2/S6_finetuned_lying_full_run1.mp4` | 99.8 | 미세조정 YOLO, 배치 A (서기 · 옆 · 엎드림, 3/3) | `~/ares_share/videos/E16_S6_finetuned_lying_full_run1.mp4` |
-| E17 | `~/ares_media/int4night2/R_random_seed5_full.mp4` | 78.9 | 무작위 씨앗 5 전체 주행 (4배속) | `~/ares_share/videos/E17_R_random_seed5_full.mp4` |
-| E19 | `~/ares_media/int4night2/S8_two_sessions_full_run1.mp4` | 88.0 | 두 묶음으로 나눠 실행한 전체 주행 (4배속) | `~/ares_share/videos/E19_S8_two_sessions_full_run1.mp4` |
-| E20 | `~/ares_media/int4night2/S9_explore_nav2_run5.mp4` | 88.7 | Nav2 탐색 이동 (비교 짝: S9_explore_dwa_run2.mp4, 4배속) | `~/ares_share/videos/E20_S9_explore_nav2_run5.mp4` |
-| E23 | `~/ares_media/int4night2/S12_launch_two_sessions.mp4` | 73.6 | launch 두 묶음 전체 주행 (4배속) | `~/ares_share/videos/E23_S12_launch_two_sessions.mp4` |
-| E24 | `~/ares_media/int4night2/E24_escape_fix_full_run1.mp4` | 84.1 | 몸 빼기 고친 뒤 전체 주행 (4배속) | `~/ares_share/videos/E24_E24_escape_fix_full_run1.mp4` |
-| E25 | `~/ares_media/int4night2/E25_pass_by_side_before.mp4` | 15.7 | 고정 카메라로 옆 사람을 지나치는 장면 (짝: E25_found_fov120_after.mp4) | `~/ares_share/videos/E25_E25_pass_by_side_before.mp4` |
-| E26 | `~/ares_media/int4night2/E26_one_side_A_full_run1.mp4` | 81.1 | 배치 A 한쪽 벽 탐색 (4배속) | `~/ares_share/videos/E26_E26_one_side_A_full_run1.mp4` |
-| E27 | `~/ares_media/int4night2/E27_seed2_full_run1.mp4` | 52.3 | 대표 씨앗 2 (4배속, 164 s 완료) | `~/ares_share/videos/E27_E27_seed2_full_run1.mp4` |
-| E35 | `~/ares_logs/percep/film/compare_A_B1_D_seed1_x4.mp4` | 55.0 | 지나가며 찾기 A · B1 · D 나란히, seed 1, 4배속 | `~/ares_share/videos/E35_compare_A_B1_D_seed1_x4.mp4` |
-| E36 | `~/ares_logs/night_1215/dwa/batchV/chair_C4_side_by_side.mp4` | 14.1 | C4 의자: 기준 (의자 밑 끼임) vs 깊이 기억 8 s (도착) | `~/ares_share/videos/E36_chair_C4_side_by_side.mp4` |
-| E38 | `~/ares_logs/day_1216/step_test/vid/video/chair_tip_v0.9.mp4` | 7.2 | 실제 의자 다리 끝을 0.9 m/s 로 넘기 (3/5) | `~/ares_share/videos/E38_chair_tip_v0.9.mp4` |
-| E39 | `~/ares_logs/day_1216/stepB012/1/B012D_C4_1/isaac.mp4` | 41.1 | 안 B 0.12 + DWA 연결, C4 받침 올라탐 0, 27.6 s 도착 | `~/ares_share/videos/E39_B012D_C4_1_isaac.mp4` |
-| E40 | `~/ares_logs/day_1216/width/s1/V0_C4_1/isaac.mp4` | 111.2 | 반폭 0.33: 문틀 앞 오락가락, 되돌기 7 (짝: V3_C4_2 반폭 0.25, 18.0 s) | `~/ares_share/videos/E40_V0_C4_1_isaac.mp4` |
-| E41 | `~/ares_logs/day_1217/E41_low_cost/compare_C4.mp4` | 32.3 | 낮은 장애물 비용 무게 0 / 3 / 6 나란히 | `~/ares_share/videos/E41_compare_C4.mp4` |
-| E43 | `~/ares_logs/day_1217/E41_low_cost/C4_W0_1/W0_C4_1/isaac.mp4` | 44.1 | 12.8~13.2 s 큰 회전 중 머리가 선반으로 들어감 | `~/ares_share/videos/E43_W0_C4_1_isaac.mp4` |
-| E44 | `~/ares_logs/day_1217/E44_turn_stop/C4_T_2/W0T_C4_2/isaac.mp4` | 28.8 | turn-stop 켬: 선반 앞 제자리 회전 후 진행, 접촉 0 | `~/ares_share/videos/E44_W0T_C4_2_isaac.mp4` |
-| E42 | `~/ares_logs/day_1217/E42_rtf/sim_only/W0_C4_1/isaac.mp4` | 26.6 | 웹 · 크롬 없이 C4 (RTF 비교용, 진행 중 실험) | `~/ares_share/videos/E42_W0_C4_1_isaac.mp4` |
-| 12/16 stand-mode | `~/ares_logs/day_1216/stand/cur.mp4` | 31.8 | freeze: 멈출 때 주저앉고 출렁임 (비교 pol.mp4) | `~/ares_share/videos/1216_stand_cur.mp4` |
-| 12/16 의자 영상 | `~/ares_logs/day_1216/chair_video2/chair_C4_before_after.mp4` | 35.2 | C4 예전 설정 (의자 상자 2번) vs 새 설정 (0번) 나란히 | `~/ares_share/videos/1216_chair_chair_C4_before_after.mp4` |
-| 12/16 열화상 비교 | `~/ares_logs/day_1216/thermal/cmp/a/isaac.mp4` | 223.4 | 고정 300점 WispyFire + 열화상 주행 (Isaac 화면) | `~/ares_share/videos/1216_thermal_a_isaac.mp4` |
-| 12/16 WispyFire | `~/ares_logs/day_1216/thermal/wispy_hosp5/hosp.mp4` | 19.7 | 병원 로비 불 자리 고정 시점 (불꽃 렌더 확인용) | `~/ares_share/videos/1216_wispy_hosp.mp4` |
+| E07 | `~/ares_logs/int4slam/shadow3/isaac.mp4` | 539.1 | 그림자 모드 전체 주행 (SLAM 전용 광선 라이다, 2/3 찾음, 카메라 · 화면 녹화) | [E07_shadow3_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E07_shadow3_isaac.mp4) |
+| E12 | `~/ares_logs/int4slam/S2_run1/isaac.mp4` | 249.0 | 범위 · 깊이 가짜 벽 고친 뒤 전체 주행 (178 s 완료) | [E12_S2_run1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E12_S2_run1_isaac.mp4) |
+| E13 | `~/ares_logs/int4slam/S3_rayA_film/isaac.mp4` | 288.8 | robot1 광선 라이다 전체 주행, 배치 A, 3/3, 231 s | [E13_S3_rayA_film_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E13_S3_rayA_film_isaac.mp4) |
+| E14 | `~/ares_logs/int4slam/S4_onA_film/isaac.mp4` | 270.6 | --slam on 전체 주행, 배치 A, 3/3, 215 s | [E14_S4_onA_film_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E14_S4_onA_film_isaac.mp4) |
+| E15 | `~/ares_media/int4night2/S5_forced_recheck_full_run1.mp4` | 93.1 | 일부러 일으킨 다시 보러 가기 (Isaac + 웹, 4배속) | [E15_S5_forced_recheck_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E15_S5_forced_recheck_full_run1.mp4) |
+| E16 | `~/ares_media/int4night2/S6_finetuned_lying_full_run1.mp4` | 99.8 | 미세조정 YOLO, 배치 A (서기 · 옆 · 엎드림, 3/3) | [E16_S6_finetuned_lying_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E16_S6_finetuned_lying_full_run1.mp4) |
+| E17 | `~/ares_media/int4night2/R_random_seed5_full.mp4` | 78.9 | 무작위 씨앗 5 전체 주행 (4배속) | [E17_R_random_seed5_full.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E17_R_random_seed5_full.mp4) |
+| E19 | `~/ares_media/int4night2/S8_two_sessions_full_run1.mp4` | 88.0 | 두 묶음으로 나눠 실행한 전체 주행 (4배속) | [E19_S8_two_sessions_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E19_S8_two_sessions_full_run1.mp4) |
+| E20 | `~/ares_media/int4night2/S9_explore_nav2_run5.mp4` | 88.7 | Nav2 탐색 이동 (비교 짝: S9_explore_dwa_run2.mp4, 4배속) | [E20_S9_explore_nav2_run5.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E20_S9_explore_nav2_run5.mp4) |
+| E23 | `~/ares_media/int4night2/S12_launch_two_sessions.mp4` | 73.6 | launch 두 묶음 전체 주행 (4배속) | [E23_S12_launch_two_sessions.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E23_S12_launch_two_sessions.mp4) |
+| E24 | `~/ares_media/int4night2/E24_escape_fix_full_run1.mp4` | 84.1 | 몸 빼기 고친 뒤 전체 주행 (4배속) | [E24_E24_escape_fix_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E24_E24_escape_fix_full_run1.mp4) |
+| E25 | `~/ares_media/int4night2/E25_pass_by_side_before.mp4` | 15.7 | 고정 카메라로 옆 사람을 지나치는 장면 (짝: E25_found_fov120_after.mp4) | [E25_E25_pass_by_side_before.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E25_E25_pass_by_side_before.mp4) |
+| E26 | `~/ares_media/int4night2/E26_one_side_A_full_run1.mp4` | 81.1 | 배치 A 한쪽 벽 탐색 (4배속) | [E26_E26_one_side_A_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E26_E26_one_side_A_full_run1.mp4) |
+| E27 | `~/ares_media/int4night2/E27_seed2_full_run1.mp4` | 52.3 | 대표 씨앗 2 (4배속, 164 s 완료) | [E27_E27_seed2_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E27_E27_seed2_full_run1.mp4) |
+| E35 | `~/ares_logs/percep/film/compare_A_B1_D_seed1_x4.mp4` | 55.0 | 지나가며 찾기 A · B1 · D 나란히, seed 1, 4배속 | [E35_compare_A_B1_D_seed1_x4.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E35_compare_A_B1_D_seed1_x4.mp4) |
+| E36 | `~/ares_logs/night_1215/dwa/batchV/chair_C4_side_by_side.mp4` | 14.1 | C4 의자: 기준 (의자 밑 끼임) vs 깊이 기억 8 s (도착) | [E36_chair_C4_side_by_side.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E36_chair_C4_side_by_side.mp4) |
+| E38 | `~/ares_logs/day_1216/step_test/vid/video/chair_tip_v0.9.mp4` | 7.2 | 실제 의자 다리 끝을 0.9 m/s 로 넘기 (3/5) | [E38_chair_tip_v0.9.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E38_chair_tip_v0.9.mp4) |
+| E39 | `~/ares_logs/day_1216/stepB012/1/B012D_C4_1/isaac.mp4` | 41.1 | 안 B 0.12 + DWA 연결, C4 받침 올라탐 0, 27.6 s 도착 | [E39_B012D_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E39_B012D_C4_1_isaac.mp4) |
+| E40 | `~/ares_logs/day_1216/width/s1/V0_C4_1/isaac.mp4` | 111.2 | 반폭 0.33: 문틀 앞 오락가락, 되돌기 7 (짝: V3_C4_2 반폭 0.25, 18.0 s) | [E40_V0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E40_V0_C4_1_isaac.mp4) |
+| E41 | `~/ares_logs/day_1217/E41_low_cost/compare_C4.mp4` | 32.3 | 낮은 장애물 비용 무게 0 / 3 / 6 나란히 | [E41_compare_C4.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E41_compare_C4.mp4) |
+| E43 | `~/ares_logs/day_1217/E41_low_cost/C4_W0_1/W0_C4_1/isaac.mp4` | 44.1 | 12.8~13.2 s 큰 회전 중 머리가 선반으로 들어감 | [E43_W0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E43_W0_C4_1_isaac.mp4) |
+| E44 | `~/ares_logs/day_1217/E44_turn_stop/C4_T_2/W0T_C4_2/isaac.mp4` | 28.8 | turn-stop 켬: 선반 앞 제자리 회전 후 진행, 접촉 0 | [E44_W0T_C4_2_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E44_W0T_C4_2_isaac.mp4) |
+| E42 | `~/ares_logs/day_1217/E42_rtf/sim_only/W0_C4_1/isaac.mp4` | 26.6 | 웹 · 크롬 없이 C4 (RTF 비교용, 진행 중 실험) | [E42_W0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E42_W0_C4_1_isaac.mp4) |
+| 12/16 stand-mode | `~/ares_logs/day_1216/stand/cur.mp4` | 31.8 | freeze: 멈출 때 주저앉고 출렁임 (비교 pol.mp4) | [1216_stand_cur.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_stand_cur.mp4) |
+| 12/16 의자 영상 | `~/ares_logs/day_1216/chair_video2/chair_C4_before_after.mp4` | 35.2 | C4 예전 설정 (의자 상자 2번) vs 새 설정 (0번) 나란히 | [1216_chair_chair_C4_before_after.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_chair_chair_C4_before_after.mp4) |
+| 12/16 열화상 비교 | `~/ares_logs/day_1216/thermal/cmp/a/isaac.mp4` | 223.4 | 고정 300점 WispyFire + 열화상 주행 (Isaac 화면) | [1216_thermal_a_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_thermal_a_isaac.mp4) |
+| 12/16 WispyFire | `~/ares_logs/day_1216/thermal/wispy_hosp5/hosp.mp4` | 19.7 | 병원 로비 불 자리 고정 시점 (불꽃 렌더 확인용) | [1216_wispy_hosp.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_wispy_hosp.mp4) |
 
 영상이 없는 실험: E00~E06, E08 (E07 과 같은 기록), E09~E11 (녹화 끔), E18, E21, E22, E28, E29, E37 (그림만), E30, E34 (Release `policy-20261214` 에만, 이 PC 사본 없음), 12/16 두 PC, 12/16 Nav2 귀환.
 E45 는 원본만 있음 (공유 사본 · Release 에는 넣지 않음): `~/ares_logs/day_1217/E45_full_default/run/isaac.mp4` (1798.1 s, 시뮬 화면, 135 MB), `~/ares_logs/day_1217/E45_full_default/web.mp4` (1859.8 s, 관제 웹).
