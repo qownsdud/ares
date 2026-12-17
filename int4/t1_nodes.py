@@ -314,6 +314,44 @@ elif kind == "people":
         import ultralytics
         _pred = ultralytics.YOLO.predict
         ultralytics.YOLO.predict = lambda self, *a, **q: _pred(self, *a, **{**q, "imgsz": SZ})
+    if "--thermal-gate" in sys.argv:    # YOLO 박스마다 열화상 (go2_thermal_ros.py, 같은 RGB 시각) 에서 사람 체온 화소 비율을 보고 모자라면 버린다 (thermal_gate.py)
+        import collections
+        import numpy as np
+        import thermal_gate as TG
+        k = sys.argv.index("--thermal-gate"); TMIN, TMAX, RATIO = (float(v) for v in sys.argv[k + 1:k + 4]); del sys.argv[k:k + 4]
+        from sensor_msgs.msg import Image as _Img
+
+        class ThermalGated(M.HospitalPersonMapper):
+            def __init__(self, *a, **q):
+                super().__init__(*a, **q)
+                self.temps = collections.deque(maxlen=12); self.rgb_t = 0.0; self.tn = [0, 0, 0]
+                self.tlog = open(OUT / "thermal_gate.csv", "a"); self.tlog.write("t,conf,ratio,temp_c,ok,x0,y0,x1,y1\n")
+                self.create_subscription(_Img, "/robot1/camera/thermal/temperature", self._on_temp, 5)
+                model, gate = self._model, self
+                class Gated:            # predict 결과에서 사람 온도가 모자란 박스를 뺀다. 나머지 (깊이 · 지도 핀) 는 원본 그대로
+                    def __getattr__(_, n): return getattr(model, n)
+                    def predict(_, frame, **q):
+                        r = model.predict(frame, **q); return [gate._gate(r[0], frame.shape[1], frame.shape[0])]
+                self._model = Gated()
+                self.get_logger().info(f"[THERMAL-GATE] 박스 안 {TMIN:.0f} ~ {TMAX:.0f} 도 화소가 {RATIO:.0%} 넘는 YOLO 박스만 사람 후보로")
+
+            def _on_temp(self, m):
+                self.temps.append((m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, np.frombuffer(m.data, np.float32).reshape(m.height, m.width).copy()))
+
+            def _on_rgb(self, msg):
+                self.rgb_t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9; super()._on_rgb(msg)
+
+            def _gate(self, r, w, h):
+                if r.boxes is None or not len(r.boxes): return r
+                T = TG.nearest(list(self.temps), self.rgb_t); keep = []
+                for i, (b, c) in enumerate(zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist())):
+                    ratio, tc = TG.box_person_ratio(T, b, w, h, TMIN, TMAX) if T is not None else (None, None); ok = TG.is_person(ratio, RATIO)
+                    self.tn[0] += 1; self.tn[1 if ok else 2] += 1
+                    self.tlog.write(f"{self.rgb_t:.2f},{c:.3f},{'' if ratio is None else f'{ratio:.3f}'},{'' if tc is None else f'{tc:.1f}'},{int(ok)},{b[0]:.0f},{b[1]:.0f},{b[2]:.0f},{b[3]:.0f}\n"); self.tlog.flush()
+                    if ok: keep.append(i)
+                    else: self.get_logger().info(f"[THERMAL-GATE] 버림: YOLO {c:.2f}, 사람 온도 화소 {'열화상 없음' if ratio is None else f'{ratio:.0%}'} (박스 {self.tn[0]}개 중 통과 {self.tn[1]} · 버림 {self.tn[2]})")
+                return r[keep]
+        M.HospitalPersonMapper = ThermalGated
 elif kind == "planner":
     import go2_global_planner as M
 

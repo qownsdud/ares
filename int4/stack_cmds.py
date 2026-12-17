@@ -89,6 +89,10 @@ def argument_parser(description=None):
     p.add_argument("--thermal-capture-dir", default=os.environ.get("THERMAL_CAPTURE_DIR", ""),
                    help="허용된 화염 검출 프레임의 RGB·열화상 PNG 저장 폴더")
     p.add_argument("--rqt-cameras", action="store_true", help="RGB 및 합성 열화상 rqt 창을 함께 실행")
+    p.add_argument("--thermal-gate", action="store_true", help="YOLO 사람 후보 중 열화상 (--thermal-source, 없으면 isaacpjt/scripts) 에서 사람 체온 화소가 있는 것만 사람으로 (기본 끔)")
+    p.add_argument("--thermal-min", type=float, default=29.0, help="--thermal-gate 사람 온도 아래 끝 [도] (팀 열화상: 사람 29.9 ~ 34, 배경 40)")
+    p.add_argument("--thermal-max", type=float, default=36.0, help="--thermal-gate 사람 온도 위 끝 [도]")
+    p.add_argument("--thermal-ratio", type=float, default=0.10, help="--thermal-gate 박스 안쪽에서 사람 온도 화소가 이 비율 이상이면 사람")
     p.add_argument("--note", default=None)
     p.add_argument("--print-commands", action="store_true")
     p.add_argument("--no-auto-browser", action="store_true", help=argparse.SUPPRESS)
@@ -130,6 +134,10 @@ def build_commands(args, root: Path, env=None):
     web = env.get("WEB_PORT", "5175")
     sim_args = shlex.split(args.sim)
     thermal_source = getattr(args, "thermal_source", None)
+    if getattr(args, "thermal_gate", False):
+        if getattr(args, "thermal_camera", False):
+            raise SystemExit("--thermal-gate 는 섭씨 배열을 내는 --thermal-source 열화상이 필요하다 (--thermal-camera 는 섭씨 배열이 없다)")
+        thermal_source = thermal_source or root/"isaacpjt/scripts"
     if thermal_source:
         if getattr(args, "thermal_camera", False) or getattr(args, "rqt_cameras", False):
             raise SystemExit("Choose a single thermal publisher")
@@ -254,6 +262,8 @@ def build_commands(args, root: Path, env=None):
             "--thermal-topic", "/robot1/camera/thermal/image_raw",
             *(["--capture-dir", Path(args.thermal_capture_dir).expanduser()] if args.thermal_capture_dir else []),
             *sim_time)
+    if getattr(args, "thermal_gate", False) and "people" in commands:     # 팀 열화상의 섭씨 배열로 YOLO 박스를 거른다
+        commands["people"] = commands["people"].replace(" --imgsz ", f" --thermal-gate {q(args.thermal_min)} {q(args.thermal_max)} {q(args.thermal_ratio)} --imgsz ", 1)
     if getattr(args, "rqt_cameras", False):
         if not getattr(args, "thermal_camera", False):
             raise SystemExit("--rqt-cameras requires --thermal-camera")
