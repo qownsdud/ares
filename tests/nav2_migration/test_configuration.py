@@ -209,9 +209,9 @@ def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
 
 def test_yolo_choice_sets_weights_and_image_size(tmp_path):
     module=load_run()
-    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416']),ROOT,{})
+    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416','--no-thermal-gate']),ROOT,{})
     assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
-    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands'])
+    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands','--no-thermal-gate'])
     recall=module.build_commands(args,ROOT,{})
     assert 'ares_models/go2_person_yolo11n_recall.pt --imgsz 640' in recall['people']
     forced=module.build_commands(args,ROOT,{'YOLO_WEIGHTS':'/w/x.pt'})
@@ -254,7 +254,8 @@ def test_version2_defaults_without_any_option(monkeypatch):
     assert (args.explorer,args.slam,args.area,args.time_limit,args.yolo,args.imgsz)==('scope','on','full',0.0,'recall',640)
     assert Path(args.log).name.startswith('version2_') and Path(args.log).parent==Path.home()/'ares_logs'
     cmds=module.build_commands(args,ROOT,{})
-    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'}
+    gate=args.thermal_gate         # 기본 켬 (E47). 열화상 자세 가중치가 없는 PC 에서는 저절로 꺼진다
+    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'} | ({'thermal','camera_views'} if gate else set())
     # 탐색 중 걷기는 Nav2 적용 전 방식 (main 135d138): 원본 SCOPE 탐색기 + DWA 컨트롤러 → /robot1/cmd_vel_explore
     assert args.drive=='dwa'
     assert 'scope_explorer_dwa.py' in cmds['planner'] and 'nav2_migration.yaml' not in cmds['planner']
@@ -262,7 +263,7 @@ def test_version2_defaults_without_any_option(monkeypatch):
     assert '--explore-drive dwa' in cmds['bridge']
     assert 'mode:=on' in cmds['slam'] and 'time_limit:=0.0' in cmds['nav']
     assert '--area full' in cmds['sim'] and '--no-fire' not in cmds['sim']
-    assert 'go2_person_yolo11n_recall.pt --imgsz 640' in cmds['people']
+    assert 'go2_person_yolo11n_recall.pt '+('--thermal-gate 29.0 36.0 0.1 ' if gate else '')+'--imgsz 640' in cmds['people']
     assert all("ROS_DOMAIN_ID=102" in c for c in cmds.values() if c.startswith(('source','unset')))
     assert all("ROS_DOMAIN_ID=105" in c for n,c in module.build_commands(args,ROOT,{'ROS_DOMAIN_ID':'105'}).items() if n!='web')
 
@@ -326,11 +327,11 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 def test_run_commands_unchanged_since_4dfd885():
     """명령을 integration/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
-    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0) 을 주면 같다"""
+    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s, 큰 회전 멈춤) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop --no-step-layer --no-step-dwa) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
     for case in json.load(open(GOLDEN)):
-        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0',*case['argv']])
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0','--no-dwa-turn-stop','--no-step-layer','--no-step-dwa',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
 
@@ -347,10 +348,11 @@ def test_people_value_may_start_with_minus():
 
 
 def test_step_layer_option_sets_mapper_env_only():
-    """--step-layer: 매퍼에만 INT4_STEP=1. 기본은 꺼짐 (다른 명령은 그대로)."""
+    """--step-layer: 매퍼에만 INT4_STEP=1. version3 기본 켬, --no-step-layer 면 꺼짐 (다른 명령은 그대로). --step-dwa 는 끄고 본다."""
     module=load_run()
-    off=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})
-    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer']),ROOT,{})
+    off=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-layer','--no-step-dwa']),ROOT,{})
+    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-dwa']),ROOT,{})
+    assert on==module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer','--no-step-dwa']),ROOT,{})
     assert 'INT4_STEP' not in off['mapper']
     assert 'INT4_STEP=1 && exec ' in on['mapper']
     assert {k:v for k,v in on.items() if k!='mapper'}=={k:v for k,v in off.items() if k!='mapper'}
@@ -374,10 +376,11 @@ def test_step_layer_frame_rule():
 
 
 def test_step_dwa_option_needs_step_layer():
-    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. 기본 끔."""
+    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. version3 기본 둘 다 켬, --no-step-layer / --no-step-dwa 로 끔."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
-    off,alone,both=cmd(),cmd('--step-dwa'),cmd('--step-layer','--step-dwa')
+    off,alone,both=cmd('--no-step-layer','--no-step-dwa'),cmd('--no-step-layer'),cmd()
+    assert both==cmd('--step-layer','--step-dwa')
     assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
     assert alone==off
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
@@ -388,10 +391,10 @@ def test_step_src_option_adds_floor_rays():
     """--step-src ray|both: 매퍼 INT4_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
-    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--step-src','ray')
-    assert dep==base and alone==cmd()
+    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--no-step-layer','--step-src','ray')
+    assert dep==base and alone==cmd('--no-step-layer')
     assert 'INT4_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
-    assert 'INT4_STEP=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
     assert 'INT4_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
 
 
@@ -413,9 +416,9 @@ def test_width_options_default_unchanged():
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
     base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28','--dwa-depth-memory','0')
     assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
-    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0}   # version3 기본
+    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}   # version3 기본
     assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
-    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28}
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28,'turn_stop':True}
 
 
 def test_lethal_cells_floor_and_ceil():
@@ -427,3 +430,52 @@ def test_lethal_cells_floor_and_ceil():
     f=M.lethal_cells
     assert [f(x,0.05) for x in (0.25,0.28,0.30,0.33)]==[5,5,6,6]
     assert [f(x,0.05,True) for x in (0.25,0.28,0.30,0.33)]==[5,6,6,7]
+
+
+def test_dwa_low_cost_prefers_flat_ground():
+    """--dwa-low-cost: 매퍼는 주변보다 0.05~0.12 m 높은 칸의 높이를 함께 내고, DWA 는 발 닿는 띠 (0.25 m) 가 그 위를 지나는 길이 × 무게만큼 깎는다.
+    막힘이 아니라 비용 (최대 1.2 m × 무게 6 < 막힘 10). 기본 끔이면 명령이 이전과 같다."""
+    import json, shlex, sys, numpy as np
+    sys.path.insert(0,str(ROOT/'integration')); import step_layer as S
+    # 매퍼: 0.08 m 판은 딛을 수 있지만 낮은 칸 (자기 칸 − 둘레 하위 5% 가 0.05 넘음), 평지는 0
+    H=np.zeros((40,40),np.float32); H[18:22,18:22]=0.08
+    yy,xx=np.mgrid[0:40,0:40]; gx=np.repeat(xx.ravel(),2); gy=np.repeat(yy.ravel(),2); z=np.repeat(H.ravel(),2)
+    sy,sx,oy,ox,rise=S.frame_step_cells(gx,gy,z,np.zeros_like(z),with_rise=True)
+    assert len(sy)==0 and len(rise)==len(oy)==40*40
+    low=np.zeros(H.shape,bool); low[oy[rise>S.LOW_RISE],ox[rise>S.LOW_RISE]]=True
+    assert low[18:22,18:22].any() and not low[:15].any() and not low[25:].any()
+    # DWA: 앞 0.6 m 의 받침 끝 (0.1 × 0.2 m, 높이 0.09 m). 똑바로는 비용, 옆 (40°) 은 띠 밖이라 0
+    bar=np.array([[x,y,0.09] for x in (0.575,0.625) for y in np.arange(-0.1,0.11,0.05)],np.float32)
+    a=np.deg2rad([0.0,40.0,-40.0])
+    c=S.low_cost(np.cos(a),np.sin(a),bar)
+    assert abs(c[0]-2*0.05*0.09/0.12)<1e-5 and c[1]==0 and c[2]==0
+    assert S.low_cost(np.cos(a),np.sin(a),np.zeros((0,3))).tolist()==[0,0,0]
+    full=np.array([[x,y,0.12] for x in np.arange(0,1.3,0.05) for y in np.arange(-0.2,0.21,0.05)],np.float32)
+    assert S.low_cost([1.0],[0.0],full)[0]<=1.2+1e-6 and 1.2*6<10
+    # 옵션: 기본 끔, --step-layer --step-dwa 와 함께일 때만 매퍼 INT4_STEP_LOW=1 · 컨트롤러 ARES_DWA low_cost
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    sd=('--step-layer','--step-dwa')
+    assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--no-step-layer','--dwa-low-cost','3')==cmd('--no-step-layer') and cmd()==cmd(*sd)
+    on=cmd(*sd,'--dwa-low-cost','3')
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0,'turn_stop':True}
+
+
+def test_dwa_turn_stop_only_for_big_turn_near_obstacle():
+    """--dwa-turn-stop (E44, version3 기본 켬): 60° 넘게 돌고 몸 앞 0.45 m (옆 0.25 m) 안에 점이 있을 때만 전진 0. --no-dwa-turn-stop 이면 끔."""
+    import json, math, shlex, sys
+    sys.path.insert(0,str(ROOT/'integration')); import dwa_rules as D
+    shelf=[[0.31,0.0],[0.31,0.10]]          # 머리 앞 선반 (E43: 몸 중심에서 0.31 m)
+    assert D.turn_stop(math.radians(90),shelf) and D.turn_stop(math.radians(-70),shelf)
+    assert not D.turn_stop(math.radians(45),shelf)                       # 작은 회전은 그대로 걷는다
+    assert not D.turn_stop(math.radians(90),[[0.60,0.0],[0.3,0.4],[-0.3,0.0]])   # 멀거나 옆 · 뒤의 점은 상관없음
+    assert not D.turn_stop(math.radians(90),[])
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    dwa=lambda c: json.loads(shlex.split(c['controller'].split('ARES_DWA=')[1].split(' && exec ')[0])[0])
+    base=cmd(); on=cmd('--dwa-turn-stop'); off=cmd('--no-dwa-turn-stop')
+    assert base==on and dwa(base)=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}          # 기본 켬
+    assert dwa(off)=={'half_width':0.25,'depth_memory':8.0}                                       # 끄면 이전 version3 와 같음
+    assert {k:v for k,v in base.items() if k!='controller'}=={k:v for k,v in off.items() if k!='controller'}
+    assert 'turn_stop' not in cmd('--no-dwa-turn-stop','--dwa-half-width','0.33','--dwa-depth-memory','0')['controller']   # version2 와 같은 명령
