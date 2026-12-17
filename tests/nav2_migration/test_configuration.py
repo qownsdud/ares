@@ -326,11 +326,11 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 def test_run_commands_unchanged_since_4dfd885():
     """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
-    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0) 을 주면 같다"""
+    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s, 큰 회전 멈춤) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
     for case in json.load(open(GOLDEN)):
-        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0',*case['argv']])
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0','--no-dwa-turn-stop',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
 
@@ -413,9 +413,9 @@ def test_width_options_default_unchanged():
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
     base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28','--dwa-depth-memory','0')
     assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
-    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0}   # version3 기본
+    b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}   # version3 기본
     assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
-    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28}
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28,'turn_stop':True}
 
 
 def test_lethal_cells_floor_and_ceil():
@@ -456,11 +456,11 @@ def test_dwa_low_cost_prefers_flat_ground():
     assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--dwa-low-cost','3')==cmd()
     on=cmd(*sd,'--dwa-low-cost','3')
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
-    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0}
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0,'turn_stop':True}
 
 
 def test_dwa_turn_stop_only_for_big_turn_near_obstacle():
-    """--dwa-turn-stop (E44): 60° 넘게 돌고 몸 앞 0.45 m (옆 0.25 m) 안에 점이 있을 때만 전진 0. 기본 끔이면 명령이 이전과 같다."""
+    """--dwa-turn-stop (E44, version3 기본 켬): 60° 넘게 돌고 몸 앞 0.45 m (옆 0.25 m) 안에 점이 있을 때만 전진 0. --no-dwa-turn-stop 이면 끔."""
     import json, math, shlex, sys
     sys.path.insert(0,str(ROOT/'int4')); import dwa_rules as D
     shelf=[[0.31,0.0],[0.31,0.10]]          # 머리 앞 선반 (E43: 몸 중심에서 0.31 m)
@@ -470,6 +470,9 @@ def test_dwa_turn_stop_only_for_big_turn_near_obstacle():
     assert not D.turn_stop(math.radians(90),[])
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
-    on=cmd('--dwa-turn-stop'); off=cmd()
-    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}
-    assert {k:v for k,v in on.items() if k!='controller'}=={k:v for k,v in off.items() if k!='controller'}
+    dwa=lambda c: json.loads(shlex.split(c['controller'].split('ARES_DWA=')[1].split(' && exec ')[0])[0])
+    base=cmd(); on=cmd('--dwa-turn-stop'); off=cmd('--no-dwa-turn-stop')
+    assert base==on and dwa(base)=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}          # 기본 켬
+    assert dwa(off)=={'half_width':0.25,'depth_memory':8.0}                                       # 끄면 이전 version3 와 같음
+    assert {k:v for k,v in base.items() if k!='controller'}=={k:v for k,v in off.items() if k!='controller'}
+    assert 'turn_stop' not in cmd('--no-dwa-turn-stop','--dwa-half-width','0.33','--dwa-depth-memory','0')['controller']   # version2 와 같은 명령

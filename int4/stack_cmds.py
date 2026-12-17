@@ -71,7 +71,7 @@ def argument_parser(description=None):
     p.add_argument("--dwa-half-width", type=float, default=0.25, help="DWA 몸 폭 띠 반폭 [m]. version3 기본 0.25 (E40: A* 막힘 부풀리기 0.25 m 와 맞춤, 컨트롤러 안 기본은 0.33)")
     p.add_argument("--dwa-depth-memory", type=float, default=8.0, help="DWA 깊이 기억 [s]: 그 초 안에 본 깊이 장애물 칸도 채점 (E36). version3 기본 8, 0 = 끔")
     p.add_argument("--dwa-low-cost", type=float, default=0.0, help="--step-layer --step-dwa 와 함께: 낮은 칸 (주변보다 0.05~0.12 m 높음) 위를 지나는 궤적의 점수를 이 무게 × 지나는 길이 [m] 만큼 깎는다. 작게 3, 크게 6. 0 = 끔 (기본)")
-    p.add_argument("--dwa-turn-stop", action="store_true", help="DWA: 고른 방향이 60° 넘게 틀어지고 몸 앞 0.45 m 안에 장애물 점 (깊이 기억 · step_cells 포함) 이 있으면 전진 0, 회전만 (E44, 기본 끔)")
+    p.add_argument("--dwa-turn-stop", action=argparse.BooleanOptionalAction, default=True, help="DWA: 고른 방향이 60° 넘게 틀어지고 몸 앞 0.45 m 안에 장애물 점 (깊이 기억 · step_cells 포함) 이 있으면 전진 0, 회전만 (E44). version3 기본 켬, 끄기 --no-dwa-turn-stop")
     p.add_argument("--step-src", choices=("depth", "ray", "both"), default="depth", help="--step-layer 의 높이 지도 입력: depth (깊이 카메라) | ray (시뮬의 아래로 기울인 광선 라이다, --step-rays) | both")
     p.add_argument("--wall-side", choices=("left", "right"), default="left")
     p.add_argument("--time-limit", type=float, default=0.0, help="임무 제한 시간 [s, 시뮬 시간]. 0 = 제한 없음")
