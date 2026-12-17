@@ -209,9 +209,9 @@ def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
 
 def test_yolo_choice_sets_weights_and_image_size(tmp_path):
     module=load_run()
-    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416']),ROOT,{})
+    base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416','--no-thermal-gate']),ROOT,{})
     assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
-    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands'])
+    args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands','--no-thermal-gate'])
     recall=module.build_commands(args,ROOT,{})
     assert 'ares_models/go2_person_yolo11n_recall.pt --imgsz 640' in recall['people']
     forced=module.build_commands(args,ROOT,{'YOLO_WEIGHTS':'/w/x.pt'})
@@ -254,7 +254,8 @@ def test_version2_defaults_without_any_option(monkeypatch):
     assert (args.explorer,args.slam,args.area,args.time_limit,args.yolo,args.imgsz)==('scope','on','full',0.0,'recall',640)
     assert Path(args.log).name.startswith('version2_') and Path(args.log).parent==Path.home()/'ares_logs'
     cmds=module.build_commands(args,ROOT,{})
-    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'}
+    gate=args.thermal_gate         # 기본 켬 (E47). 열화상 자세 가중치가 없는 PC 에서는 저절로 꺼진다
+    assert set(cmds)=={'sim','filter','mapper','inputs','nav','planner','controller','people','bridge','slam','web'} | ({'thermal','camera_views'} if gate else set())
     # 탐색 중 걷기는 Nav2 적용 전 방식 (main 135d138): 원본 SCOPE 탐색기 + DWA 컨트롤러 → /robot1/cmd_vel_explore
     assert args.drive=='dwa'
     assert 'scope_explorer_dwa.py' in cmds['planner'] and 'nav2_migration.yaml' not in cmds['planner']
@@ -262,7 +263,7 @@ def test_version2_defaults_without_any_option(monkeypatch):
     assert '--explore-drive dwa' in cmds['bridge']
     assert 'mode:=on' in cmds['slam'] and 'time_limit:=0.0' in cmds['nav']
     assert '--area full' in cmds['sim'] and '--no-fire' not in cmds['sim']
-    assert 'go2_person_yolo11n_recall.pt --imgsz 640' in cmds['people']
+    assert 'go2_person_yolo11n_recall.pt '+('--thermal-gate 29.0 36.0 0.1 ' if gate else '')+'--imgsz 640' in cmds['people']
     assert all("ROS_DOMAIN_ID=102" in c for c in cmds.values() if c.startswith(('source','unset')))
     assert all("ROS_DOMAIN_ID=105" in c for n,c in module.build_commands(args,ROOT,{'ROS_DOMAIN_ID':'105'}).items() if n!='web')
 
