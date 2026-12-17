@@ -1,5 +1,0 @@
-# Isolated GPU training environment; keep the CPU-only runtime environment unchanged.
---extra-index-url https://download.pytorch.org/whl/cu128
-torch==2.11.0+cu128
-torchvision==0.26.0+cu128
-ultralytics==8.4.234

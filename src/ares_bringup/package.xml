@@ -3,7 +3,7 @@
 <package format="3">
   <name>ares_bringup</name>
   <version>0.2.0</version>
-  <description>ARES version2 실행: 노트북 두 대 (pc_a / pc_b) 또는 한 PC (full_mission). 명령은 int4/stack_cmds.py 에서 읽는다</description>
+  <description>ARES 실행: 노트북 두 대 (pc_a / pc_b) 또는 한 PC (full_mission). 명령은 integration/stack_cmds.py 에서 읽는다</description>
   <maintainer email="ares@example.com">ares</maintainer>
   <license>Apache-2.0</license>
   <exec_depend>launch</exec_depend>

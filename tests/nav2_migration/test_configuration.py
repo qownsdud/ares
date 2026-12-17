@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 
 def load_run():
-    spec=importlib.util.spec_from_file_location('run_no_side_effects',ROOT/'int4/run.py')
+    spec=importlib.util.spec_from_file_location('run_no_side_effects',ROOT/'integration/run.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
 
@@ -27,9 +27,9 @@ def original(path):
 
 
 def configs(namespace):
-    text=(ROOT/'int4/config/nav2_int4.yaml').read_text()
+    text=(ROOT/'integration/config/nav2_int4.yaml').read_text()
     base=yaml.safe_load(text.replace('{ns}',namespace).replace('{bt_xml}','/unchanged/nav_bt.xml'))
-    override=yaml.safe_load((ROOT/'int4/config/nav2_robot1.yaml').read_text())
+    override=yaml.safe_load((ROOT/'integration/config/nav2_robot1.yaml').read_text())
     return base,override
 
 
@@ -118,7 +118,7 @@ def test_paths_and_environment_are_shell_quoted():
         'YOLO_WEIGHTS':'/tmp/weights with spaces.pt','ROS_DOMAIN_ID':'77;echo BAD'})
     assert "'/tmp/python;echo BAD'" in cmds['people']
     assert "ROS_DOMAIN_ID='77;echo BAD'" in cmds['mapper']
-    assert "'/tmp/repo with spaces/int4/nav.launch.py'" in cmds['nav']
+    assert "'/tmp/repo with spaces/integration/nav.launch.py'" in cmds['nav']
 
 
 def test_navigation_clients_are_not_blindly_restarted():
@@ -134,29 +134,29 @@ def methods(source,class_name):
 @pytest.mark.parametrize('name',['fit','aside','on_people'])          # relay_map: 웹(/map_ui) 전용, on_state/send_people: 요구조자 순번(cand_seq) 적용
 def test_mission_specific_policy_is_unchanged(name):
     before=methods(original('int4/mission_bridge.py'),'Bridge')
-    after=methods((ROOT/'int4/mission_bridge.py').read_text(),'Bridge')
+    after=methods((ROOT/'integration/mission_bridge.py').read_text(),'Bridge')
     assert before[name]==after[name]
 
 
 def test_camera_patrol_selection_is_unchanged():
     before=methods(original('int4/t1_nodes.py'),'Planner')
-    after=methods((ROOT/'int4/t1_nodes.py').read_text(),'Planner')
+    after=methods((ROOT/'integration/t1_nodes.py').read_text(),'Planner')
     assert before['_extract_patrol_points']==after['_extract_patrol_points']
 
 
 def test_no_custom_path_algorithm_or_velocity_controller_in_new_runtime():
-    source=(ROOT/'int4/t1_nodes.py').read_text()
+    source=(ROOT/'integration/t1_nodes.py').read_text()
     assert 'M.astar_2d =' not in source and 'import go2_local_controller' not in source
-    planner=(ROOT/'int4/nav2_planning.py').read_text()
+    planner=(ROOT/'integration/nav2_planning.py').read_text()
     assert 'astar_2d(' not in planner and 'dilate_mask(' not in planner
     for name in ('nav2_path_follower.py','nav2_planning.py','nav2_inputs.py'):
-        assert 'create_publisher(Twist' not in (ROOT/'int4'/name).read_text()
-    bridge=(ROOT/'int4/mission_bridge.py').read_text()          # 몸 빼기는 --explore-drive dwa 탐색 중에만
+        assert 'create_publisher(Twist' not in (ROOT/'integration'/name).read_text()
+    bridge=(ROOT/'integration/mission_bridge.py').read_text()          # 몸 빼기는 --explore-drive dwa 탐색 중에만
     assert bridge.count('self.unstick()')==1 and 'if dwa_explore and self.xy and self.peer_ok():\n                self.unstick()' in bridge
 
 
 def test_every_new_python_source_compiles():
-    for p in (ROOT/'int4').glob('*.py'):
+    for p in (ROOT/'integration').glob('*.py'):
         compile(p.read_text(),str(p),'exec')
 
 
@@ -173,12 +173,12 @@ def test_real_ros_action_schema_when_installed():
 
 
 def test_preflight_plugin_declarations_are_read_only(tmp_path):
-    spec=importlib.util.spec_from_file_location('check_runtime',ROOT/'int4/check_nav2_runtime.py')
+    spec=importlib.util.spec_from_file_location('check_runtime',ROOT/'integration/check_nav2_runtime.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     (tmp_path/'plugin.xml').write_text('<class_libraries><library><class name="alias" type="pkg::Class"/></library></class_libraries>')
     (tmp_path/'invalid.xml').write_text('<invalid')
     assert module.declared_plugins(tmp_path)=={'alias','pkg::Class'}
-    source=(ROOT/'int4/check_nav2_runtime.py').read_text()
+    source=(ROOT/'integration/check_nav2_runtime.py').read_text()
     assert 'send_goal_async' not in source and 'rclpy.init(' not in source
 
 
@@ -225,7 +225,7 @@ def test_time_limit_zero_means_no_limit_for_mission_fsm(given,expected):
     pytest.importorskip('launch_ros')
     from launch import LaunchContext
     from launch.actions import OpaqueFunction
-    spec=importlib.util.spec_from_file_location('nav_launch_t',ROOT/'int4/nav.launch.py')
+    spec=importlib.util.spec_from_file_location('nav_launch_t',ROOT/'integration/nav.launch.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     ctx=LaunchContext()
     for arg in module.generate_launch_description().entities:
@@ -287,9 +287,9 @@ def test_drive_dwa_legacy_explorer_uses_pre_nav2_planner():
 def test_dwa_files_are_pre_nav2_main_copies():
     """dwa_nodes.py · scope_explorer_dwa.py 는 Nav2 적용 전 main 의 파일에 머리말만 더한 것 (Nav2 를 부르지 않는다)"""
     for name in ('dwa_nodes.py','scope_explorer_dwa.py'):
-        src=(ROOT/'int4'/name).read_text()
+        src=(ROOT/'integration'/name).read_text()
         assert 'nav2_planning' not in src and 'Nav2Planning' not in src and 'explore_enable' in src
-    assert 'import go2_local_controller as M' in (ROOT/'int4/dwa_nodes.py').read_text()
+    assert 'import go2_local_controller as M' in (ROOT/'integration/dwa_nodes.py').read_text()
 
 
 def test_screens_are_default_and_headless_turns_them_off():
@@ -299,7 +299,7 @@ def test_screens_are_default_and_headless_turns_them_off():
     assert not args.headless and '--headless' not in module.build_commands(args,ROOT,{})['sim']
     gui=module.gui_commands(args,ROOT,{'DISPLAY':':1','ROS_DOMAIN_ID':'104','WEB_PORT':'5180'})
     assert 'rviz2 -d' in gui['rviz'] and 'version2.rviz' in gui['rviz'] and 'ROS_DOMAIN_ID=104' in gui['rviz']
-    assert (ROOT/'int4/config/version2.rviz').is_file()
+    assert (ROOT/'integration/config/version2.rviz').is_file()
     assert gui['browser']=='xdg-open http://localhost:5180/'
     off=module.argument_parser().parse_args(['--print-commands','--headless'])
     assert module.build_commands(off,ROOT,{})['sim'].count('--headless')==1
@@ -325,7 +325,7 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 
 def test_run_commands_unchanged_since_4dfd885():
-    """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
+    """명령을 integration/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
     version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
@@ -359,7 +359,7 @@ def test_step_layer_option_sets_mapper_env_only():
 def test_step_layer_frame_rule():
     """E39 안 B: 바닥 위 0.15 m 막대 · 받침은 딛을 수 없음, 평지 · 0.08 m 판 · 경사 (0.05 m / 0.3 m) 는 딛을 수 있음, 2 m 밖 점은 버림."""
     import sys, numpy as np
-    sys.path.insert(0,str(ROOT/'int4'))
+    sys.path.insert(0,str(ROOT/'integration'))
     import step_layer as S
     H=np.zeros((60,60),np.float32); H[20:22,5:55]=0.15; H[40:50,40:50]=0.08; H[5:15,30:36]=np.linspace(0,0.05,6)
     yy,xx=np.mgrid[0:60,0:60]; gx=np.repeat(xx.ravel(),2); gy=np.repeat(yy.ravel(),2); z=np.repeat(H.ravel(),2)
@@ -398,7 +398,7 @@ def test_step_src_option_adds_floor_rays():
 def test_floor_ray_rings_cover_thin_bar():
     """아래로 기울인 줄: 0.3~2.5 m, 이웃 줄 바닥 간격 ≤ 막대 폭 + 두께 × r / h, 가로 1° 는 2.5 m 에서 6 cm 보다 좁다."""
     import math, sys
-    sys.path.insert(0,str(ROOT/'int4')); import step_layer as S
+    sys.path.insert(0,str(ROOT/'integration')); import step_layer as S
     r,deg=S.floor_ray_rings()
     assert abs(r[0]-0.30)<1e-9 and abs(r[-1]-2.5)<1e-9 and len(r)<=20
     assert all(b-a<=S.BAR_W+S.BAR_T*a/S.RAY_H+1e-9 for a,b in zip(r,r[1:]))
@@ -421,7 +421,7 @@ def test_width_options_default_unchanged():
 def test_lethal_cells_floor_and_ceil():
     """원래는 버림 (0.28 → 5칸), 올림이면 6칸. 0.25 · 0.30 · 0.33 처럼 나누어떨어지는 값은 소수 오차로 한 칸 덜 되지 않는다."""
     import importlib, sys
-    sys.path.insert(0,str(ROOT/'isaacpjt'/'scripts'))
+    sys.path.insert(0,str(ROOT/'isaacsim'/'scripts'))
     try: M=importlib.import_module('go2_global_planner')
     except ImportError: import pytest; pytest.skip('rclpy 없음')
     f=M.lethal_cells

@@ -1,4 +1,4 @@
-"""ros2 run ares_bringup ares_<이름> [run.py 와 같은 인자]: 노드 하나만 띄운다 (점검용). 명령은 int4/stack_cmds.py 것 그대로.
+"""ros2 run ares_bringup ares_<이름> [run.py 와 같은 인자]: 노드 하나만 띄운다 (점검용). 명령은 integration/stack_cmds.py 것 그대로.
 예: ros2 run ares_bringup ares_planner --area full --slam on      ros2 run ares_bringup ares_heartbeat --pc pc_b
 로그는 화면에 나온다. Isaac 은 ISAACSIM_DIR (기본 ~/isaacsim) 의 python.sh 로 띄운다."""
 import os

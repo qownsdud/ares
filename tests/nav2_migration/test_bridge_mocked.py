@@ -21,7 +21,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 def make_bridge(monkeypatch,drive='nav2'):
     install(monkeypatch)
-    tree=ast.parse((ROOT/'int4/mission_bridge.py').read_text())
+    tree=ast.parse((ROOT/'integration/mission_bridge.py').read_text())
     cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Bridge')
     ns={'Node':Node,'ActionPool':ActionPool,'Gate':Gate,'status_matches':status_matches,
         'String':Value,'Bool':Value,'threading':threading,'uuid':uuid,'time':time,'math':math,

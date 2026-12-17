@@ -1,5 +1,5 @@
 """ares_bringup 의 launch 셋 (pc_a / pc_b / full_mission) 과 ros2 run 진입점이 함께 쓰는 본체.
-명령은 저장소의 int4/stack_cmds.py 에서만 만든다 (run.py 와 같은 명령)."""
+명령은 저장소의 integration/stack_cmds.py 에서만 만든다 (run.py 와 같은 명령)."""
 import os
 from pathlib import Path
 import sys
@@ -7,24 +7,25 @@ import time
 
 
 def find_root():
-    """저장소 맨 위 폴더: ARES_ROOT, 아니면 이 파일 · 지금 폴더에서 위로 올라가며 int4/stack_cmds.py 가 있는 곳"""
+    """저장소 맨 위 폴더: ARES_ROOT, 아니면 이 파일 · 지금 폴더에서 위로 올라가며 integration/stack_cmds.py 가 있는 곳"""
     starts = [Path(os.environ["ARES_ROOT"])] if os.environ.get("ARES_ROOT") else []
     starts += [Path(__file__).resolve(), Path.cwd().resolve()]
     for start in starts:
         for p in [start, *start.parents]:
-            if (p/"int4"/"stack_cmds.py").is_file():
+            if (p/"integration"/"stack_cmds.py").is_file():
                 return p
     raise RuntimeError("저장소를 찾지 못했다: 저장소 안에서 colcon build 하거나 ARES_ROOT=<저장소> 로 알려 준다")
 
 
 ROOT = find_root()
-sys.path.insert(0, str(ROOT/"int4"))
+sys.path.insert(0, str(ROOT/"integration"))
 import stack_cmds  # noqa: E402
 
 # launch 인자 → stack_cmds 옵션 (이름 · 기본값은 run.py 와 같다)
 ARGS = [("area", "full"), ("slam", "on"), ("explorer", "scope"), ("drive", "dwa"), ("yolo", "recall"), ("imgsz", "640"), ("yolo_conf", "0.35"),
         ("time_limit", "0.0"), ("max_vx", "1.0"), ("wall_side", "left"), ("people", ""), ("sim", ""), ("headless", "false"),
-        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", ""), ("dwa_half_width", "0.25"), ("dwa_depth_memory", "8.0")]
+        ("log_dir", ""), ("peer_timeout", "1.5"), ("dwa_config", ""), ("dwa_half_width", "0.25"), ("dwa_depth_memory", "8.0"),
+        ("thermal_source", "")]
 
 
 def argv_from(values, pc):
@@ -39,6 +40,8 @@ def argv_from(values, pc):
     argv += ["--dwa-half-width", v["dwa_half_width"], "--dwa-depth-memory", v["dwa_depth_memory"]]
     if v["dwa_config"]:
         argv += ["--dwa-config", v["dwa_config"]]
+    if v["thermal_source"]:
+        argv += ["--thermal-source", v["thermal_source"]]
     if v["sim"]:
         argv += ["--sim", v["sim"]]
     if str(v["headless"]).lower() in ("true", "1", "yes"):
@@ -67,7 +70,7 @@ def description(pc):
         if "sim" in cmds:
             (log/"sim.log").unlink(missing_ok=True)
         wait_for = lambda name: "-" if name == "sim" else (f"ready:{log/'sim.log'}" if "sim" in cmds else "clock")  # noqa: E731
-        proc = [sys.executable, str(ROOT/"int4"/"stack_proc.py")]
+        proc = [sys.executable, str(ROOT/"integration"/"stack_proc.py")]
         out = [LogInfo(msg=f"[ares] {pc}: 기록 {log}"), LogInfo(msg=f"[ares] 띄우는 것: {', '.join([*cmds, *gui])}")]
         for name, cmd in cmds.items():
             critical = name in stack_cmds.CRITICAL

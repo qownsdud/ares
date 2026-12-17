@@ -93,21 +93,30 @@
 
 | 폴더 | 내용 | 실행 |
 |---|---|---|
-| `src/ares_mission` | 임무 상태 머신, 로봇 작업 서버, 가짜 탐지·라이다·매퍼, 병원 지도·설정 | `ros2 launch ares_mission hospital_demo.launch.py` |
+| `src/ares_bringup` | 단일 PC (`full_mission`) 및 2-PC 분리 (`pc_a` GPU 시뮬 / `pc_b` 관제) 통합 launch | `ros2 launch ares_bringup pc_a.launch.py` / `pc_b.launch.py` |
+| `src/ares_mission` | 임무 상태 머신(승인 요구조자 1~5 순번), 로봇 작업 서버, 단독 관제 launch (`control_station`) | `ros2 launch ares_mission control_station.launch.py` |
 | `src/ares_planning` | A\* 경로 계획 (`path_planner`), 지도 읽기·부풀리기 | `ros2 launch ares_planning web_nav_demo.launch.py` |
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
-| `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run dev` |
-| `int4` | Isaac 로봇 2대 통합 실행 (`sim_2robots.py` · `run.py` · `mission_bridge.py` · SCOPE + DWA + SLAM) | `./run_ares.sh` 또는 `python3 int4/run.py` |
+| `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run build` / `npm run dev` |
+| `integration` | 멀티로봇 통합 시뮬레이션 · 탐색 · 브리지 (`sim_2robots.py` · `run.py` · `stack_cmds.py` · `mission_bridge.py` · SCOPE + DWA + SLAM) | `./run_ares.sh` 또는 `python3 integration/run.py` |
 | `rl_locomotion` | 최종 RL 보행 정책(`policy_v3_highspec.pt`, 96.02/100) · 어댑터(회전 안정화/계단 회전 방지) · 요구조자 5종 포즈 · 3카메라 통합 뷰어 · 무깜빡임 열화상 브리지 *(상세 학습 기록은 `rl` 브랜치)* | `./run_ares.sh` 자동 연동 |
-| `isaacpjt` | Isaac Sim 병원 씬·화재·열화상 핵심 에셋/스크립트 (colcon 제외) | `sim_2robots.py` 내부 호출 |
+| `isaacsim` | Isaac Sim 병원 씬·화재·열화상 핵심 에셋/스크립트 (`COLCON_IGNORE`) | `sim_2robots.py` 내부 호출 |
 
-### 🚀 최종 원클릭 실행 (3카메라 + `v3_highspec` + 열화상 + 관제 웹)
+### 🚀 최종 원클릭 실행 (단일 PC & 시뮬레이션/관제 PC 분리)
 
 ```bash
+# 1) 단일 PC 전체 실행 (기본)
 ./run_ares.sh
+
+# 2) 2-PC 분리 실행 (상세: docs/MULTI_PC.md)
+#    관제 PC (CPU 전용, GPU/YOLO 불필요): SLAM + Nav2 + mission_fsm + rosbridge + 관제 웹 + heartbeat
+./run_ares.sh --pc pc_b
+#    시뮬레이션 PC (GPU): Isaac Sim(v3_highspec) + 열화상 + 3카메라 창(GO2 Tri-View) + heartbeat
+./run_ares.sh --pc pc_a
 ```
-- **자동 기동**: Headless Isaac Sim(`policy_v3_highspec.pt`, 화염 회피 콜라이더 7곳, 계단 벽체 밀봉 2곳, 현실 포즈 요구조자 5명) + 무깜빡임 열화상 + 3카메라 통합 창(`GO2 Tri-View`) + 관제 웹(`http://localhost:5175/`).
+- **ROS 2 Launch 방식 2-PC 분리**: `ros2 launch ares_bringup pc_b.launch.py` (관제 PC) / `ros2 launch ares_bringup pc_a.launch.py` (시뮬레이션 PC), 또는 단독 관제 `ros2 launch ares_mission control_station.launch.py`.
+- **자동 기동 구성**: Headless Isaac Sim(`policy_v3_highspec.pt`, 화염 회피 콜라이더 7곳, 계단 벽체 밀봉 2곳, 현실 포즈 요구조자 5명) + 무깜빡임 열화상 + 3카메라 통합 창(`GO2 Tri-View`) + 관제 웹(`http://localhost:5175/`).
 - **관제 요구조자 번호**: 사람이 승인(지원)한 첫 요구조자부터 `1 ~ 5`번 순차 부여(대기 `?`, 취소 `×`).
 - **브랜치 안내**: `main`(최종 정리본), `rl`(RL 학습 스크립트 · `EXPERIMENTS.md` · 벤치마크 JSON · 체크포인트), `version4`/`version5`(이전 마일스톤 스냅샷).
 
@@ -116,21 +125,47 @@
 
 ```text
 ares/
-├── run_ares.sh                 # 최종 원클릭 실행 스크립트 (3카메라 + v3_highspec + 열화상 + 관제웹)
-├── rl_locomotion/              # 최종 RL 보행 정책 · 어댑터 · 5종 포즈 · 3카메라 뷰어 · 열화상 브리지 (COLCON_IGNORE)
-├── frontend/                   # 관제 웹 (Vite + React + TS, COLCON_IGNORE)
-├── src/                        # ROS 2 패키지 (Ubuntu 24.04, 시스템 Python 3.12)
-│   ├── ares_interfaces/        # VictimCandidate.msg · ConfirmVictim.srv · ReportVictim.srv · RobotTask.action
-│   ├── ares_mission/           # mission_fsm (승인 요구조자 1~5 순번) · robot_task_server · mission_recorder
-│   │   ├── config/             # mission.yaml (Isaac) · mission_demo.yaml · mission_carter_hospital.yaml
-│   │   ├── launch/             # mission_demo · hospital_demo · mission_real · control_station
-│   │   └── maps/               # carter_hospital_navigation.{yaml,png}
-│   ├── ares_planning/          # path_planner (A*) · grid_map · path_utils
-│   └── ares_control/           # path_follower (Pure Pursuit) · fake_go2
-├── int4/                       # Isaac 2대 통합 실행 · 탐색 · 브리지 · 설정
-├── isaacpjt/                   # Isaac Sim 병원 씬 · 에셋 · 화재/열화상 핵심 스크립트 (COLCON_IGNORE)
-├── docs/                       # 다이어그램 · 설계/실행 문서
-└── tests/                      # 단위/통합 테스트
+├── README.md                         # 최종 시스템 아키텍처 · 설치 · 원클릭 실행법
+├── run_ares.sh                       # 최종 원클릭 실행 스크립트 (단일 PC & --pc pc_a|pc_b)
+├── .gitignore                        # 로그/캐시/임시파일 차단
+│
+├── rl_locomotion/                    # [강화학습 보행 · 포즈 · 3카메라 확장 모듈] (COLCON_IGNORE)
+│   ├── adapter.py                    #   v3_highspec 어댑터 + 회전 안정화 + 계단 회전 방지
+│   ├── person_poses.py               #   요구조자 5종 포즈 (stand/stand_wave/sit/sit_wall/crouch)
+│   ├── dwa_highspec.json             #   고속 정책용 DWA 설정
+│   ├── view_3cams.py                 #   3카메라 통합 뷰어 (1인칭 RGB + 열화상 + 3인칭)
+│   ├── thermal_bridge/               #   무깜빡임 열화상 브리지 (상대경로)
+│   └── policies/
+│       └── policy_v3_highspec.pt     #   최종 RL 보행 정책 (1.2 MB)
+│
+├── integration/                      # [멀티로봇 통합 시뮬레이션 · 탐색 · 브리지]
+│   ├── run.py, stack_cmds.py         #   스택 통합 런처 (단일 PC & pc_a/pc_b 분리)
+│   ├── sim_2robots.py                #   Go2 2대 시뮬 + 화염 회피 + 계단 벽체 밀봉 + 요구조자 5명
+│   ├── mission_bridge.py             #   탐색 ↔ 관제 FSM 브리지 + multi-PC heartbeat 연동
+│   ├── heartbeat.py, stack_proc.py   #   2-PC 연결 감시 · 프로세스 그룹 관리
+│   ├── scope_explorer_dwa.py ...     #   SCOPE 탐색 · DWA · SLAM 필터/매퍼 · Nav2
+│   └── config/                       #   Nav2 / SLAM / SCOPE / RViz 설정
+│
+├── src/                              # [ROS 2 패키지 (colcon build)]
+│   ├── ares_bringup/                 #   pc_a / pc_b / full_mission launch 및 노드 진입점
+│   ├── ares_control/                 #   Pure Pursuit 경로 추종 · fake_go2
+│   ├── ares_interfaces/              #   VictimCandidate · ConfirmVictim · ReportVictim · RobotTask
+│   ├── ares_mission/                 #   임무 FSM (승인 요구조자 1~5 순번) · control_station launch
+│   └── ares_planning/                #   A* 경로 계획 · grid_map
+│
+├── frontend/                         # [관제 웹 대시보드 (React/Vite, COLCON_IGNORE)]
+│
+├── isaacsim/                         # [Isaac Sim 씬 · 화재 · 열화상 핵심 자산] (COLCON_IGNORE)
+│   ├── assets/                       #   필수 Go2 3D 에셋 (68 MB)
+│   ├── config/                       #   화재 설정 JSON (hospital_fire_config.json)
+│   ├── scenes/                       #   hospital_fire_disaster.usd + 텍스처
+│   ├── scripts/                      #   런타임 의존 스크립트 14개
+│   ├── policies/mixed_moe_cts_74k/   #   비교용 기본 보행 정책 1개
+│   └── runs/person_thermal/
+│       └── yolo11n-pose.pt           #   열화상 런타임 필수 가중치
+│
+├── docs/                             # [문서 및 아카이브] (MULTI_PC.md, VERSION1~3.md, images/)
+└── tests/                            # [단위 · 통합 테스트]
 ```
 
 </details>
@@ -240,17 +275,12 @@ cd frontend && npm install && cd ..              # 처음 한 번
 ### 테스트
 
 ```bash
-source install/setup.bash
-python3 -m pytest -q src/ares_mission/test     # 임무 상태 머신 · 탐색 동선 · 매퍼 · 교통 규칙
-python3 -m pytest -q src/ares_planning/test    # A* · 지도
-python3 -m pytest -q src/ares_control/test     # Pure Pursuit
-python3 -m pytest -q tests/nav2_migration       # int4 통합 실행: Nav2 설정 · 노드 구성 · 실행 명령 기준값 · 임무 종료
-python3 -m pytest -q int4/tests                 # int4 열화상 · 화재 데이터 생성
-python3 -m pytest -q isaacpjt/tests isaacpjt/scripts/tests   # 열화상 표시 · 화재 배치 · Isaac Go2 브리지 계산
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+python3 -m pytest -q src/ares_mission/test src/ares_planning/test src/ares_control/test tests
 cd frontend && npm test && npx tsc -b            # 웹 로직 · 타입 검사
 ```
 
-모두 Isaac Sim · GPU 없이 돕니다. `tests/nav2_migration` 의 `golden_commands_*.json` 은 `int4/run.py` 가 만드는 실행 명령의 기준값이라, 실행 명령을 일부러 바꿨으면 이 파일도 함께 고칩니다.
+모두 Isaac Sim · GPU 없이 돕니다. `tests/nav2_migration/golden_commands_4dfd885.json` 은 `integration/run.py` 가 만드는 실행 명령의 기준값입니다.
 
 <br/>
 
@@ -342,145 +372,6 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 - 주기: `/robot1/odom` 50.0 Hz, `/robot1/cmd_vel` 20.0 Hz. TF `map → base_link` 정상.
 - 웹 UI(headless Chrome으로 확인): 지도 방향이 맞음(로봇이 planner와 같은 복도 위), 커서 좌표 표시, 미지 칸 클릭은 경고만 뜨고 발행 안 됨, (-14, 4) 클릭 → 이동 중 → 도착 배지, NO_PATH 빨간 배지.
 - 테스트: `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
-
-</details>
-
-<details>
-<summary>🐕 Isaac Go2 브리지 (fake_go2 대신 Isaac Sim 의 Go2 가 걷는다) 펼쳐보기</summary>
-
-웹 데모의 가짜 로봇 (`fake_go2`) 자리에 Isaac Sim 병원 재난 씬의 Go2 를 넣는다.
-웹에서 지도를 클릭하면 A* 경로가 나오고, `path_follower` 의 `cmd_vel` 을 Go2 RL 보행 정책 (rough_2026) 이 받아 실제 다리로 걷는다.
-
-```text
-웹 (frontend) ──goal_pose──▶ path_planner ──plan──▶ path_follower ──cmd_vel──▶ Isaac Go2 브리지
-     ▲                                                                       │
-     └───────────── rosbridge 9090 ◀── /robot1/odom · TF odom→base_link ◀────┘
-```
-
-### 파일
-
-| 파일 | 역할 |
-|---|---|
-| `isaacpjt/scripts/run_go2_ros_bridge.py` | `run_go2_hospital_disaster.py` (원본, 수정하지 않음) 를 복사해 ROS 2 입출력을 붙인 스크립트 |
-| `isaacpjt/scripts/run_bridge.sh` | `/opt/ros` 없이 Isaac 내장 ROS 2 Jazzy (Python 3.11) 로 위 스크립트를 실행 |
-| `isaacpjt/scripts/go2_bridge_core.py` | Isaac 없이 테스트하는 부분 (명령 자르기 · 시간 초과 · trace 기록) |
-| `src/ares_planning/tools/plot_trace.py` | 지도 위에 Go2 가 지나간 길을 그려 지도와 Isaac 좌표가 맞는지 확인 |
-| `web_nav_demo.launch.py` 의 `use_fake_go2` | `false` 면 fake_go2 를 띄우지 않는다 (기본 `true`) |
-
-### 브리지가 하는 일
-
-| 방향 | 토픽 | 내용 |
-|---|---|---|
-| 입력 | `/robot1/cmd_vel` | vx, vy, wz 를 ±1.0 (정책 학습 범위) 으로 자르고 정책 명령으로 넣는다. 0.5 s 동안 새 명령이 없으면 0 |
-| 출력 | `/robot1/odom` (시뮬레이션 50 Hz) | frame `odom`, child `base_link`. 위치 = Isaac world (= map = odom), 속도 = 몸체 기준 |
-| 출력 | TF `odom → base_link` | `map → odom` 은 launch 의 static TF (항등) 가 낸다 |
-
-- 넘어지면 로그를 남기고 시작 위치로 되돌린 뒤 1 s 동안 명령을 0 으로 둔다.
-- 지나간 길 (t, x, y, yaw, vx_cmd, wz_cmd) 을 `~/ares_logs/bridge_trace_<시각>.csv` 에 매 줄 기록한다. Ctrl-C 로 끄면 파일을 닫고 끝난다.
-
-| 옵션 | 기본값 | 뜻 |
-|---|---|---|
-| `--mode ros\|patrol` | `ros` | `ros`: cmd_vel 만 따른다. `patrol`: 원본처럼 웨이포인트 순찰 |
-| `--spawn x,y,yaw` | `-4.8,4.0,0.0` | 시작 위치 (yaw 는 rad). 주변 잔해는 원본처럼 치운다 |
-| `--no-fire` | 꺼짐 | NVIDIA Flow (불 · 연기) 를 끈다. 가벼워진다 |
-| `--headless` | 꺼짐 | 창 없이 실행 |
-| `--trace 경로` | `~/ares_logs/bridge_trace_<시각>.csv` | trace 파일 위치 |
-
-### 준비 (처음 한 번)
-
-1. Isaac Sim 5.1 을 `~/isaacsim` 에 설치한다 (다른 곳이면 `export ISAACSIM_DIR=...`).
-2. Go2 정책 `isaacpjt/policies/go2/rough_2026/policy.pt` 를 둔다. 이 파일은 커밋하지 않는다 (`.gitignore` 의 `*.pt`).
-   팀 정책 파일을 받기 전 테스트용으로는 Hugging Face `cagataydev/strands-isaaclab-go2-rough-policy` 의 `exported/policy.pt` 를 쓸 수 있다.
-   그 저장소의 `params/env.yaml` 은 레포의 `rough_2026/env.yaml` 과 같다 (관측 235, 명령 ±1.0, decimation 4 @ 0.005 s, action scale 0.25).
-3. 지도 `~/ares_maps/hospital_fire_disaster.yaml` 과 ROS 빌드는 앞의 "웹 데모 실행" 과 같다.
-
-`run_bridge.sh` 는 ROS 변수를 지우고 Isaac 공식 문서대로 아래만 설정한다. ROS 를 source 한 터미널에서 실행해도 된다.
-`ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `LD_LIBRARY_PATH += ~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib`, `ROS_DOMAIN_ID=101` (`ARES_ROS_DOMAIN_ID` 로 바꿀 수 있음).
-
-### 실행
-
-```bash
-# 터미널 1: 지도 + 경로 계획 + 추종 + rosbridge (fake_go2 없이)
-cd ~/ares-nav
-source /opt/ros/jazzy/setup.bash && source install/setup.bash && export ROS_DOMAIN_ID=101
-ros2 launch ares_planning web_nav_demo.launch.py use_fake_go2:=false
-
-# 터미널 2: Isaac Go2 (창이 뜬다, 처음 로드는 2~3 분)
-cd ~/ares-nav
-isaacpjt/scripts/run_bridge.sh                 # 예: --no-fire  --spawn -4.8,4.0,0.0
-
-# 터미널 3: 웹 → http://localhost:5173 에서 지도 클릭
-cd frontend && npm run dev
-```
-
-### 확인 (터미널 4: `source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=101`)
-
-```bash
-ros2 node list                    # /robot1/go2_ros_bridge 가 있고 /robot1/fake_go2 는 없어야 한다
-ros2 topic hz /robot1/odom        # 40~50 Hz
-ros2 topic echo --once /robot1/odom
-
-# 2 s 동안 앞으로 0.3 m/s → Isaac 창에서 Go2 가 앞으로 걷는다
-timeout 2 ros2 topic pub -r 20 /robot1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}}"
-
-# 끝난 뒤 (브리지를 Ctrl-C): 지도 위에 지나간 길 그리기. 벽 위 점이 많으면 지도와 Isaac 좌표가 어긋난 것
-python3 src/ares_planning/tools/plot_trace.py ~/ares_maps/hospital_fire_disaster.yaml ~/ares_logs/bridge_trace_<시각>.csv
-```
-
-계획 경로도 겹쳐 그리려면 목표를 보내기 **전에** `ros2 topic echo --once /robot1/plan > plan.yaml` 을 띄워 두고 `--plan plan.yaml` 을 붙인다.
-
-테스트 (Isaac 없이): `cd isaacpjt/scripts/tests && python3 -m pytest -q`, `cd src/ares_planning && python3 -m pytest -q`
-
-### 확인 결과 (2026-12-11, RTX 5080 Laptop)
-
-headless, `--no-fire`, ROS_DOMAIN_ID 77:
-
-- 내장 rclpy (py3.11) 로드, `/robot1/odom` 평균 43 Hz (실시간 비율 0.83~0.88 이라 50 Hz 보다 조금 낮다).
-- `cmd_vel` vx 0.3 을 2 s 보내면 앞으로 걷고, 끊기면 0.5 s 뒤 멈춘다.
-- 목표 (-14, 4): 10.5 m 경로를 따라 약 15 s 만에 목표 0.37 m 앞 (-13.65, 4.12) 까지 갔다.
-  거기서 vx 0.3 명령에도 더 나아가지 못했고, 28 s 에 follower 가 FAILED 를 냈다. 넘어짐은 0회.
-- `plot_trace.py`: 12,000 점 중 벽 / 미지 / 지도 밖 위의 점 0개. 지도와 Isaac 좌표가 맞는다.
-
-GUI (불 켬), ROS_DOMAIN_ID 101: Go2 가 (-15.69, 3.85) 에서 끼어 약 3 분 동안 움직이지 못했다.
-
-### 알려진 문제
-
-- **(-14, 4) 근처에서 막히거나 낀다.** x -16~-12.5, y 3.6~6.4 에 무너진 슬래브 (바닥 위 0.5~1.6 m) 와 I빔 (0.67~0.98 m) 이 있는데 지도에는 장애물로 나오지 않는다.
-  그래서 계획 경로가 그 밑 (y ≈ 4) 으로 지나간다. 원인 확인과 지도 반영은 아직 하지 않았다. 당분간 이 구간 밖 목표 (예: (8, 3)) 로 시험한다.
-- Go2 외형 메시를 찾지 못한다는 `Unresolved reference prim path ... go2_from_urdf_physics.usd@</visuals/...>` 경고 25개가 나온다.
-  원본 스크립트도 같은 씬 USD 를 쓴다. Go2 에셋 쪽 문제로 보고 손대지 않았다.
-- 정책 학습 설정의 모터 토크 상한은 23.7 / 23.7 / 45.43 인데 원본 스크립트는 35 를 쓴다 (원본 그대로 둠).
-
-</details>
-
-<details>
-<summary>👤 Go2 사람 감지 테스트 펼쳐보기</summary>
-
-Isaac Sim 5.1과 ROS 2 Jazzy에서 실행합니다. 기존 Go2 USD의 `front_camera` 링크에 RGB 센서를 달고, Go2와 NVIDIA 기본 캐릭터 `F_Business_02`를 3 m 간격으로 마주 보게 배치합니다. RViz의 3D 뷰에는 배치를 간략한 도형과 방향 화살표로 표시하고, 영상 패널에는 YOLO11n이 검출한 `person` 박스와 신뢰도를 표시합니다.
-
-최초 1회 ROS 메시지 패키지와 CPU 추론 환경을 준비합니다.
-
-```bash
-sudo apt install ros-jazzy-rviz2 ros-jazzy-vision-msgs python3-venv
-/usr/bin/python3 -m venv --system-site-packages ~/.venvs/go2-person
-~/.venvs/go2-person/bin/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-~/.venvs/go2-person/bin/python -m pip install 'numpy<2' 'opencv-python>=4.6,<4.12' ultralytics
-```
-
-저장소 루트에서 아래 명령으로 Isaac Sim, 추론 노드, RViz를 함께 실행합니다.
-
-```bash
-bash isaacpjt/scripts/launch_go2_person_test.sh
-```
-
-첫 실행에는 NVIDIA 캐릭터와 YOLO 가중치 다운로드에 인터넷 연결이 필요합니다. 로컬 파일이 있으면 `--person-usd /path/to/F_Business_02.usd`와 환경 변수 `GO2_PERSON_WEIGHTS=/path/to/yolo11n.pt`를 사용할 수 있습니다. Isaac Sim 설치 경로는 `ISAAC_SIM_ROOT`로 변경할 수 있습니다.
-
-같은 카메라에서 사람을 제거한 대조 조건은 실행 명령에 `--no-person`을 추가해 확인합니다. 이때 영상에는 `No person detected`가 표시되고 감지 배열은 비어 있어야 합니다. ROS에서 개별 감지를 확인하려면 아래 명령을 실행합니다.
-
-```bash
-source /opt/ros/jazzy/setup.bash
-ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" ros2 topic echo /go2/person_test/detections
-```
 
 </details>
 

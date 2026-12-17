@@ -31,7 +31,7 @@ scenes, policies, 모델 가중치, 지도, 웹, `src/`, `sim_2robots.py`는 패
 `fit()` 목표 보정, `aside()` 비켜서기, 사람 후보 판단·전달도 유지한다.
 이는 모든 수치나 프로젝트 로직을 Nav2로 바꾼다는 뜻이 아니다.
 
-원본 `isaacpjt/scripts/go2_global_planner.py`, `go2_local_controller.py` 등은 독립 시험 실행과
+원본 `isaacsim/scripts/go2_global_planner.py`, `go2_local_controller.py` 등은 독립 시험 실행과
 기존 import 호환을 위해 삭제하지 않았다. 통합 실행에서는 새 mixin이 `_plan_to`,
 `_build_cropped_cost_layers`, `_publish_path`를 덮어써 자체 A*/주행용 팽창/평균화가 실행되지 않는다.
 기존 로컬 제어기 프로세스도 더 이상 띄우지 않는다. 소스 트리 전체의 중복이 모두 제거된 것은 아니다.
@@ -68,7 +68,7 @@ FollowPath의 경로 갱신은 매번 취소/새 실행이 아니라 동일 prog
 ## 3. 수정 구조
 
 ```text
-int4/
+integration/
  ├─ run.py                         수정: 프로세스 구성/셸 인용/중요 프로세스 fail-stop
  ├─ t1_nodes.py                    수정: 기존 정책 + Nav2Planning 연결
  ├─ mission_bridge.py              수정: blind unstick 제거, 명령 gate/취소 장벽
@@ -142,9 +142,9 @@ Python 코드이므로 새 ROS 패키지를 만들지는 않았다. 필요한 Na
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
 source install/setup.bash
-python3 int4/check_nav2_runtime.py
+python3 integration/check_nav2_runtime.py
 python3 -m pytest -q -ra tests/nav2_migration
-python3 int4/run.py --log /tmp/ares-nav2-inspect --print-commands
+python3 integration/run.py --log /tmp/ares-nav2-inspect --print-commands
 ```
 
 사전 검사는 설치 XML 선언·메시지 필드까지 확인할 뿐 C++ 플러그인 로드 성공이나 DDS/TF 연결을
@@ -157,7 +157,7 @@ python3 int4/run.py --log /tmp/ares-nav2-inspect --print-commands
 
 ```bash
 export ROS_DOMAIN_ID=77
-python3 int4/run.py --log ~/ares_logs/nav2_migration/run1 --stack full \
+python3 integration/run.py --log ~/ares_logs/nav2_migration/run1 --stack full \
   --max-vx 0.6 \
   --sim "--headless --lidar2 ray --people=0.0,0.8,90;5.5,3.2,180;-4.0,-0.5,90"
 ```

@@ -1,15 +1,14 @@
-"""Flicker-free wrapper around /home/rokey/ares/isaacpjt/scripts/go2_thermal_ros.py.
+"""Flicker-free wrapper around isaacsim/scripts/go2_thermal_ros.py.
 
 Eliminates intermittent thermal fire/person dropouts caused by QoS depth=1 drops and
-the tight 0.16s nearest_frame cutoff during CPU yolo11n-pose inference, without modifying
-the external /home/rokey/ares repository.
+the tight 0.16s nearest_frame cutoff during CPU yolo11n-pose inference.
 """
 import importlib.util
 import sys
 from collections import deque
 from pathlib import Path
 
-ORIG_DIR = Path(__file__).resolve().parents[2] / "isaacpjt" / "scripts"
+ORIG_DIR = Path(__file__).resolve().parents[2] / "isaacsim" / "scripts"
 if str(ORIG_DIR) not in sys.path:
     sys.path.insert(0, str(ORIG_DIR))
 

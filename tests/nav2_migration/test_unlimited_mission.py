@@ -1,6 +1,6 @@
 """시간 제한 없음 (version2 기본) 에서도 임무가 끝나는지: 탐색 끝 → 복귀 → 종료.
 
-int4/config/mission_int4.yaml 의 실제 값 (time_limit_s, 탐색 표시 좌표 -50/-51, 기지) 으로 관제 논리를 돌린다.
+integration/config/mission_int4.yaml 의 실제 값 (time_limit_s, 탐색 표시 좌표 -50/-51, 기지) 으로 관제 논리를 돌린다.
 """
 from pathlib import Path
 import sys
@@ -15,7 +15,7 @@ ms = pytest.importorskip('ares_mission.mission_states')
 
 
 def core():
-    p = yaml.safe_load((ROOT/'int4/config/mission_int4.yaml').read_text())['mission_fsm']['ros__parameters']
+    p = yaml.safe_load((ROOT/'integration/config/mission_int4.yaml').read_text())['mission_fsm']['ros__parameters']
     w = p['explore_waypoints']
     return p, ml.MissionCore(ml.MissionConfig(
         waypoints=[ml.Pose2D(*w[i:i+3]) for i in range(0, len(w), 3)],

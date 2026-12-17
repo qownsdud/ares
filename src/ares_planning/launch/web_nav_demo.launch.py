@@ -11,7 +11,7 @@
     /robot1/path_follower                               plan + odom → cmd_vel (20 Hz), follow_status
     /robot1/fake_go2                                    cmd_vel → odom (50 Hz) + TF odom → base_link
                                                         (use_fake_go2:=false 면 띄우지 않음: Isaac 브리지
-                                                         isaacpjt/scripts/run_bridge.sh 가 같은 토픽을 낸다)
+                                                         Isaac 브리지가 같은 토픽을 낸다)
     rosbridge_websocket                                 ws://0.0.0.0:<port> (기본 9090)
 
 웹 UI 는 별도 터미널에서: cd frontend && npm run dev
@@ -48,7 +48,7 @@ def _setup(context):
     actions = [
         LogInfo(msg=f"[web_nav_demo] 지도: {map_yaml}, " + (
             f"fake_go2 시작 ({sx}, {sy}, {syaw})" if use_fake else
-            "use_fake_go2:=false → /robot1/odom · cmd_vel 은 Isaac 브리지 (isaacpjt/scripts/run_bridge.sh)")),
+            "use_fake_go2:=false → /robot1/odom · cmd_vel 은 Isaac 브리지 사용")),
         Node(package="nav2_map_server", executable="map_server", name="map_server", output="screen",
              parameters=[{**common, "yaml_filename": map_yaml, "topic_name": "map", "frame_id": "map"}]),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager",

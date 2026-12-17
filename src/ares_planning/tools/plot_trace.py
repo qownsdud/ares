@@ -3,7 +3,7 @@
   python3 src/ares_planning/tools/plot_trace.py ~/ares_maps/hospital_fire_disaster.yaml \\
       ~/ares_logs/bridge_trace_20261211_130000.csv [--plan plan.yaml] [--out trace.png]
 
-- trace CSV: isaacpjt/scripts/run_go2_ros_bridge.py 가 쓰는 t, x, y, yaw, vx_cmd, wz_cmd
+- trace CSV: Isaac 브리지가 쓰는 t, x, y, yaw, vx_cmd, wz_cmd
 - --plan (선택): `ros2 topic echo --once /robot1/plan > plan.yaml` 로 저장한 YAML, 또는 x,y 열이 있는 CSV
 - 지나간 길의 점이 원래 지도의 벽 / 미지 칸 위에 있으면 빨간 점으로 표시하고 개수를 출력한다.
   Go2 몸 중심이 벽 안에 있을 수는 없으므로, 많으면 지도와 Isaac 좌표가 어긋난 것이다.

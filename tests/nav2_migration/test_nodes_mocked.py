@@ -18,7 +18,7 @@ ROOT=FsPath(__file__).resolve().parents[2]
 @pytest.fixture
 def follower(monkeypatch):
     install(monkeypatch)
-    module=load_module(ROOT/'int4/nav2_path_follower.py','follower_test')
+    module=load_module(ROOT/'integration/nav2_path_follower.py','follower_test')
     node=module.Nav2PathFollower()
     node.inputs=(True,time.monotonic())
     node.on_gate(Value(data=Gate('s',1,True).encode()))
@@ -131,7 +131,7 @@ def test_scanning_waits_for_old_follow_terminal(follower):
 @pytest.fixture
 def planner(monkeypatch):
     install(monkeypatch)
-    module=load_module(ROOT/'int4/nav2_planning.py','planner_test')
+    module=load_module(ROOT/'integration/nav2_planning.py','planner_test')
     class Base(Node):
         def _now_sec(self):return self.now_ns/1e9
         def _publish_state(self,state):pass
@@ -222,7 +222,7 @@ def test_keepout_must_be_visible_in_nav2_costmap(planner):
 
 def test_depth_node_uses_separate_clearing_and_marking_clouds(monkeypatch):
     install(monkeypatch)
-    module=load_module(ROOT/'int4/nav2_inputs.py','inputs_test')
+    module=load_module(ROOT/'integration/nav2_inputs.py','inputs_test')
     node=module.Nav2Inputs()
     points=np.array([[1,2,3]],dtype=np.float32)
     header=NS(frame_id='robot1/FrontCamera',stamp=NS(sec=4,nanosec=5))
@@ -237,7 +237,7 @@ def test_depth_node_uses_separate_clearing_and_marking_clouds(monkeypatch):
 def test_tilted_body_keeps_inputs_alive_but_not_fallen(monkeypatch,tilt,published):
     """14~45도 기울면 빈 점 + 느리게 (입력은 살아 있음), 45도 넘게 넘어지면 원래대로 아무것도 안 낸다"""
     install(monkeypatch)
-    module=load_module(ROOT/'int4/nav2_inputs.py','inputs_tilt_test')
+    module=load_module(ROOT/'integration/nav2_inputs.py','inputs_tilt_test')
     node=module.Nav2Inputs()
     node.intrinsics,node.info_frame=(100.,100.,4.,4.),'cam'
     a=math.radians(tilt)/2

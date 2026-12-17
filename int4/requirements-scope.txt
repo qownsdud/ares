@@ -1,5 +1,0 @@
-# SCOPE 탐색기 (int4/scope_explorer.py) 용. ROS 2 Jazzy 시스템 python3 에서 쓴다.
-# numpy 1.26.4, scipy 1.11.4 는 Ubuntu 24.04 apt (python3-numpy, python3-scipy) 것을 쓰므로 여기서 설치하지 않는다.
-# 설치: python3 -m pip install --target ~/scope_pylibs --no-deps -r int4/requirements-scope.txt
-scikit-image==0.25.2
-lazy-loader==0.6

@@ -17,7 +17,7 @@ venv/
 *.db3
 *.mcap
 *.csv
-isaacpjt/data/nova_carter_mapping/
+isaacsim/data/nova_carter_mapping/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt
@@ -46,11 +46,11 @@ dist/
 *.local
 sim_plan_follow.png
 
-# int4 실행 결과
-int4/out/
+# integration 실행 결과
+integration/out/
 # node_modules/ 는 디렉터리만 잡는다. 링크로 둔 경우도 제외
 node_modules
 
 # Synthetic fire hard-negative datasets and training runs
-/isaacpjt/runs/fire_hardneg_*/
-/isaacpjt/data/fire_vending_negatives/
+/isaacsim/runs/fire_hardneg_*/
+/isaacsim/data/fire_vending_negatives/

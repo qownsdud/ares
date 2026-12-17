@@ -1,4 +1,4 @@
-"""SCOPE 탐색기 (int4/scope_explorer.py) 의 Nav2 연결 부분만 떼어 확인한다 (ROS · 시뮬 없이).
+"""SCOPE 탐색기 (integration/scope_explorer.py) 의 Nav2 연결 부분만 떼어 확인한다 (ROS · 시뮬 없이).
 
 SCOPE 는 목표만 고르고, 길은 Nav2 (Nav2Planning._plan_to), 이동은 nav2_path_follower 가 맡는다.
 """
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = (ROOT/'int4/scope_explorer.py').read_text()
+SRC = (ROOT/'integration/scope_explorer.py').read_text()
 
 
 def methods(*names):

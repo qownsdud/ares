@@ -1,0 +1,32 @@
+# slam_toolbox 설정 (robot1 라이다). 출발점: feature/int3-nav2-detect slam.yaml + test1 nova_carter_slam.yaml
+# 토픽 · map_frame 은 slam.launch.py 가 모드 (shadow / on) 에 맞춰 채운다. 여기 없는 값은 slam_toolbox 기본값
+slam_toolbox:
+  ros__parameters:
+    use_sim_time: true
+    mode: mapping
+    odom_frame: robot1/odom
+    base_frame: robot1/base_flat        # robot1/base 와 같은 자리 · 방향, 기울기만 0 (robot_filter.py 가 냄). 기우는 base 를 쓰면 map → odom 에 기울기 2.4도 · 높이 -12 cm 가 섞여 깊이 장애물 높이가 틀어진다
+    scan_topic: /robot1/scan_slam       # robot_filter.py --slam: 광선 라이다에서 robot2 를 빼고, 안 맞은 빔은 NaN
+    resolution: 0.05                    # 매퍼 지도와 같게
+    min_laser_range: 0.32               # 매퍼와 같게 (자기 몸)
+    max_laser_range: 12.0               # 매퍼의 --lidar-max-range 와 같게
+    map_update_interval: 2.0            # nova 1.0: 지도를 다시 그리는 일이 가장 무겁다
+    minimum_time_interval: 0.2
+    transform_timeout: 0.3
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    use_scan_matching: true
+    use_scan_barycenter: true
+    minimum_travel_distance: 0.3        # nova 0.1: 바퀴 로봇이고 느리다. Go2 는 1 m/s 로 걸어 0.1 이면 거의 모든 스캔이 들어가 계산만 늘고, 걸을 때 흔들리는 스캔도 다 쌓인다
+    minimum_travel_heading: 0.3         # 약 17도. 라이다가 360도라 이 정도 돌아도 겹치는 벽이 충분하다
+    scan_buffer_size: 10
+    scan_buffer_maximum_scan_distance: 10.0
+    do_loop_closing: true
+    loop_search_maximum_distance: 3.0   # nova 와 같음 (기본값도 3.0). odom 이 정확해 되돌아왔을 때 3 m 안이면 충분하고, 크면 비슷한 복도를 잘못 잇는다
+    solver_plugin: solver_plugins::CeresSolver
+    # odom 을 더 믿게: 벽 하나만 보이는 긴 복도는 앞뒤 위치를 가릴 단서가 없어, 기본값이면 스캔 맞추기가 뒤로 끌린다
+    distance_variance_penalty: 0.1      # 기본 0.5
+    minimum_distance_penalty: 0.1       # 기본 0.5
+    angle_variance_penalty: 0.35        # 기본 1.0
+    minimum_angle_penalty: 0.5          # 기본 0.9
+    correlation_search_space_smear_deviation: 0.05   # 기본 0.1: 벽을 덜 번지게 해 정답 자리가 또렷해진다

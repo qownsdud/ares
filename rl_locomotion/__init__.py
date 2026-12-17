@@ -1,4 +1,4 @@
-"""Standalone RL locomotion adapter package for Unitree Go2 (zero dependency on int4/isaacpjt/src)."""
+"""Standalone RL locomotion adapter package for Unitree Go2 (zero dependency on integration/isaacsim/src)."""
 
 from .adapter import (
     ACTION_SCALE,
