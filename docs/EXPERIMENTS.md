@@ -8,11 +8,11 @@
 - 경로
   - `~/ares_logs/...`, `~/ares_media/...` : 이 정리를 만든 PC (PC A) 의 로그 · 영상. 저장소에 없습니다.
   - `~/ares_share/videos/...` : 공유용으로 줄인 영상 사본 (원본은 그대로).
-  - `int4/...` : 저장소 경로. **실험 README 상당수가 이 브랜치 (version3 기준) 에 없습니다.** 카드에 브랜치를 함께 적었습니다 (E15~E29: `feature/int4-bench`, E20: 태그 `int4-nav2explore-1213`, E34 · E35: `personal/backup/20261215/...`, E41 · E43 · E44: 푸시 안 된 `feature/dwa-lowcost`).
+  - `int4/...` : 저장소 경로. **실험 README 상당수가 이 브랜치 (version3 기준) 에 없습니다.** 카드에 브랜치를 함께 적었습니다 (E15~E29: `feature/int4-bench`, E20: 태그 `int4-nav2explore-1213`, E34 · E35: `personal/backup/20261215/...`, E41 · E43 · E44 · E45: `origin/feature/dwa-lowcost`).
   - README 의 그림 · 영상 링크 상당수는 개인 저장소 GitHub Release (`int4-slam-20261213`, `int4-night2-20261213`, `night-20261215`, `policy-20261214`, `perception-20261215`) 에 있습니다.
-- 브랜치 약칭: **v3** = `origin/version3`, **main** = `origin/main`, **lowcost** = `feature/dwa-lowcost` (12/17, 푸시 전), **thermal** = `feature/thermal` (푸시 전).
+- 브랜치 약칭: **v3** = `origin/version3`, **main** = `origin/main`, **lowcost** = `origin/feature/dwa-lowcost` (12/17 푸시, `052f745e`), **thermal** = `feature/thermal` (푸시 전).
 - odom 은 모든 실험에서 시뮬레이터 정답값입니다. SLAM 위치 오차는 실제 로봇 성능이 아닙니다.
-- 진행 중인 실험 (E42, E45) 은 12/17 11시쯤 파일 상태만 적었습니다.
+- 진행 중인 실험 E42 는 12/17 11시쯤 파일 상태만 적었습니다. E45 는 12/17 README (lowcost `052f745e`) 로 갱신했습니다.
 
 ## 목차
 
@@ -742,26 +742,39 @@
 
 ---
 
-### E45 · 새 기본값으로 전체 주행 (진행 중)
+### E45 · 오늘 기본값으로 전체 주행 (고정 전 마지막 확인)
 
 | 항목 | 내용 |
 |---|---|
-| 날짜 | 12/17 10:42 시작, **이 정리 시점 (11:04) 진행 중**. README 없음 |
-| 목적 | (추정, `scripts/analyze_full.py` 주석에서) lowcost 기본값으로 전체 임무를 돌려 의자 받침 · 선반 머리 · 몸 접촉, 30 s 넘는 멈춤, 안 B 가짜 칸이 끊는 통로, 사람 찾기, 본 면적 비율을 봄 |
-| 설정 | `~/workspace/ares` (lowcost), sim `--people --view robot1 --lidar1 ray --lidar2 ray --area full --slam-scan`, 매퍼 `INT4_STEP=1 INT4_STEP_PUB=1`, 컨트롤러 `ARES_DWA {"half_width": 0.25, ..., "depth_memory": 8.0, "step_cells": true, "low_cost": 0.0, ...}`, 임무 제한 900 s (`[임무] 임무 시작 ares_20261217_104219, 제한 900 s`) |
-| 출처 | `~/ares_logs/day_1217/E45_full_default/run/` (cmd.txt, sim.log, bridge.log, controller.log, people.log) |
+| 날짜 | 12/17 (10:42 시작, 900 s 임무) |
+| 목적 | 정오 고정 전, 오늘 기본값 (안 B step-layer · step-dwa ON, turn-stop ON, low-cost 끔, half-width 0.25, depth-memory 8 s, stand-mode policy) 으로 전체 병원 1번 |
+| 바꾼 것 | 없음 (코드 = lowcost `25232ac9`) |
+| 설정 | `python3 -u int4/run.py --log ~/ares_logs/day_1217/E45_full_default/run --people '0.0,0.8,90;14.5,33.0,270,side;23.5,20.2,180;-46.0,2.5,180,prone;-28.0,19.0,270' --time-limit 900 --no-auto-browser` (관제 웹 크롬은 `rec_web.mjs` 로 띄우고 출동 클릭) |
+| 출처 | `int4/slam_records/E45_full_default/README.md` (lowcost), `~/ares_logs/day_1217/E45_full_default/` (analysis.json, README.md) |
 
-| 지금까지 (파일 기준, 11:04) | 값 |
+| 항목 | 값 |
 |---|---|
-| 시뮬 시각 | t=698 s (`[SIM] t=698 RTF=0.51`) |
-| RTF (마지막 두 줄) | 0.51 |
-| 넘어짐 | robot1 0, robot2 0 |
-| 관제 후보 (bridge.log) | 6줄 (후보 1, 9, 12, 17, 13, 31) |
-| 확정 핀 (people.log 끝) | `SURVIVOR CONFIRMED #10`, `#31`, `#32` 보임 |
+| 끝남 | 임무 종료 (TIMEOUT), 900 s. robot1 은 SCOPE "탐색 끝" (시뮬 835 s, 안 본 곳 8.8 / 880 m2) 뒤 기지 도착, robot2 지원 끝날 때까지 기지 대기 |
+| 죽은 노드 | 주행 중 없음 (끝낼 때 SIGINT 로 생긴 종료 오류만) |
+| 넘어짐 | 0 |
+| 선반 머리 접촉 | 0 |
+| 의자 받침 (발–받침 최소) | SM_Chair_01a7 0.059 m (C4 방, 시뮬 712 s 근처), SM_Chair_01a4 0.316 m |
+| 몸 상자–기준 지도 막힘 2 cm 안 | 5 번 (문틀 2 · 캐비닛 · 책상 · 의자 01a7). 기준 지도 근사, PhysX 접촉은 확인 안 함 |
+| 되짚기 (BREADCRUMB-RETREAT) | 3 번, 모두 (-12.0, 2.7) |
+| 30 s 넘는 멈춤 | 1 번: 기지에서 38.6 s (탐색 끝내고 robot2 기다림) |
+| 안 B 막힌 칸 | 13794 칸, 그중 기준 지도 막힘에서 0.10 m 넘게 떨어진 칸 2248 (거의 다 가구 바로 옆: 다리 · 아랫단 · 바퀴로 보임) |
+| 통로 막음 | 끊긴 넓이 1 m2 넘는 것은 기지 옆 1.2 m2 하나. 복도 · 문은 막지 않음 |
+| 사람 (몸 가운데 1.2 m) | **4 / 5**. 놓침 (23.5, 20.2) 서 있는 사람 |
+| 후보 | 9 개, **거짓 5** |
+| 카메라로 본 비율 | **96.9 %** (1078 / 1112 m2, 기준 지도, 87°, 4 m, 벽 가림) |
+| robot1 이동 | 564 m |
+| RTF | 중앙 **0.52**, 최소 0.46 (화면 + 녹화 + 웹 크롬 켠 상태) |
 
-- **결론: 아직 없음**. 끝난 뒤 `analyze_full.py` 결과로 채워야 함. RTF 0.51 은 E40 의 0.82~0.93 보다 낮음 (원인 미확인).
-- 영상: `~/ares_logs/day_1217/E45_full_default/run/isaac.mp4` (기록 중이라 길이 안 잼).
-- 커밋: 별도 없음 (코드 = lowcost `25232ac9`).
+- **결론 (README)**: 900 s 동안 멈춤 · 넘어짐 · 선반 머리 접촉 없이 돌았고 robot1 은 시간 안에 탐색을 끝냈다. 의자 01a7 발–받침 0.059 m 는 C4 시험 (0.16 ~ 0.20 m) 보다 가깝다 (올라탄 것인지는 확인 안 함). 사람 1명 놓침, 거짓 후보 5개. 고치지 않음.
+- 한계 (README): 접촉은 기준 지도 · 가구 상자 근사. 거짓 후보는 화면으로 아직 확인 안 함. 1번 주행.
+- (기록마다 다름: RTF 0.51 — 이 정리 1판의 주행 중 sim.log (11:04) / 중앙 0.52 · 최소 0.46 — E45 README). RTF 0.52 는 E40 의 0.82~0.93 보다 낮음 (원인 미확인, 화면 + 녹화 + 웹 조건).
+- 그림·영상: `int4/slam_records/E45_full_default/E45_map.png` (lowcost), `~/ares_logs/day_1217/E45_full_default/run/isaac.mp4` (1798.1 s, 시뮬 화면), `~/ares_logs/day_1217/E45_full_default/web.mp4` (1859.8 s, 관제 웹).
+- 커밋 (lowcost): `052f745e` docs(E45) 오늘 기본값 전체 주행 1번 결과. 코드는 `25232ac9`.
 
 ---
 
@@ -1544,7 +1557,7 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 | T9 | **Nav2 복귀 멈춤 · 좁은 틈** | 좁은 잔해 틈 0.55~0.60 m (E40). 12/16 전체 임무 두 곳에서 `robot1 복귀 멈춤: Nav2 액션 상태를 모름 (mission action did not cancel; ownership unknown)` (`stand/cand_policy/bridge.log`, `follow_view2/bridge.log`). 이 두 번은 끌 때 나온 것으로 추정 (follow_view2 는 바로 뒤 `publisher's context is invalid`) | A* 부풀리기는 0.25 유지 (틈을 안 막음). 복귀 단계적 탈출은 VERSION2 에서 (이 카드 범위 밖) | E40, (VERSION2 기록) |
 | T10 | **두 PC 가 서로 안 보임 · 준비** | 문서끼리 설정이 다름 (MULTI_PC.md: 탐색 범위 비워 둠 / 12/16 실행순서: SUBNET + 허용 목록). PC B 는 USB 랜 IP 가 재부팅 뒤 사라질 수 있음, 웹 빌드에 Node 필요 | 유선 10.10.0.x, `ROS_DOMAIN_ID=102`, Fast DDS 허용 목록, `ros2 topic echo /ares/heartbeat/pc_b --once` 로 확인 | 12/16 두 PC (heartbeat `상대 pc_b 연결됨`) |
 | T11 | **컨트롤러가 죽음 (안 B + DWA 켰을 때)** | 안 B 칸 목록을 두 번 읽는 사이 받는 스레드가 바꿈 (V0_C4_2 첫 번째) | 한 번만 읽기 (`03de31f8`) | E40 |
-| T12 | **C4 주행 RTF 가 낮아짐** | E40 0.82~0.93 → E41 0.50~0.70, E44 0.65~0.67, E45 전체 0.51. E42 (시뮬 + 컨트롤러만, 웹 · 크롬 없음) C4 RTF 점검 0.70 / 0.71 | 원인 확인 안 함 (README 들) | E41, E44, E42 (README 없음) |
+| T12 | **C4 주행 RTF 가 낮아짐** | E40 0.82~0.93 → E41 0.50~0.70, E44 0.65~0.67, E45 전체 중앙 0.52 · 최소 0.46 (README; 1판은 주행 중 0.51). E42 (시뮬 + 컨트롤러만, 웹 · 크롬 없음) C4 RTF 점검 0.70 / 0.71 | 원인 확인 안 함 (README 들) | E41, E44, E42 (README 없음) |
 
 
 ### 10.4 이 정리에서 더한 것
@@ -1600,7 +1613,7 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 
 ### 11.3 경로 · 장애물 · 자세 · 열화상 (v3 · main · lowcost 비교)
 
-| 항목 | v3 (`54c45717`) | main (`8c946b2b`) | lowcost (`25232ac9`, 푸시 안 됨) | 근거 실험 |
+| 항목 | v3 (`54c45717`) | main (`8c946b2b`) | lowcost (`25232ac9`, 12/17 푸시) | 근거 실험 |
 |---|---|---|---|---|
 | 정찰로봇 탐색 이동 | DWA (`--drive dwa`) | DWA | DWA | VERSION2 (`4dfd8850`) |
 | 기지 복귀 · 비켜서기 / 보급로봇 | Nav2 DWB / RPP | 같음 | 같음 | VERSION2 |
@@ -1619,16 +1632,22 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 | YOLO conf | 0.35 | 0.35 | 0.35 | E37 (이 카드 범위 밖) |
 | version2 와 같게 돌리는 명령 | `--dwa-half-width 0.33 --dwa-depth-memory 0` | 같음 | `... --no-dwa-turn-stop --no-step-layer --no-step-dwa` | VERSION3.md (v3 / lowcost) |
 
-- lowcost 의 기본값 확인은 E44 `C4_default_1` 1번 + E45 전체 주행 (진행 중) 뿐.
+- lowcost 의 기본값 확인은 E44 `C4_default_1` 1번 + E45 전체 주행 1번 (사람 4/5, 거짓 후보 5/9, 넘어짐 0, RTF 중앙 0.52) 뿐.
 
 
 ## 12. 남은 문제와 시연 뒤 할 일
 
-1. **lowcost 브랜치 합치기**: turn-stop · step-layer · step-dwa 기본 켬은 lowcost 에만 (푸시 안 됨). 근거는 C4 3번 + 기본값 1번 + E45 (진행 중).
+**먼저 할 것 (12/17 추가)**
+- **E30 SCOPE vs 예전 탐색기, 같은 조건 비교**: SCOPE 를 기본으로 정한 근거 실험이 없음 (E30 은 스크립트만, 결과 없음). 같은 배치 · 같은 시간 제한 · 같은 RTF 조건에서 본 면적 · 사람 찾기 · 시간을 비교해 채택 근거를 남긴다.
+- **E24 몸 빼기 수정 반영 검토**: v3 의 `unstick()` 은 범위 · 벽을 보지 않는 예전 판 (E24 는 `feature/int4-bench` 에만).
+- **E27 보급로봇 빼내기 (`INT4_SUPPLY_ESCAPE`) · `nav_guard.py` 반영 검토**: E27 이 켜기를 권했지만 v3 에 없음.
+- **E25 카메라 120° (`--side fov120`) 검토**: 옆 사람 지나침 대책으로 추천만 했고 기본값은 안 바꿈. v3 카메라는 약 87° (추정, focal 11.0 · aperture 20.955 로 계산).
+
+1. **lowcost 브랜치 합치기**: turn-stop · step-layer · step-dwa 기본 켬은 lowcost 에만 (12/17 푸시, v3 · main 에 병합 전). 근거는 C4 3번 + 기본값 1번 + E45 전체 1번.
 2. **회전 때 머리 옆쪽 쓸림**: turn-stop 은 앞만 막음 (E44 한계). 후보 B (반경 0.40 m 회전 범위 검사) · C (직사각 몸 + 짧은 궤적) · D (라이다 최소 0.32 → 0.20) 남음 (E43).
 3. **의자 앉는 판 아래 받침**: 광선 라이다는 판에 가려 받침을 못 봄 (추정, E39). GPU 한 번에 쏘기 (Warp) 로 RTF 회복 (VERSION3 다음 할 일).
 4. **좁은 틈**: C4 받침–가짜 칸 0.6 m, 문틀 접촉 0 m 기록 (E39 · E40 V0). V3 C2 몸–장애물 0.05 m. A* · DWA 여백 맞추기 후보 5개 (E39 README) 중 1 (반폭 맞추기) 만 함.
-5. **RTF 하락**: C4 0.82~0.93 (E40) → 0.50~0.70 (E41~E44), 전체 0.51 (E45), 두 PC + 열화상 + 창 3개 0.47. 원인 미확인 (E42 README 없음).
+5. **RTF 하락**: C4 0.82~0.93 (E40) → 0.50~0.70 (E41~E44), 전체 중앙 0.52 (E45), 두 PC + 열화상 + 창 3개 0.47. 원인 미확인 (E42 README 없음).
 6. **DWA 틱 250~700 ms 튐** (E36, 원인 모름).
 7. **열화상은 정답 위치 기반 합성** → `--thermal-gate` 는 상한값. 의미 분할 기반으로 바꾸는 안 (THERMAL.md). 두 열화상 구현 (thermal 브랜치 `--thermal` vs main `--thermal-source`) 이 나란히 있음 → 하나로 정리 필요 (추정).
 8. **E41 · E44 횟수 적음** (무게 3 · 6 각 1번, turn-stop 3번 + 1번).
@@ -1637,7 +1656,7 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 
 **이 정리에서 더한 것**
 - 좁은 방에서 Nav2 귀환 실패 (12/16): 제안 A 귀환 경로를 못 만들면 DWA 로 들어간 길 되짚기 / B Nav2 여유 줄이기 / C Nav2 로 나올 수 없는 곳은 탐색하지 않기. 정하지 않음.
-- 브랜치 정리: 실험 README (E15~E29, E34, E35, E41, E43, E44) 가 v3 · main 에 없음. lowcost 의 새 기본값 (turn-stop, step-layer) 과 thermal 브랜치는 푸시 · 병합 전.
+- 브랜치 정리: 실험 README (E15~E29, E34, E35, E41, E43, E44) 가 v3 · main 에 없음. lowcost 의 새 기본값 (turn-stop, step-layer) 은 푸시됐지만 병합 전, thermal 브랜치는 푸시 · 병합 전.
 - `pc_a.launch.py` 에 열화상 인자 추가 (지금은 `run.py --pc pc_a --thermal-source ...` 로만 켬).
 - WispyFire 불꽃이 병원 안 우리 시뮬에서는 안 그려짐 (main 의 팀원 방식은 그려짐). 원인 확인 전.
 - E37 후속: 누운 사람 집계를 발 대신 몸 중심으로 (VERSION3.md 6장에 할 일로 적힘).
@@ -1680,9 +1699,8 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 | 번호 / 이름 | 있는 것 | 없는 것 |
 |---|---|---|
 | E42 (RTF) | `~/ares_logs/day_1217/E42_rtf/sim_only/` (plan.json, rtf_check `[0.7, 0.71]`, gpu.csv, `W0_C4_1/isaac.mp4` 26.6 s, 도착 13.2 s) | README · 결론 · 커밋 |
-| E45 (전체 주행) | 진행 중 로그 | README · 결과 · 분석 (`analyze_full.py` 미실행) |
 | E43 · E44 그림 | README | 그림 파일 (저장소 · 로그 모두 없음) |
-| E41 · E43 · E44 README | lowcost 브랜치 · 로그 | **v3 · main 에 없음** (lowcost 푸시 안 됨) |
+| E41 · E43 · E44 · E45 README | lowcost 브랜치 (12/17 푸시) · 로그 | **v3 · main 에 없음** (lowcost 병합 전) |
 | 12/16 stand-mode | csv · 영상 · 그림 | README / 저장소 기록 (E 번호 없음) |
 | 12/16 의자 영상 | m.csv · 영상 | README |
 | 12/16 열화상 비교 | 로그 · `cmp_table.py` | README. "45,180 점" 출처. `compare.sh` 의 b · c · d (`--wispy-every 4`, `--thermal-every 2`, `--thermal-pose-min-px 40`) 실행 기록 — `cmp/` 에는 a 만 있음 |
@@ -1726,5 +1744,6 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 | 12/16 열화상 비교 | `~/ares_logs/day_1216/thermal/cmp/a/isaac.mp4` | 223.4 | 고정 300점 WispyFire + 열화상 주행 (Isaac 화면) | `~/ares_share/videos/1216_thermal_a_isaac.mp4` |
 | 12/16 WispyFire | `~/ares_logs/day_1216/thermal/wispy_hosp5/hosp.mp4` | 19.7 | 병원 로비 불 자리 고정 시점 (불꽃 렌더 확인용) | `~/ares_share/videos/1216_wispy_hosp.mp4` |
 
-영상이 없는 실험: E00~E06, E08 (E07 과 같은 기록), E09~E11 (녹화 끔), E18, E21, E22, E28, E29, E37 (그림만), E30, E34 (Release `policy-20261214` 에만, 이 PC 사본 없음), E45 (진행 중, 녹화 파일 쓰는 중), 12/16 두 PC, 12/16 Nav2 귀환.
+영상이 없는 실험: E00~E06, E08 (E07 과 같은 기록), E09~E11 (녹화 끔), E18, E21, E22, E28, E29, E37 (그림만), E30, E34 (Release `policy-20261214` 에만, 이 PC 사본 없음), 12/16 두 PC, 12/16 Nav2 귀환.
+E45 는 원본만 있음 (공유 사본 · Release 에는 넣지 않음): `~/ares_logs/day_1217/E45_full_default/run/isaac.mp4` (1798.1 s, 시뮬 화면, 135 MB), `~/ares_logs/day_1217/E45_full_default/web.mp4` (1859.8 s, 관제 웹).
 README 의 Release 영상 (예: `E07_shadow3_isaac_slam_x4.mp4`, `S2_bounds_fix_full_run1.mp4`) 은 이 PC 에 없는 것도 있어 로컬 원본으로 대신했습니다 (각 카드에 적음).
