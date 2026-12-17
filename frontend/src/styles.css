@@ -128,6 +128,7 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-
 .sw-r2 { border-bottom-color: var(--r2); }
 .sw-victim { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
 .sw-cand { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.sw-gaveup { width: 9px; height: 9px; background: var(--warn); }
 .sw-goal { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--r1); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 5px var(--r1); }
 .sw-trail { width: 16px; height: 3px; background: var(--r1); opacity: 0.4; border-radius: 1px; }
 .sw-plan { width: 16px; border-top: 2px dashed var(--text-2); }

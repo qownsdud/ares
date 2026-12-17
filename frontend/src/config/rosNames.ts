@@ -34,6 +34,8 @@ export const TOPICS = {
   victimCandidate: { name: '/victim/candidate', type: 'ares_interfaces/msg/VictimCandidate' },
   /** 웹에서 발행 (지도에서 목표 지정) */
   robot1Goal: { name: '/robot1/goal_pose', type: 'geometry_msgs/msg/PoseStamped' },
+  /** JSON {reason: all_seen | gave_up, left_m2, area_m2, blacklist_n, dead_m2, retry_used, spots: [[x, y]]} — SCOPE 탐색 끝 이유 (E46, LATCH) */
+  exploreStatus: { name: '/planner/explore_status', type: 'std_msgs/msg/String' },
 } as const
 
 export const SERVICES = {

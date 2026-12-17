@@ -47,6 +47,14 @@ export function renderMap(ctx: CanvasRenderingContext2D, input: RenderInput): vo
     const r = store.robots[id]
     if (r.plan.length >= 2) drawPlan(ctx, r.plan.map((p) => w2c(p.x, p.y)), ROBOT_COLORS[id])
   }
+  // 탐색 끝 이유 (E46): 포기한 곳은 주황 네모 점
+  if (store.exploreStatus?.reason === 'gave_up') {
+    for (const p of store.exploreStatus.spots) {
+      const c = w2c(p.x, p.y)
+      ctx.beginPath(); ctx.rect(c.x - 4.5, c.y - 4.5, 9, 9); ctx.fillStyle = COLORS.warn; ctx.fill()   // 네모: 후보 (동그라미) 와 구분
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke()
+    }
+  }
   const pulse = (input.timeMs % 2000) / 2000
   for (const v of store.victims) drawVictim(ctx, w2c(v.x, v.y), v.id, pulse, COLORS.victim)
   // ③ 후보: 판단 대기는 주황 깜빡임, 지원 빨강, 취소 · 판단 전 종료는 회색 (깜빡임 없음)
