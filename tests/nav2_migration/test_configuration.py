@@ -326,11 +326,11 @@ GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
 
 def test_run_commands_unchanged_since_4dfd885():
     """명령을 int4/stack_cmds.py 로 옮긴 뒤에도 run.py 가 만드는 명령이 4dfd885 (옮기기 전) 와 글자 하나까지 같다 (조합 16가지).
-    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s, 큰 회전 멈춤) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop) 을 주면 같다"""
+    version3 는 DWA 기본 (반폭 0.25, 깊이 기억 8 s, 큰 회전 멈춤) 만 바뀌었으므로 version2 값 (--dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop --no-step-layer --no-step-dwa) 을 주면 같다"""
     import json
     module=load_run();env={'DISPLAY':':1'}
     for case in json.load(open(GOLDEN)):
-        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0','--no-dwa-turn-stop',*case['argv']])
+        args=module.argument_parser().parse_args(['--log','/LOG','--print-commands','--dwa-half-width','0.33','--dwa-depth-memory','0','--no-dwa-turn-stop','--no-step-layer','--no-step-dwa',*case['argv']])
         got={**module.build_commands(args,Path('/REPO'),env),**module.gui_commands(args,Path('/REPO'),env)}
         assert {k:v.replace(str(Path.home()),'~HOME') for k,v in got.items()}==case['commands'],case['argv']
 
@@ -347,10 +347,11 @@ def test_people_value_may_start_with_minus():
 
 
 def test_step_layer_option_sets_mapper_env_only():
-    """--step-layer: 매퍼에만 INT4_STEP=1. 기본은 꺼짐 (다른 명령은 그대로)."""
+    """--step-layer: 매퍼에만 INT4_STEP=1. version3 기본 켬, --no-step-layer 면 꺼짐 (다른 명령은 그대로). --step-dwa 는 끄고 본다."""
     module=load_run()
-    off=module.build_commands(module.argument_parser().parse_args(['--print-commands']),ROOT,{})
-    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer']),ROOT,{})
+    off=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-layer','--no-step-dwa']),ROOT,{})
+    on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-dwa']),ROOT,{})
+    assert on==module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer','--no-step-dwa']),ROOT,{})
     assert 'INT4_STEP' not in off['mapper']
     assert 'INT4_STEP=1 && exec ' in on['mapper']
     assert {k:v for k,v in on.items() if k!='mapper'}=={k:v for k,v in off.items() if k!='mapper'}
@@ -374,10 +375,11 @@ def test_step_layer_frame_rule():
 
 
 def test_step_dwa_option_needs_step_layer():
-    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. 기본 끔."""
+    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. version3 기본 둘 다 켬, --no-step-layer / --no-step-dwa 로 끔."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
-    off,alone,both=cmd(),cmd('--step-dwa'),cmd('--step-layer','--step-dwa')
+    off,alone,both=cmd('--no-step-layer','--no-step-dwa'),cmd('--no-step-layer'),cmd()
+    assert both==cmd('--step-layer','--step-dwa')
     assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
     assert alone==off
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
@@ -388,10 +390,10 @@ def test_step_src_option_adds_floor_rays():
     """--step-src ray|both: 매퍼 INT4_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
-    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--step-src','ray')
-    assert dep==base and alone==cmd()
+    base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--no-step-layer','--step-src','ray')
+    assert dep==base and alone==cmd('--no-step-layer')
     assert 'INT4_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
-    assert 'INT4_STEP=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
+    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
     assert 'INT4_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
 
 
@@ -453,7 +455,7 @@ def test_dwa_low_cost_prefers_flat_ground():
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
     sd=('--step-layer','--step-dwa')
-    assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--dwa-low-cost','3')==cmd()
+    assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--no-step-layer','--dwa-low-cost','3')==cmd('--no-step-layer') and cmd()==cmd(*sd)
     on=cmd(*sd,'--dwa-low-cost','3')
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
     v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0,'turn_stop':True}
