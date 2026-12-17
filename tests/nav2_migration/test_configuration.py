@@ -457,3 +457,19 @@ def test_dwa_low_cost_prefers_flat_ground():
     on=cmd(*sd,'--dwa-low-cost','3')
     assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
     v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0}
+
+
+def test_dwa_turn_stop_only_for_big_turn_near_obstacle():
+    """--dwa-turn-stop (E44): 60° 넘게 돌고 몸 앞 0.45 m (옆 0.25 m) 안에 점이 있을 때만 전진 0. 기본 끔이면 명령이 이전과 같다."""
+    import json, math, shlex, sys
+    sys.path.insert(0,str(ROOT/'int4')); import dwa_rules as D
+    shelf=[[0.31,0.0],[0.31,0.10]]          # 머리 앞 선반 (E43: 몸 중심에서 0.31 m)
+    assert D.turn_stop(math.radians(90),shelf) and D.turn_stop(math.radians(-70),shelf)
+    assert not D.turn_stop(math.radians(45),shelf)                       # 작은 회전은 그대로 걷는다
+    assert not D.turn_stop(math.radians(90),[[0.60,0.0],[0.3,0.4],[-0.3,0.0]])   # 멀거나 옆 · 뒤의 점은 상관없음
+    assert not D.turn_stop(math.radians(90),[])
+    module=load_run()
+    cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
+    on=cmd('--dwa-turn-stop'); off=cmd()
+    v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}
+    assert {k:v for k,v in on.items() if k!='controller'}=={k:v for k,v in off.items() if k!='controller'}

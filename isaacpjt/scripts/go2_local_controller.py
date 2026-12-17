@@ -56,6 +56,9 @@ DWA_DEFAULTS = dict(
     low_cost=0.0,         # >0 = 낮은 칸 (주변보다 0.05~0.12 m 높음, 매퍼 INT4_STEP_LOW) 위를 지나는 길이 [m] × 이 무게를 점수에서 뺀다 (run.py --dwa-low-cost)
     low_half_width=0.25,  # 낮은 칸 비용의 발 닿는 띠 반폭 [m] (몸 중심에서)
     low_look=1.2,         # 낮은 칸 비용을 보는 앞 거리 [m]
+    turn_stop=False,      # True = 고른 방향이 turn_stop_deg 넘게 틀어지고 몸 앞 turn_stop_front 안에 장애물 점이 있으면 전진 0, 회전만 (run.py --dwa-turn-stop, E44)
+    turn_stop_deg=60.0,
+    turn_stop_front=0.45,
 )
 DWA = {**DWA_DEFAULTS, **json.loads(os.environ.get("ARES_DWA") or "{}")}
 if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
@@ -63,8 +66,9 @@ if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
 unknown = set(DWA) - set(DWA_DEFAULTS)
 if unknown:
     raise SystemExit(f"ARES_DWA: 모르는 이름 {sorted(unknown)} (쓸 수 있는 것: {sorted(DWA_DEFAULTS)})")
-if float(DWA["low_cost"]) > 0:          # 낮은 칸 비용 계산은 int4/step_layer.py (ROS 없이 시험)
+if float(DWA["low_cost"]) > 0 or DWA["turn_stop"]:          # 낮은 칸 비용 · 큰 회전 멈춤 규칙은 int4/ 의 ROS 없는 모듈 (시험용)
     sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "int4"))
+    import dwa_rules
     import step_layer
 
 
@@ -161,6 +165,7 @@ class Go2LocalController(Node):
         self._step_t = -1e9
         self._low_xyh = np.zeros((0, 3), np.float32)             # 매퍼의 낮은 칸 (map, x · y · 높이), --dwa-low-cost
         self._low_n, self._low_changed, self._low_log = 0, 0, -1e9
+        self._turn_stop_n, self._turn_stop_log = 0, -1e9
         if DWA["step_cells"]:
             self.create_subscription(Float32MultiArray, "/robot1/step_cells", self._on_step_cells, 1, callback_group=self._lidar_cb_group)
 
@@ -701,6 +706,13 @@ class Go2LocalController(Node):
             goal_speed = max(0.45, goal_dist * 0.95)
             align_scale = max(0.28, math.cos(best_theta))
             target_vx = min(corridor_speed, goal_speed) * align_scale
+            turn_only = bool(DWA["turn_stop"]) and dwa_rules.turn_stop(best_theta, obs_xy, float(DWA["turn_stop_deg"]), float(DWA["turn_stop_front"]))
+            if turn_only:          # E44: 큰 회전 중 앞이 가까우면 걷지 않고 돌기만 (머리가 앞으로 쓸려 들어가지 않게)
+                target_vx = 0.0
+                self._turn_stop_n += 1
+            if DWA["turn_stop"] and now_sim - self._turn_stop_log > 10.0:
+                self._turn_stop_log = now_sim
+                self.get_logger().info(f"[TURN-STOP] 전진 0 으로 돈 틱 {self._turn_stop_n}")
 
             # Holonomic lateral nudge: combine DWA edge glide + gentle wall-distance keeping (0.65~1.0m)
             l_wall = l_left if self._wall_side == "left" else l_right
@@ -710,6 +722,8 @@ class Go2LocalController(Node):
                 wall_err = l_wall - 0.78
                 wall_nudge = float(np.clip(0.22 * wall_err * self._wall_sign, -0.14, 0.14))
             target_vy = float(np.clip(0.45 * math.sin(best_theta) + wall_nudge, -0.32, 0.32))
+            if turn_only:
+                target_vy = 0.0
             if l_left < 0.48 and target_vy > 0.0:
                 target_vy = 0.0
             elif l_right < 0.48 and target_vy < 0.0:
