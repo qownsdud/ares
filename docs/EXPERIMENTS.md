@@ -7,7 +7,7 @@
 - 원래 기록에 없고 이 정리에서 판단한 것은 **추정**, 로그에서 직접 계산한 것은 **(이 정리에서 계산)** 으로 표시했습니다.
 - 경로
   - `~/ares_logs/...`, `~/ares_media/...` : 이 정리를 만든 PC (PC A) 의 로그 · 영상. 저장소에 없습니다.
-  - 공유용으로 줄인 영상 사본은 GitHub Release [`docs-videos-20261217`](https://github.com/YunYeong89/rokey-project2-test/releases/tag/docs-videos-20261217) 에 있습니다 (14장). 원본 경로는 PC A 기준.
+  - 영상 사본은 팀 저장소 Release (`docs-videos-*`, 14장) 에 있습니다. 원본 경로는 PC A 기준.
   - `int4/...` : 저장소 경로. **실험 README 상당수가 이 브랜치 (version3 기준) 에 없습니다.** 카드에 브랜치를 함께 적었습니다 (E15~E29: `feature/int4-bench`, E20: 태그 `int4-nav2explore-1213`, E34 · E35: `personal/backup/20261215/...`, E41 · E43 · E44 · E45: `origin/feature/dwa-lowcost`).
   - README 의 그림 · 영상 링크 상당수는 개인 저장소 GitHub Release (`int4-slam-20261213`, `int4-night2-20261213`, `night-20261215`, `policy-20261214`, `perception-20261215`) 에 있습니다.
 - 브랜치 약칭: **v3** = `origin/version3`, **main** = `origin/main`, **lowcost** = `origin/feature/dwa-lowcost` (12/17 푸시, `052f745e`), **thermal** = `feature/thermal` (푸시 전).
@@ -30,7 +30,7 @@
 - [11. 현재 시연 기본값과 근거](#11-현재-시연-기본값과-근거)
 - [12. 남은 문제와 시연 뒤 할 일](#12-남은-문제와-시연-뒤-할-일)
 - [13. 빠진 기록](#13-빠진-기록)
-- [14. 대표 영상](#14-대표-영상)
+- [14. 전체 영상 목록](#14-전체-영상-목록)
 
 ## 한눈에: 기능별 실험 수
 
@@ -49,6 +49,8 @@
 번호 없는 12/11 · 12/16 기록도 한 칸씩 세었습니다. E31 · E32 · E33 은 어디에도 자료가 없습니다 (13장).
 
 ## 1. SLAM · 라이다
+
+> 🎬 영상: [`docs-videos-slam`](https://github.com/qownsdud/ares/releases/tag/docs-videos-slam) (9개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
 
 **왜 이렇게 골랐나 (요약)**
 - SLAM 위치가 4 m 넘게 틀린 원인을 입력부터 좁혀 갔다 (E01~E06): 안 맞은 빔을 12.5 m 로 내보내 가짜 벽이 생김 (E04), 벽 하나뿐인 복도 (E05), RTX 라이다 한 바퀴에서 72° 조각이 통째로 빠짐 (E06).
@@ -390,6 +392,8 @@
 
 ## 2. 탐색 (SCOPE) · 사람 놓침
 
+> 🎬 영상: [`docs-videos-explore`](https://github.com/qownsdud/ares/releases/tag/docs-videos-explore) (43개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
+
 **왜 이렇게 골랐나 (요약)**
 - 놓친 사람은 YOLO 가 못 본 것이 아니라 가려져 잠깐만 보였기 때문 → 다시 보러 가기 (E15).
 - 옆 사람 지나침 (E25), 한쪽 벽 탐색 (E26 폐기), 멈추지 않고 찾기 (E35 보류) 는 추천 · 보류에 머물렀다. 무작위 배치 (E17, E27) 로 견고성을 확인.
@@ -576,6 +580,8 @@
 - **출처**: `int4/slam_records/E35_perception/README.md` (`git show personal/backup/20261215/feature/perception-compare:...`), issue #2 요청 4 결과 댓글, `~/ares_logs/issue_night_1214/morning.md`
 
 ## 3. 경로 · DWA · Nav2
+
+> 🎬 영상: [`docs-videos-path`](https://github.com/qownsdud/ares/releases/tag/docs-videos-path) (42개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
 
 **왜 이렇게 골랐나 (요약)**
 - 탐색 이동은 DWA 유지 (E20: Nav2 가 1.8배 오래 걸림, 단 속도 제한이 달랐음). 몸 빼기가 범위를 지키게 (E24).
@@ -791,6 +797,8 @@
 
 ## 4. 장애물 · 딛기 판단 (의자 · 선반 · 문틀)
 
+> 🎬 영상: [`docs-videos-obstacle`](https://github.com/qownsdud/ares/releases/tag/docs-videos-obstacle) (55개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
+
 **왜 이렇게 골랐나 (요약)**
 - 턱 시험 (E38): 꽉 찬 상자는 0.20 m 까지 넘지만 바닥에서 뜬 가는 막대는 0.10 m 까지만 → 의자 다리는 "넘을 수 있는 장애물" 이 아님.
 - 딛을 수 있는 칸 판단 (안 B) + DWA 연결 (E39) → 미병합 브랜치에서 12/17 기본 켬. 낮은 장애물 비용 (E41) 은 폐기.
@@ -938,6 +946,8 @@
 
 ## 5. 걷기 · 자세 (stand-mode)
 
+> 🎬 영상: [`docs-videos-walk`](https://github.com/qownsdud/ares/releases/tag/docs-videos-walk) (30개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
+
 **왜 이렇게 골랐나 (요약)**
 - 걷는 정책은 mixed_74k 유지 (E34: 팀원 rough_fast 는 임무에서 9번 넘어짐).
 - 멈출 때 기본 자세 고정 (freeze) 은 몸이 약 13 cm 출렁이고 10° 숙임 → **정책에 속도 0 (policy)** 을 기본으로 (12/16, main 반영).
@@ -1032,6 +1042,8 @@
 - 커밋: `991657f1` / `ef8e1966` feat(sim) --stand-mode (기본 freeze), `00987340` / `02b99542` chore(course) 계획 stand_mode, `643ef75b` feat(thermal) 기본 policy, `25ac1fee` feat(sim) 기본 policy, `85bd6ee4` fix(sim) 주저앉지 않게, `f224287c` fix(sim) 멈추는 동작 수정 (main).
 
 ## 6. YOLO · 사람 위치
+
+> 🎬 영상: [`docs-videos-yolo`](https://github.com/qownsdud/ares/releases/tag/docs-videos-yolo) (3개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
 
 **왜 이렇게 골랐나 (요약)**
 - 누운 사람은 기본 가중치로 거의 못 찾음 (24/214) → 미세조정 계열 (E16, E28: 새 자리 mAP50 0.22 → 0.72).
@@ -1226,6 +1238,8 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 
 ## 7. 열화상
 
+> 🎬 영상: [`docs-videos-thermal`](https://github.com/qownsdud/ares/releases/tag/docs-videos-thermal) (9개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
+
 **왜 이렇게 골랐나 (요약)**
 - 합성 열화상은 시뮬 정답 사람 위치로 칠한 것이라 "성능 상한값". 불 방출점 전체 구름 (약 2 MB/메시지) 을 고정 300점 (약 15 kB) 으로 바꿔 RTF 0.44 → 0.53.
 - 시연은 main 의 팀원 통합본 (`--thermal-source`). 우리 `feature/thermal` 은 main 에 합쳐지지 않았다.
@@ -1274,6 +1288,8 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 - 커밋: `278ca1d4`, `170eb124` (thermal).
 
 ## 8. 두 PC · 웹 · 실행
+
+> 🎬 영상: [`docs-videos-run`](https://github.com/qownsdud/ares/releases/tag/docs-videos-run) (6개) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
 
 **왜 이렇게 골랐나 (요약)**
 - 카메라를 쓰는 노드는 모두 시뮬 PC (PC A) 에 둔다 (E19). launch 로 실행 (E23). 새로 받은 폴더에서 문서만 보고 실행 가능 (E18).
@@ -1402,6 +1418,8 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 - 커밋: `b6292945` [multi-pc] 노트북 2대 실행, `14ad6a99` · `8a611351` PR #12 · #13 병합, `d294b000` / `c6e5453c` / `d879522f` --view split, `4af241fc` / `4d31c7d5` GPU PC 열화상 동기화 (main, `launch_thermal_mission.sh` · `열화상_통합실행.md`, 12/17 `8c946b2b` 에서 `int4/launch_thermal_mission.sh` · `docs/열화상_통합실행.md` 로 옮김).
 
 ## 9. RTF
+
+> 🎬 영상: [`docs-videos-path`](https://github.com/qownsdud/ares/releases/tag/docs-videos-path) (42개) (E42 영상은 이 Release 에) · 대표 영상: [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights)
 
 **왜 이렇게 골랐나 (요약)**
 - 느린 원인은 코드가 아니라 컴퓨터 상태 (CPU 클럭이 낮게 묶임) → 재부팅 뒤 0.70 → 0.82 (E11). 운영 규칙: RTF 재기 전에 재부팅하거나 클럭부터 본다.
@@ -1710,40 +1728,399 @@ E37 README 가 "YOLO 확정 자체가 없음" 이라고 한 P3 의 옆으로 누
 | E36 `chair_cause.png` | 저장소 (v3) | 로그 쪽 원본 (`night_1215/dwa/s11/chair_01a7.png` 가 같은 것인지 확인 안 함) |
 | "팔굽혀펴기 자세" | — | 이 말이 나오는 기록 없음 (stand-mode freeze 로 추정) |
 
-## 14. 대표 영상
+## 14. 전체 영상 목록
 
-실험마다 1개. 길이는 `ffprobe` 로 잰 원본 길이 [s] (4배속 영상은 시뮬 시간이 아님). 원본은 그대로 두고, 공유용 사본 (Release [`docs-videos-20261217`](https://github.com/YunYeong89/rokey-project2-test/releases/tag/docs-videos-20261217)) 은 H.264 (veryfast, CRF 28, 가로 최대 1280, 소리 없음) 로 줄였습니다. 영상은 저장소에 넣지 않습니다.
+지금까지 실험 영상 **248개** 를 기능별 Release 9개에, 대표 영상 27개를 [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights) 에 올렸습니다 (팀 저장소, 태그는 `docs/experiments-summary` 커밋 `4896f01c`).
+- 사본: H.264 (veryfast, CRF 28, 720p 이하, 소리 없음). 원본 길이 10분 넘는 영상 11개는 4배속 (`_x4`). 원본은 PC A 에 그대로 있습니다.
+- 이름: `E<번호>_<주행>_<종류>.mp4`, 번호 없는 기록은 `E-<날짜·주제>_...`. 종류 sim = 시뮬 화면, web = 관제 웹, compare = 비교 영상, edit = 편집본 (Isaac + 웹 4배속 등).
+- ⚠ 는 비교 표에서 뺀 주행 (이유는 비고). 빠진 영상은 14.11.
+
+| Release | 기능 | 개수 |
+|---|---|---|
+| [`docs-videos-slam`](https://github.com/qownsdud/ares/releases/tag/docs-videos-slam) | SLAM · 라이다 | 9 |
+| [`docs-videos-explore`](https://github.com/qownsdud/ares/releases/tag/docs-videos-explore) | 탐색 (SCOPE) · 사람 놓침 | 43 |
+| [`docs-videos-path`](https://github.com/qownsdud/ares/releases/tag/docs-videos-path) | 경로 · DWA · Nav2 | 42 |
+| [`docs-videos-obstacle`](https://github.com/qownsdud/ares/releases/tag/docs-videos-obstacle) | 장애물 · 딛기 판단 (의자 · 선반 · 문틀) | 55 |
+| [`docs-videos-walk`](https://github.com/qownsdud/ares/releases/tag/docs-videos-walk) | 걷기 · 자세 | 30 |
+| [`docs-videos-yolo`](https://github.com/qownsdud/ares/releases/tag/docs-videos-yolo) | YOLO · 사람 위치 | 3 |
+| [`docs-videos-thermal`](https://github.com/qownsdud/ares/releases/tag/docs-videos-thermal) | 열화상 | 9 |
+| [`docs-videos-run`](https://github.com/qownsdud/ares/releases/tag/docs-videos-run) | 두 PC · 실행 · 전체 주행 | 6 |
+| [`docs-videos-early`](https://github.com/qownsdud/ares/releases/tag/docs-videos-early) | 번호 전 (12/11 ~ 12/12 첫 통합) | 51 |
+| [`docs-videos-highlights`](https://github.com/qownsdud/ares/releases/tag/docs-videos-highlights) | 대표 영상 (실험마다 1개) | 27 |
+
+### 14.1 대표 영상 (실험마다 1개)
 
 | 실험 | 원본 | 길이 [s] | 보여 주는 것 | 공유 사본 (Release 다운로드) |
 |---|---|---|---|---|
-| E07 | `~/ares_logs/int4slam/shadow3/isaac.mp4` | 539.1 | 그림자 모드 전체 주행 (SLAM 전용 광선 라이다, 2/3 찾음, 카메라 · 화면 녹화) | [E07_shadow3_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E07_shadow3_isaac.mp4) |
-| E12 | `~/ares_logs/int4slam/S2_run1/isaac.mp4` | 249.0 | 범위 · 깊이 가짜 벽 고친 뒤 전체 주행 (178 s 완료) | [E12_S2_run1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E12_S2_run1_isaac.mp4) |
-| E13 | `~/ares_logs/int4slam/S3_rayA_film/isaac.mp4` | 288.8 | robot1 광선 라이다 전체 주행, 배치 A, 3/3, 231 s | [E13_S3_rayA_film_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E13_S3_rayA_film_isaac.mp4) |
-| E14 | `~/ares_logs/int4slam/S4_onA_film/isaac.mp4` | 270.6 | --slam on 전체 주행, 배치 A, 3/3, 215 s | [E14_S4_onA_film_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E14_S4_onA_film_isaac.mp4) |
-| E15 | `~/ares_media/int4night2/S5_forced_recheck_full_run1.mp4` | 93.1 | 일부러 일으킨 다시 보러 가기 (Isaac + 웹, 4배속) | [E15_S5_forced_recheck_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E15_S5_forced_recheck_full_run1.mp4) |
-| E16 | `~/ares_media/int4night2/S6_finetuned_lying_full_run1.mp4` | 99.8 | 미세조정 YOLO, 배치 A (서기 · 옆 · 엎드림, 3/3) | [E16_S6_finetuned_lying_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E16_S6_finetuned_lying_full_run1.mp4) |
-| E17 | `~/ares_media/int4night2/R_random_seed5_full.mp4` | 78.9 | 무작위 씨앗 5 전체 주행 (4배속) | [E17_R_random_seed5_full.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E17_R_random_seed5_full.mp4) |
-| E19 | `~/ares_media/int4night2/S8_two_sessions_full_run1.mp4` | 88.0 | 두 묶음으로 나눠 실행한 전체 주행 (4배속) | [E19_S8_two_sessions_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E19_S8_two_sessions_full_run1.mp4) |
-| E20 | `~/ares_media/int4night2/S9_explore_nav2_run5.mp4` | 88.7 | Nav2 탐색 이동 (비교 짝: S9_explore_dwa_run2.mp4, 4배속) | [E20_S9_explore_nav2_run5.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E20_S9_explore_nav2_run5.mp4) |
-| E23 | `~/ares_media/int4night2/S12_launch_two_sessions.mp4` | 73.6 | launch 두 묶음 전체 주행 (4배속) | [E23_S12_launch_two_sessions.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E23_S12_launch_two_sessions.mp4) |
-| E24 | `~/ares_media/int4night2/E24_escape_fix_full_run1.mp4` | 84.1 | 몸 빼기 고친 뒤 전체 주행 (4배속) | [E24_E24_escape_fix_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E24_E24_escape_fix_full_run1.mp4) |
-| E25 | `~/ares_media/int4night2/E25_pass_by_side_before.mp4` | 15.7 | 고정 카메라로 옆 사람을 지나치는 장면 (짝: E25_found_fov120_after.mp4) | [E25_E25_pass_by_side_before.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E25_E25_pass_by_side_before.mp4) |
-| E26 | `~/ares_media/int4night2/E26_one_side_A_full_run1.mp4` | 81.1 | 배치 A 한쪽 벽 탐색 (4배속) | [E26_E26_one_side_A_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E26_E26_one_side_A_full_run1.mp4) |
-| E27 | `~/ares_media/int4night2/E27_seed2_full_run1.mp4` | 52.3 | 대표 씨앗 2 (4배속, 164 s 완료) | [E27_E27_seed2_full_run1.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E27_E27_seed2_full_run1.mp4) |
-| E35 | `~/ares_logs/percep/film/compare_A_B1_D_seed1_x4.mp4` | 55.0 | 지나가며 찾기 A · B1 · D 나란히, seed 1, 4배속 | [E35_compare_A_B1_D_seed1_x4.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E35_compare_A_B1_D_seed1_x4.mp4) |
-| E36 | `~/ares_logs/night_1215/dwa/batchV/chair_C4_side_by_side.mp4` | 14.1 | C4 의자: 기준 (의자 밑 끼임) vs 깊이 기억 8 s (도착) | [E36_chair_C4_side_by_side.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E36_chair_C4_side_by_side.mp4) |
-| E38 | `~/ares_logs/day_1216/step_test/vid/video/chair_tip_v0.9.mp4` | 7.2 | 실제 의자 다리 끝을 0.9 m/s 로 넘기 (3/5) | [E38_chair_tip_v0.9.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E38_chair_tip_v0.9.mp4) |
-| E39 | `~/ares_logs/day_1216/stepB012/1/B012D_C4_1/isaac.mp4` | 41.1 | 안 B 0.12 + DWA 연결, C4 받침 올라탐 0, 27.6 s 도착 | [E39_B012D_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E39_B012D_C4_1_isaac.mp4) |
-| E40 | `~/ares_logs/day_1216/width/s1/V0_C4_1/isaac.mp4` | 111.2 | 반폭 0.33: 문틀 앞 오락가락, 되돌기 7 (짝: V3_C4_2 반폭 0.25, 18.0 s) | [E40_V0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E40_V0_C4_1_isaac.mp4) |
-| E41 | `~/ares_logs/day_1217/E41_low_cost/compare_C4.mp4` | 32.3 | 낮은 장애물 비용 무게 0 / 3 / 6 나란히 | [E41_compare_C4.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E41_compare_C4.mp4) |
-| E43 | `~/ares_logs/day_1217/E41_low_cost/C4_W0_1/W0_C4_1/isaac.mp4` | 44.1 | 12.8~13.2 s 큰 회전 중 머리가 선반으로 들어감 | [E43_W0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E43_W0_C4_1_isaac.mp4) |
-| E44 | `~/ares_logs/day_1217/E44_turn_stop/C4_T_2/W0T_C4_2/isaac.mp4` | 28.8 | turn-stop 켬: 선반 앞 제자리 회전 후 진행, 접촉 0 | [E44_W0T_C4_2_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E44_W0T_C4_2_isaac.mp4) |
-| E42 | `~/ares_logs/day_1217/E42_rtf/sim_only/W0_C4_1/isaac.mp4` | 26.6 | 웹 · 크롬 없이 C4 (RTF 비교용, 진행 중 실험) | [E42_W0_C4_1_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/E42_W0_C4_1_isaac.mp4) |
-| 12/16 stand-mode | `~/ares_logs/day_1216/stand/cur.mp4` | 31.8 | freeze: 멈출 때 주저앉고 출렁임 (비교 pol.mp4) | [1216_stand_cur.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_stand_cur.mp4) |
-| 12/16 의자 영상 | `~/ares_logs/day_1216/chair_video2/chair_C4_before_after.mp4` | 35.2 | C4 예전 설정 (의자 상자 2번) vs 새 설정 (0번) 나란히 | [1216_chair_chair_C4_before_after.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_chair_chair_C4_before_after.mp4) |
-| 12/16 열화상 비교 | `~/ares_logs/day_1216/thermal/cmp/a/isaac.mp4` | 223.4 | 고정 300점 WispyFire + 열화상 주행 (Isaac 화면) | [1216_thermal_a_isaac.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_thermal_a_isaac.mp4) |
-| 12/16 WispyFire | `~/ares_logs/day_1216/thermal/wispy_hosp5/hosp.mp4` | 19.7 | 병원 로비 불 자리 고정 시점 (불꽃 렌더 확인용) | [1216_wispy_hosp.mp4](https://github.com/YunYeong89/rokey-project2-test/releases/download/docs-videos-20261217/1216_wispy_hosp.mp4) |
+| E07 | `~/ares_logs/int4slam/shadow3/isaac.mp4` | 539.1 | 그림자 모드 전체 주행 (SLAM 전용 광선 라이다, 2/3 찾음, 카메라 · 화면 녹화) | [E07_shadow3_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E07_shadow3_isaac.mp4) |
+| E12 | `~/ares_logs/int4slam/S2_run1/isaac.mp4` | 249.0 | 범위 · 깊이 가짜 벽 고친 뒤 전체 주행 (178 s 완료) | [E12_S2_run1_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E12_S2_run1_isaac.mp4) |
+| E13 | `~/ares_logs/int4slam/S3_rayA_film/isaac.mp4` | 288.8 | robot1 광선 라이다 전체 주행, 배치 A, 3/3, 231 s | [E13_S3_rayA_film_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E13_S3_rayA_film_isaac.mp4) |
+| E14 | `~/ares_logs/int4slam/S4_onA_film/isaac.mp4` | 270.6 | --slam on 전체 주행, 배치 A, 3/3, 215 s | [E14_S4_onA_film_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E14_S4_onA_film_isaac.mp4) |
+| E15 | `~/ares_media/int4night2/S5_forced_recheck_full_run1.mp4` | 93.1 | 일부러 일으킨 다시 보러 가기 (Isaac + 웹, 4배속) | [E15_S5_forced_recheck_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E15_S5_forced_recheck_full_run1.mp4) |
+| E16 | `~/ares_media/int4night2/S6_finetuned_lying_full_run1.mp4` | 99.8 | 미세조정 YOLO, 배치 A (서기 · 옆 · 엎드림, 3/3) | [E16_S6_finetuned_lying_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E16_S6_finetuned_lying_full_run1.mp4) |
+| E17 | `~/ares_media/int4night2/R_random_seed5_full.mp4` | 78.9 | 무작위 씨앗 5 전체 주행 (4배속) | [E17_R_random_seed5_full.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E17_R_random_seed5_full.mp4) |
+| E19 | `~/ares_media/int4night2/S8_two_sessions_full_run1.mp4` | 88.0 | 두 묶음으로 나눠 실행한 전체 주행 (4배속) | [E19_S8_two_sessions_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E19_S8_two_sessions_full_run1.mp4) |
+| E20 | `~/ares_media/int4night2/S9_explore_nav2_run5.mp4` | 88.7 | Nav2 탐색 이동 (비교 짝: S9_explore_dwa_run2.mp4, 4배속) | [E20_S9_explore_nav2_run5.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E20_S9_explore_nav2_run5.mp4) |
+| E23 | `~/ares_media/int4night2/S12_launch_two_sessions.mp4` | 73.6 | launch 두 묶음 전체 주행 (4배속) | [E23_S12_launch_two_sessions.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E23_S12_launch_two_sessions.mp4) |
+| E24 | `~/ares_media/int4night2/E24_escape_fix_full_run1.mp4` | 84.1 | 몸 빼기 고친 뒤 전체 주행 (4배속) | [E24_E24_escape_fix_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E24_E24_escape_fix_full_run1.mp4) |
+| E25 | `~/ares_media/int4night2/E25_pass_by_side_before.mp4` | 15.7 | 고정 카메라로 옆 사람을 지나치는 장면 (짝: E25_found_fov120_after.mp4) | [E25_E25_pass_by_side_before.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E25_E25_pass_by_side_before.mp4) |
+| E26 | `~/ares_media/int4night2/E26_one_side_A_full_run1.mp4` | 81.1 | 배치 A 한쪽 벽 탐색 (4배속) | [E26_E26_one_side_A_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E26_E26_one_side_A_full_run1.mp4) |
+| E27 | `~/ares_media/int4night2/E27_seed2_full_run1.mp4` | 52.3 | 대표 씨앗 2 (4배속, 164 s 완료) | [E27_E27_seed2_full_run1.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E27_E27_seed2_full_run1.mp4) |
+| E35 | `~/ares_logs/percep/film/compare_A_B1_D_seed1_x4.mp4` | 55.0 | 지나가며 찾기 A · B1 · D 나란히, seed 1, 4배속 | [E35_compare_A_B1_D_seed1_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E35_compare_A_B1_D_seed1_x4.mp4) |
+| E36 | `~/ares_logs/night_1215/dwa/batchV/chair_C4_side_by_side.mp4` | 14.1 | C4 의자: 기준 (의자 밑 끼임) vs 깊이 기억 8 s (도착) | [E36_chair_C4_side_by_side.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E36_chair_C4_side_by_side.mp4) |
+| E38 | `~/ares_logs/day_1216/step_test/vid/video/chair_tip_v0.9.mp4` | 7.2 | 실제 의자 다리 끝을 0.9 m/s 로 넘기 (3/5) | [E38_chair_tip_v0.9.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E38_chair_tip_v0.9.mp4) |
+| E39 | `~/ares_logs/day_1216/stepB012/1/B012D_C4_1/isaac.mp4` | 41.1 | 안 B 0.12 + DWA 연결, C4 받침 올라탐 0, 27.6 s 도착 | [E39_B012D_C4_1_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E39_B012D_C4_1_isaac.mp4) |
+| E40 | `~/ares_logs/day_1216/width/s1/V0_C4_1/isaac.mp4` | 111.2 | 반폭 0.33: 문틀 앞 오락가락, 되돌기 7 (짝: V3_C4_2 반폭 0.25, 18.0 s) | [E40_V0_C4_1_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E40_V0_C4_1_isaac.mp4) |
+| E41 | `~/ares_logs/day_1217/E41_low_cost/compare_C4.mp4` | 32.3 | 낮은 장애물 비용 무게 0 / 3 / 6 나란히 | [E41_compare_C4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E41_compare_C4.mp4) |
+| E43 | `~/ares_logs/day_1217/E41_low_cost/C4_W0_1/W0_C4_1/isaac.mp4` | 44.1 | 12.8~13.2 s 큰 회전 중 머리가 선반으로 들어감 | [E43_W0_C4_1_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E43_W0_C4_1_isaac.mp4) |
+| E44 | `~/ares_logs/day_1217/E44_turn_stop/C4_T_2/W0T_C4_2/isaac.mp4` | 28.8 | turn-stop 켬: 선반 앞 제자리 회전 후 진행, 접촉 0 | [E44_W0T_C4_2_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E44_W0T_C4_2_isaac.mp4) |
+| E42 | `~/ares_logs/day_1217/E42_rtf/sim_only/W0_C4_1/isaac.mp4` | 26.6 | 웹 · 크롬 없이 C4 (RTF 비교용, 진행 중 실험) | [E42_W0_C4_1_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/E42_W0_C4_1_isaac.mp4) |
+| 12/16 stand-mode | `~/ares_logs/day_1216/stand/cur.mp4` | 31.8 | freeze: 멈출 때 주저앉고 출렁임 (비교 pol.mp4) | [1216_stand_cur.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/1216_stand_cur.mp4) |
+| 12/16 의자 영상 | `~/ares_logs/day_1216/chair_video2/chair_C4_before_after.mp4` | 35.2 | C4 예전 설정 (의자 상자 2번) vs 새 설정 (0번) 나란히 | [1216_chair_chair_C4_before_after.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/1216_chair_chair_C4_before_after.mp4) |
+| 12/16 열화상 비교 | `~/ares_logs/day_1216/thermal/cmp/a/isaac.mp4` | 223.4 | 고정 300점 WispyFire + 열화상 주행 (Isaac 화면) | [1216_thermal_a_isaac.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/1216_thermal_a_isaac.mp4) |
+| 12/16 WispyFire | `~/ares_logs/day_1216/thermal/wispy_hosp5/hosp.mp4` | 19.7 | 병원 로비 불 자리 고정 시점 (불꽃 렌더 확인용) | [1216_wispy_hosp.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-highlights/1216_wispy_hosp.mp4) |
 
-영상이 없는 실험: E00~E06, E08 (E07 과 같은 기록), E09~E11 (녹화 끔), E18, E21, E22, E28, E29, E37 (그림만), E30, E34 (Release `policy-20261214` 에만, 이 PC 사본 없음), 12/16 두 PC, 12/16 Nav2 귀환.
-E45 는 원본만 있음 (공유 사본 · Release 에는 넣지 않음): `~/ares_logs/day_1217/E45_full_default/run/isaac.mp4` (1798.1 s, 시뮬 화면, 135 MB), `~/ares_logs/day_1217/E45_full_default/web.mp4` (1859.8 s, 관제 웹).
-README 의 Release 영상 (예: `E07_shadow3_isaac_slam_x4.mp4`, `S2_bounds_fix_full_run1.mp4`) 은 이 PC 에 없는 것도 있어 로컬 원본으로 대신했습니다 (각 카드에 적음).
+### 14.2 SLAM · 라이다 — [`docs-videos-slam`](https://github.com/qownsdud/ares/releases/tag/docs-videos-slam)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E07_shadow3_isaac_slam_x4_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E07_shadow3_isaac_slam_x4_edit.mp4) | E07 | shadow3_isaac_slam_x4 | 편집본 (Isaac + SLAM 지도, 4배속) | 81 |  |
+| [E07_shadow3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E07_shadow3_sim.mp4) | E07 | shadow3 | 시뮬 화면 | 539 |  |
+| [E12_S2_bounds_fix_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E12_S2_bounds_fix_full_run1_edit.mp4) | E12 | S2_bounds_fix_full_run1 | 편집본 (Isaac + 웹, 4배속) | 62 | Release int4-night2-20261213 원본 |
+| [E12_S2_problem_out_of_bounds_shadow3_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E12_S2_problem_out_of_bounds_shadow3_edit.mp4) | E12 | S2_problem_out_of_bounds_shadow3 | 편집본 (Isaac + 웹, 4배속) | 28 | Release int4-night2-20261213 원본 |
+| [E12_S2_run1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E12_S2_run1_sim.mp4) | E12 | S2_run1 | 시뮬 화면 | 249 |  |
+| [E13_S3_lidar1_ray_full_run_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E13_S3_lidar1_ray_full_run_edit.mp4) | E13 | S3_lidar1_ray_full_run | 편집본 (Isaac + 웹, 4배속) | 72 | Release int4-night2-20261213 원본 |
+| [E13_S3_rayA_film_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E13_S3_rayA_film_sim.mp4) | E13 | S3_rayA_film | 시뮬 화면 | 289 |  |
+| [E14_S4_onA_film_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E14_S4_onA_film_sim.mp4) | E14 | S4_onA_film | 시뮬 화면 | 271 |  |
+| [E14_S4_slam_on_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-slam/E14_S4_slam_on_full_run1_edit.mp4) | E14 | S4_slam_on_full_run1 | 편집본 (Isaac + 웹, 4배속) | 68 | Release int4-night2-20261213 원본 |
+
+### 14.3 탐색 (SCOPE) · 사람 놓침 — [`docs-videos-explore`](https://github.com/qownsdud/ares/releases/tag/docs-videos-explore)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1214scope_full_scope_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_full_scope_1_sim.mp4) | 1214scope | full_scope_1 | 시뮬 화면 | 217 | SCOPE 전체 주행 (이슈 #2 분석) |
+| [E-1214scope_full_scope_2_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_full_scope_2_sim_x4.mp4) | 1214scope | full_scope_2 | 시뮬 화면 | 837 | SCOPE 전체 주행 (이슈 #2 분석) · 4배속 사본 |
+| [E-1214scope_full_slam_1_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_full_slam_1_sim_x4.mp4) | 1214scope | full_slam_1 | 시뮬 화면 | 1728 | SCOPE 전체 주행 (이슈 #2 분석) · 4배속 사본 |
+| [E-1214scope_full_yolo_1_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_full_yolo_1_sim_x4.mp4) | 1214scope | full_yolo_1 | 시뮬 화면 | 1087 | SCOPE 전체 주행 (이슈 #2 분석) · 4배속 사본 |
+| [E-1214scope_show_yolo14_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_show_yolo14_sim.mp4) | 1214scope | show_yolo14 | 시뮬 화면 | 220 | SCOPE 전체 주행 (이슈 #2 분석) |
+| [E-1214scope_web_full1_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214scope_web_full1_sim_x4.mp4) | 1214scope | web_full1 | 시뮬 화면 | 895 | SCOPE 전체 주행 (이슈 #2 분석) · 4배속 사본 |
+| [E-1214turnarc_S18_arc_seed14_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_arc_seed14_sim.mp4) | 1214turnarc | S18_arc_seed14 | 시뮬 화면 | 316 |  |
+| [E-1214turnarc_S18_arc_seed16_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_arc_seed16_sim.mp4) | 1214turnarc | S18_arc_seed16 | 시뮬 화면 | 330 |  |
+| [E-1214turnarc_S18_arc_seed18_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_arc_seed18_sim.mp4) | 1214turnarc | S18_arc_seed18 | 시뮬 화면 | 284 |  |
+| [E-1214turnarc_S18_fast_seed14_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_fast_seed14_sim.mp4) | 1214turnarc | S18_fast_seed14 | 시뮬 화면 | 399 |  |
+| [E-1214turnarc_S18_fast_seed16_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_fast_seed16_sim_x4.mp4) | 1214turnarc | S18_fast_seed16 | 시뮬 화면 | 626 |  · 4배속 사본 |
+| [E-1214turnarc_S18_fast_seed18_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_fast_seed18_sim.mp4) | 1214turnarc | S18_fast_seed18 | 시뮬 화면 | 314 |  |
+| [E-1214turnarc_S18_spin_seed16_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_spin_seed16_sim.mp4) | 1214turnarc | S18_spin_seed16 | 시뮬 화면 | 395 |  |
+| [E-1214turnarc_S18_spin_seed18_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_spin_seed18_sim.mp4) | 1214turnarc | S18_spin_seed18 | 시뮬 화면 | 266 |  |
+| [E-1214turnarc_S18_spin_seed20_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E-1214turnarc_S18_spin_seed20_sim.mp4) | 1214turnarc | S18_spin_seed20 | 시뮬 화면 | 176 |  |
+| [E15_S5_forced_recheck_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E15_S5_forced_recheck_full_run1_edit.mp4) | E15 | S5_forced_recheck_full_run1 | 편집본 (Isaac + 웹, 4배속) | 93 | Release int4-night2-20261213 원본 |
+| [E15_S5_recheck_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E15_S5_recheck_full_run1_edit.mp4) | E15 | S5_recheck_full_run1 | 편집본 (Isaac + 웹, 4배속) | 82 | Release int4-night2-20261213 원본 |
+| [E15_S5_recheck_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E15_S5_recheck_sim.mp4) | E15 | S5_recheck | 시뮬 화면 | 329 |  |
+| [E15_S5b_forced_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E15_S5b_forced_sim.mp4) | E15 | S5b_forced | 시뮬 화면 | 372 |  |
+| [E17_R_random_seed5_full_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E17_R_random_seed5_full_edit.mp4) | E17 | R_random_seed5_full | 편집본 (Isaac + 웹, 4배속) | 79 | Release int4-night2-20261213 원본 |
+| [E17_R_seed5_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E17_R_seed5_sim.mp4) | E17 | R_seed5 | 시뮬 화면 | 316 |  |
+| [E25_E25_found_fov120_after_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_E25_found_fov120_after_edit.mp4) | E25 | E25_found_fov120_after | 편집본 (Isaac + 웹, 4배속) | 14 | Release int4-night2-20261213 원본 |
+| [E25_E25_fov120_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_E25_fov120_full_run1_edit.mp4) | E25 | E25_fov120_full_run1 | 편집본 (Isaac + 웹, 4배속) | 63 | Release int4-night2-20261213 원본 |
+| [E25_E25_pass_by_side_before_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_E25_pass_by_side_before_edit.mp4) | E25 | E25_pass_by_side_before | 편집본 (Isaac + 웹, 4배속) | 16 | Release int4-night2-20261213 원본 |
+| [E25_S13_A_fov120_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_S13_A_fov120_1_sim.mp4) | E25 | S13_A_fov120_1 | 시뮬 화면 | 254 |  |
+| [E25_S13_A_off_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_S13_A_off_1_sim.mp4) | E25 | S13_A_off_1 | 시뮬 화면 | 325 |  |
+| [E25_S13_A_turn_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E25_S13_A_turn_1_sim.mp4) | E25 | S13_A_turn_1 | 시뮬 화면 | 315 |  |
+| [E26_E26_one_side_A_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_E26_one_side_A_full_run1_edit.mp4) | E26 | E26_one_side_A_full_run1 | 편집본 (Isaac + 웹, 4배속) | 81 | Release int4-night2-20261213 원본 |
+| [E26_E26_one_side_B_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_E26_one_side_B_full_run1_edit.mp4) | E26 | E26_one_side_B_full_run1 | 편집본 (Isaac + 웹, 4배속) | 114 | Release int4-night2-20261213 원본 |
+| [E26_S14_A_one_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_S14_A_one_1_sim.mp4) | E26 | S14_A_one_1 | 시뮬 화면 | 324 |  |
+| [E26_S14_B_both_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_S14_B_both_1_sim.mp4) | E26 | S14_B_both_1 | 시뮬 화면 | 395 |  |
+| [E26_S14_B_one_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_S14_B_one_1_sim.mp4) | E26 | S14_B_one_1 | 시뮬 화면 | 455 |  |
+| [E26_S14_void_A_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E26_S14_void_A_sim.mp4) | E26 | S14_void_A | 시뮬 화면 | 373 |  |
+| [E27_E27_seed1_full_slow_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_E27_seed1_full_slow_run1_edit.mp4) | E27 | E27_seed1_full_slow_run1 | 편집본 (Isaac + 웹, 4배속) | 140 | Release int4-night2-20261213 원본 |
+| [E27_E27_seed1_robots_too_close_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_E27_seed1_robots_too_close_edit.mp4) | E27 | E27_seed1_robots_too_close | 편집본 (Isaac + 웹, 4배속) | 18 | Release int4-night2-20261213 원본 |
+| [E27_E27_seed2_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_E27_seed2_full_run1_edit.mp4) | E27 | E27_seed2_full_run1 | 편집본 (Isaac + 웹, 4배속) | 52 | Release int4-night2-20261213 원본 |
+| [E27_E27_seed3_again_with_escape_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_E27_seed3_again_with_escape_edit.mp4) | E27 | E27_seed3_again_with_escape | 편집본 (Isaac + 웹, 4배속) | 114 | Release int4-night2-20261213 원본 |
+| [E27_S15_seed1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_S15_seed1_sim.mp4) | E27 | S15_seed1 | 시뮬 화면 | 561 |  |
+| [E27_S15_seed2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_S15_seed2_sim.mp4) | E27 | S15_seed2 | 시뮬 화면 | 209 |  |
+| [E27_S15_seed3_esc_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E27_S15_seed3_esc_sim.mp4) | E27 | S15_seed3_esc | 시뮬 화면 | 455 |  |
+| [E35_compare_A_B1_D_seed1_x4_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E35_compare_A_B1_D_seed1_x4_compare.mp4) | E35 | compare_A_B1_D_seed1_x4 | 비교 영상 | 55 |  |
+| [E35_fisheye_C2_seed1_x1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E35_fisheye_C2_seed1_x1_sim.mp4) | E35 | fisheye_C2_seed1_x1 | 시뮬 화면 | 25 |  |
+| [E35_pass_person3_seed1_x1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-explore/E35_pass_person3_seed1_x1_sim.mp4) | E35 | pass_person3_seed1_x1 | 시뮬 화면 | 10 |  |
+
+### 14.4 경로 · DWA · Nav2 — [`docs-videos-path`](https://github.com/qownsdud/ares/releases/tag/docs-videos-path)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E20_S9_dwa_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E20_S9_dwa_2_sim.mp4) | E20 | S9_dwa_2 | 시뮬 화면 | 284 |  |
+| [E20_S9_explore_dwa_run2_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E20_S9_explore_dwa_run2_edit.mp4) | E20 | S9_explore_dwa_run2 | 편집본 (Isaac + 웹, 4배속) | 71 | Release int4-night2-20261213 원본 |
+| [E20_S9_explore_nav2_run5_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E20_S9_explore_nav2_run5_edit.mp4) | E20 | S9_explore_nav2_run5 | 편집본 (Isaac + 웹, 4배속) | 89 | Release int4-night2-20261213 원본 |
+| [E20_S9_nav2_3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E20_S9_nav2_3_sim.mp4) | E20 | S9_nav2_3 | 시뮬 화면 | 451 |  |
+| [E20_S9_nav2_5_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E20_S9_nav2_5_sim.mp4) | E20 | S9_nav2_5 | 시뮬 화면 | 355 |  |
+| [E24_E24_escape_fix_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E24_E24_escape_fix_full_run1_edit.mp4) | E24 | E24_escape_fix_full_run1 | 편집본 (Isaac + 웹, 4배속) | 84 | Release int4-night2-20261213 원본 |
+| [E24_S24_escape_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E24_S24_escape_sim.mp4) | E24 | S24_escape | 시뮬 화면 | 387 |  |
+| [E36_chair_C4_side_by_side_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_chair_C4_side_by_side_compare.mp4) | E36 | chair_C4_side_by_side | 비교 영상 | 14 |  |
+| [E36_turn_C2_side_by_side_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_turn_C2_side_by_side_compare.mp4) | E36 | turn_C2_side_by_side | 비교 영상 | 14 |  |
+| [E36_vid_D8_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_vid_D8_C2_1_sim.mp4) | E36 | vid_D8_C2_1 | 시뮬 화면 | 33 |  |
+| [E36_vid_D8_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_vid_D8_C4_1_sim.mp4) | E36 | vid_D8_C4_1 | 시뮬 화면 | 40 |  |
+| [E36_vid_base_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_vid_base_C2_1_sim.mp4) | E36 | vid_base_C2_1 | 시뮬 화면 | 30 |  |
+| [E36_vid_base_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E36_vid_base_C4_1_sim.mp4) | E36 | vid_base_C4_1 | 시뮬 화면 | 175 |  |
+| [E40_old_V0_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V0_C2_1_sim.mp4) | E40 | old_V0_C2_1 | 시뮬 화면 | 38 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V0_C2_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V0_C2_2_sim.mp4) | E40 | old_V0_C2_2 | 시뮬 화면 | 42 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V0_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V0_C4_1_sim.mp4) | E40 | old_V0_C4_1 | 시뮬 화면 | 42 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V3_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V3_C2_1_sim.mp4) | E40 | old_V3_C2_1 | 시뮬 화면 | 43 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V3_C2_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V3_C2_2_sim.mp4) | E40 | old_V3_C2_2 | 시뮬 화면 | 41 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V3_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V3_C4_1_sim.mp4) | E40 | old_V3_C4_1 | 시뮬 화면 | 27 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_V3_C4_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_V3_C4_2_sim.mp4) | E40 | old_V3_C4_2 | 시뮬 화면 | 27 | ⚠ 표에서 뺀 주행 (궤적이 덮어써짐, old_no_trace) |
+| [E40_old_crashed_V0_C4_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_old_crashed_V0_C4_2_sim.mp4) | E40 | old_crashed_V0_C4_2 | 시뮬 화면 | 93 | ⚠ 중간에 꺼진 주행 (이름 crashed, 궤적 없음) |
+| [E40_s1_V0_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V0_C2_1_sim.mp4) | E40 | s1_V0_C2_1 | 시뮬 화면 | 30 | 반폭 0.33 |
+| [E40_s1_V0_C2_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V0_C2_2_sim.mp4) | E40 | s1_V0_C2_2 | 시뮬 화면 | 33 | 반폭 0.33 |
+| [E40_s1_V0_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V0_C4_1_sim.mp4) | E40 | s1_V0_C4_1 | 시뮬 화면 | 111 | 반폭 0.33 |
+| [E40_s1_V3_C2_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V3_C2_1_sim.mp4) | E40 | s1_V3_C2_1 | 시뮬 화면 | 34 | 반폭 0.25 |
+| [E40_s1_V3_C2_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V3_C2_2_sim.mp4) | E40 | s1_V3_C2_2 | 시뮬 화면 | 33 | 반폭 0.25 |
+| [E40_s1_V3_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V3_C4_1_sim.mp4) | E40 | s1_V3_C4_1 | 시뮬 화면 | 41 | 반폭 0.25 |
+| [E40_s1_V3_C4_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s1_V3_C4_2_sim.mp4) | E40 | s1_V3_C4_2 | 시뮬 화면 | 29 | 반폭 0.25 |
+| [E40_s2_V0_C4_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E40_s2_V0_C4_2_sim.mp4) | E40 | s2_V0_C4_2 | 시뮬 화면 | 35 | 반폭 0.33 |
+| [E42_sim_only_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E42_sim_only_sim.mp4) | E42 | sim_only | 시뮬 화면 | 27 |  |
+| [E44_C2_T_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C2_T_1_sim.mp4) | E44 | C2_T_1 | 시뮬 화면 | 39 |  |
+| [E44_C2_T_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C2_T_1_web.mp4) | E44 | C2_T_1 | 관제 웹 | 52 |  |
+| [E44_C4_T_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_1_sim.mp4) | E44 | C4_T_1 | 시뮬 화면 | 28 |  |
+| [E44_C4_T_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_1_web.mp4) | E44 | C4_T_1 | 관제 웹 | 42 |  |
+| [E44_C4_T_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_2_sim.mp4) | E44 | C4_T_2 | 시뮬 화면 | 29 |  |
+| [E44_C4_T_2_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_2_web.mp4) | E44 | C4_T_2 | 관제 웹 | 42 |  |
+| [E44_C4_T_3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_3_sim.mp4) | E44 | C4_T_3 | 시뮬 화면 | 33 |  |
+| [E44_C4_T_3_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_T_3_web.mp4) | E44 | C4_T_3 | 관제 웹 | 46 |  |
+| [E44_C4_default_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_default_1_sim.mp4) | E44 | C4_default_1 | 시뮬 화면 | 29 |  |
+| [E44_C4_default_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E44_C4_default_1_web.mp4) | E44 | C4_default_1 | 관제 웹 | 42 |  |
+| [E45_full_default_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E45_full_default_sim_x4.mp4) | E45 | full_default | 시뮬 화면 | 1798 |  · 4배속 사본 |
+| [E45_full_default_web_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-path/E45_full_default_web_x4.mp4) | E45 | full_default | 관제 웹 | 1860 |  · 4배속 사본 |
+
+### 14.5 장애물 · 딛기 판단 (의자 · 선반 · 문틀) — [`docs-videos-obstacle`](https://github.com/qownsdud/ares/releases/tag/docs-videos-obstacle)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1216chair_C4_before_after_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E-1216chair_C4_before_after_compare.mp4) | 1216chair | C4_before_after | 비교 영상 | 35 |  |
+| [E-1216chair_new_chair_C1_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E-1216chair_new_chair_C1_1_sim.mp4) | 1216chair | new_chair_C1_1 | 시뮬 화면 | 48 | 새 설정 (깊이 기억 8 s, 반폭 0.25) |
+| [E-1216chair_new_chair_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E-1216chair_new_chair_C4_1_sim.mp4) | 1216chair | new_chair_C4_1 | 시뮬 화면 | 29 | 새 설정 (깊이 기억 8 s, 반폭 0.25) |
+| [E-1216chair_old_chair_C1_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E-1216chair_old_chair_C1_1_sim.mp4) | 1216chair | old_chair_C1_1 | 시뮬 화면 | 11 | ⚠ 녹화 도중 멈춘 주행 (C1, 이전 설정 실행 중단) |
+| [E-1216chair_old_chair_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E-1216chair_old_chair_C4_1_sim.mp4) | 1216chair | old_chair_C4_1 | 시뮬 화면 | 35 | 이전 설정 (깊이 기억 0, 반폭 0.33) |
+| [E38_bar0.10_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.10_a0_v0.4_sim.mp4) | E38 | bar0.10_a0_v0.4 | 시뮬 화면 | 11 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.10_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.10_a0_v0.9_sim.mp4) | E38 | bar0.10_a0_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.10_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.10_a45_v0.9_sim.mp4) | E38 | bar0.10_a45_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.14_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.14_a0_v0.4_sim.mp4) | E38 | bar0.14_a0_v0.4 | 시뮬 화면 | 13 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.14_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.14_a0_v0.9_sim.mp4) | E38 | bar0.14_a0_v0.9 | 시뮬 화면 | 11 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.14_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.14_a45_v0.9_sim.mp4) | E38 | bar0.14_a45_v0.9 | 시뮬 화면 | 12 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.18_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.18_a0_v0.4_sim.mp4) | E38 | bar0.18_a0_v0.4 | 시뮬 화면 | 11 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.18_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.18_a0_v0.9_sim.mp4) | E38 | bar0.18_a0_v0.9 | 시뮬 화면 | 8 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_bar0.18_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_bar0.18_a45_v0.9_sim.mp4) | E38 | bar0.18_a45_v0.9 | 시뮬 화면 | 10 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.04_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.04_a0_v0.9_sim.mp4) | E38 | box0.04_a0_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.04_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.04_a45_v0.9_sim.mp4) | E38 | box0.04_a45_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.08_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.08_a0_v0.9_sim.mp4) | E38 | box0.08_a0_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.08_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.08_a45_v0.9_sim.mp4) | E38 | box0.08_a45_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.10_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.10_a0_v0.4_sim.mp4) | E38 | box0.10_a0_v0.4 | 시뮬 화면 | 11 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.10_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.10_a0_v0.9_sim.mp4) | E38 | box0.10_a0_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.10_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.10_a45_v0.9_sim.mp4) | E38 | box0.10_a45_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.12_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.12_a0_v0.4_sim.mp4) | E38 | box0.12_a0_v0.4 | 시뮬 화면 | 13 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.12_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.12_a0_v0.9_sim.mp4) | E38 | box0.12_a0_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.12_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.12_a45_v0.9_sim.mp4) | E38 | box0.12_a45_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.14_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.14_a0_v0.4_sim.mp4) | E38 | box0.14_a0_v0.4 | 시뮬 화면 | 11 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.14_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.14_a0_v0.9_sim.mp4) | E38 | box0.14_a0_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.14_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.14_a45_v0.9_sim.mp4) | E38 | box0.14_a45_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.16_a0_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.16_a0_v0.4_sim.mp4) | E38 | box0.16_a0_v0.4 | 시뮬 화면 | 13 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.16_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.16_a0_v0.9_sim.mp4) | E38 | box0.16_a0_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.16_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.16_a45_v0.9_sim.mp4) | E38 | box0.16_a45_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.20_a0_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.20_a0_v0.9_sim.mp4) | E38 | box0.20_a0_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_box0.20_a45_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_box0.20_a45_v0.9_sim.mp4) | E38 | box0.20_a45_v0.9 | 시뮬 화면 | 8 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_chair_gap_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_chair_gap_v0.9_sim.mp4) | E38 | chair_gap_v0.9 | 시뮬 화면 | 8 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_chair_tip_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_chair_tip_v0.9_sim.mp4) | E38 | chair_tip_v0.9 | 시뮬 화면 | 7 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_flat_v0.4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_flat_v0.4_sim.mp4) | E38 | flat_v0.4 | 시뮬 화면 | 10 | 턱 · 막대 · 의자 다리 넘기 |
+| [E38_flat_v0.9_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E38_flat_v0.9_sim.mp4) | E38 | flat_v0.9 | 시뮬 화면 | 6 | 턱 · 막대 · 의자 다리 넘기 |
+| [E39_B012D_1_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E39_B012D_1_1_sim.mp4) | E39 | B012D_1_1 | 시뮬 화면 | 41 | 안 B 0.12 + DWA 연결 |
+| [E39_B012D_2_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E39_B012D_2_2_sim.mp4) | E39 | B012D_2_2 | 시뮬 화면 | 79 | 안 B 0.12 + DWA 연결 |
+| [E39_RAY_C4_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E39_RAY_C4_1_sim.mp4) | E39 | RAY_C4_1 | 시뮬 화면 | 36 | 광선 라이다만 입력 |
+| [E39_RAY_C4_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E39_RAY_C4_2_sim.mp4) | E39 | RAY_C4_2 | 시뮬 화면 | 38 | 광선 라이다만 입력 |
+| [E41_C2_W0_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C2_W0_1_sim.mp4) | E41 | C2_W0_1 | 시뮬 화면 | 40 |  |
+| [E41_C2_W0_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C2_W0_1_web.mp4) | E41 | C2_W0_1 | 관제 웹 | 53 |  |
+| [E41_C4_W0_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_1_sim.mp4) | E41 | C4_W0_1 | 시뮬 화면 | 44 |  |
+| [E41_C4_W0_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_1_web.mp4) | E41 | C4_W0_1 | 관제 웹 | 59 |  |
+| [E41_C4_W0_2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_2_sim.mp4) | E41 | C4_W0_2 | 시뮬 화면 | 29 |  |
+| [E41_C4_W0_2_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_2_web.mp4) | E41 | C4_W0_2 | 관제 웹 | 43 |  |
+| [E41_C4_W0_3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_3_sim.mp4) | E41 | C4_W0_3 | 시뮬 화면 | 35 |  |
+| [E41_C4_W0_3_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W0_3_web.mp4) | E41 | C4_W0_3 | 관제 웹 | 47 |  |
+| [E41_C4_W3_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W3_1_sim.mp4) | E41 | C4_W3_1 | 시뮬 화면 | 42 |  |
+| [E41_C4_W3_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W3_1_web.mp4) | E41 | C4_W3_1 | 관제 웹 | 56 |  |
+| [E41_C4_W6_1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W6_1_sim.mp4) | E41 | C4_W6_1 | 시뮬 화면 | 42 |  |
+| [E41_C4_W6_1_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_C4_W6_1_web.mp4) | E41 | C4_W6_1 | 관제 웹 | 56 |  |
+| [E41_compare_C4_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_compare_C4_compare.mp4) | E41 | compare_C4 | 비교 영상 | 32 |  |
+| [E41_pre_C4_W0_1_chrome2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_pre_C4_W0_1_chrome2_sim.mp4) | E41 | pre_C4_W0_1_chrome2 | 시뮬 화면 | 35 | ⚠ 비교에서 뺀 주행 (크롬 2개 조건) |
+| [E41_pre_C4_W0_1_chrome2_web.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-obstacle/E41_pre_C4_W0_1_chrome2_web.mp4) | E41 | pre_C4_W0_1_chrome2 | 관제 웹 | 50 | ⚠ 비교에서 뺀 주행 (크롬 2개 조건) |
+
+### 14.6 걷기 · 자세 — [`docs-videos-walk`](https://github.com/qownsdud/ares/releases/tag/docs-videos-walk)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1216stand_cand_policy_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E-1216stand_cand_policy_sim.mp4) | 1216stand | cand_policy | 시뮬 화면 | 213 | 전체 임무, 후보 확인 정지 |
+| [E-1216stand_code_policy_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E-1216stand_code_policy_sim.mp4) | 1216stand | code_policy | 시뮬 화면 | 34 | 코드의 policy 모드 |
+| [E-1216stand_cur_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E-1216stand_cur_sim.mp4) | 1216stand | cur | 시뮬 화면 | 32 | freeze |
+| [E-1216stand_pol_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E-1216stand_pol_sim.mp4) | 1216stand | pol | 시뮬 화면 | 35 | policy |
+| [E-1216stand_policy_C4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E-1216stand_policy_C4_sim.mp4) | 1216stand | policy_C4 | 시뮬 화면 | 30 | stand-mode policy 로 C4 |
+| [E34_01_team_code_flat_vs_rough_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_01_team_code_flat_vs_rough_compare.mp4) | E34 | 01_team_code_flat_vs_rough | 비교 영상 | 19 |  |
+| [E34_02_team_vs_ours_flat_sprint_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_02_team_vs_ours_flat_sprint_compare.mp4) | E34 | 02_team_vs_ours_flat_sprint | 비교 영상 | 19 |  |
+| [E34_03_team_vs_ours_rough_fast_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_03_team_vs_ours_rough_fast_compare.mp4) | E34 | 03_team_vs_ours_rough_fast | 비교 영상 | 19 |  |
+| [E34_04_gait_mixed74k_vs_rough_fast_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_04_gait_mixed74k_vs_rough_fast_compare.mp4) | E34 | 04_gait_mixed74k_vs_rough_fast | 비교 영상 | 165 |  |
+| [E34_05_gait_mixed74k_vs_flat_sprint_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_05_gait_mixed74k_vs_flat_sprint_compare.mp4) | E34 | 05_gait_mixed74k_vs_flat_sprint | 비교 영상 | 210 |  |
+| [E34_06_mission_seed1_mixed74k_4x_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_06_mission_seed1_mixed74k_4x_sim.mp4) | E34 | 06_mission_seed1_mixed74k_4x | 시뮬 화면 | 68 |  |
+| [E34_07_mission_seed1_rough_fast_4x_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_07_mission_seed1_rough_fast_4x_sim.mp4) | E34 | 07_mission_seed1_rough_fast_4x | 시뮬 화면 | 42 |  |
+| [E34_m_mixed74k_s1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_mixed74k_s1_sim.mp4) | E34 | m_mixed74k_s1 | 시뮬 화면 | 356 |  |
+| [E34_m_mixed74k_s2_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_mixed74k_s2_sim_x4.mp4) | E34 | m_mixed74k_s2 | 시뮬 화면 | 932 |  · 4배속 사본 |
+| [E34_m_mixed74k_s3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_mixed74k_s3_sim.mp4) | E34 | m_mixed74k_s3 | 시뮬 화면 | 299 |  |
+| [E34_m_rough_fast_s1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_rough_fast_s1_sim.mp4) | E34 | m_rough_fast_s1 | 시뮬 화면 | 242 |  |
+| [E34_m_rough_fast_s2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_rough_fast_s2_sim.mp4) | E34 | m_rough_fast_s2 | 시뮬 화면 | 191 |  |
+| [E34_m_rough_fast_s3_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_m_rough_fast_s3_sim_x4.mp4) | E34 | m_rough_fast_s3 | 시뮬 화면 | 956 |  · 4배속 사본 |
+| [E34_s1_team_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s1_team_sim.mp4) | E34 | s1_team | 시뮬 화면 | 19 |  |
+| [E34_s1r_team_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s1r_team_sim.mp4) | E34 | s1r_team | 시뮬 화면 | 19 |  |
+| [E34_s2_flat_team_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s2_flat_team_sim.mp4) | E34 | s2_flat_team | 시뮬 화면 | 19 |  |
+| [E34_s2_mixed_team_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s2_mixed_team_sim.mp4) | E34 | s2_mixed_team | 시뮬 화면 | 19 |  |
+| [E34_s2_rough_team_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s2_rough_team_sim.mp4) | E34 | s2_rough_team | 시뮬 화면 | 19 |  |
+| [E34_s3_flat_sprint_debris_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_flat_sprint_debris_sim.mp4) | E34 | s3_flat_sprint_debris | 시뮬 화면 | 130 |  |
+| [E34_s3_flat_sprint_flat_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_flat_sprint_flat_sim.mp4) | E34 | s3_flat_sprint_flat | 시뮬 화면 | 77 |  |
+| [E34_s3_mixed74k_debris_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_mixed74k_debris_sim.mp4) | E34 | s3_mixed74k_debris | 시뮬 화면 | 74 |  |
+| [E34_s3_mixed74k_flat_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_mixed74k_flat_sim.mp4) | E34 | s3_mixed74k_flat | 시뮬 화면 | 77 |  |
+| [E34_s3_rough_fast_debris_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_rough_fast_debris_sim.mp4) | E34 | s3_rough_fast_debris | 시뮬 화면 | 83 |  |
+| [E34_s3_rough_fast_flat_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_rough_fast_flat_sim.mp4) | E34 | s3_rough_fast_flat | 시뮬 화면 | 77 |  |
+| [E34_s3_rough_grip_flat_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-walk/E34_s3_rough_grip_flat_sim.mp4) | E34 | s3_rough_grip_flat | 시뮬 화면 | 77 |  |
+
+### 14.7 YOLO · 사람 위치 — [`docs-videos-yolo`](https://github.com/qownsdud/ares/releases/tag/docs-videos-yolo)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E16_S6_finetuned_A_film_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-yolo/E16_S6_finetuned_A_film_sim.mp4) | E16 | S6_finetuned_A_film | 시뮬 화면 | 399 |  |
+| [E16_S6_finetuned_lying_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-yolo/E16_S6_finetuned_lying_full_run1_edit.mp4) | E16 | S6_finetuned_lying_full_run1 | 편집본 (Isaac + 웹, 4배속) | 100 | Release int4-night2-20261213 원본 |
+| [E16_S6_pose_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-yolo/E16_S6_pose_sim.mp4) | E16 | S6_pose | 시뮬 화면 | 5 |  |
+
+### 14.8 열화상 — [`docs-videos-thermal`](https://github.com/qownsdud/ares/releases/tag/docs-videos-thermal)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1216thermal_check5_fire_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_check5_fire_sim.mp4) | 1216thermal | check5_fire | 시뮬 화면 | 343 | 원래 불 점 구름 전체 (RTF 0.44) |
+| [E-1216thermal_check5_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_check5_sim.mp4) | 1216thermal | check5 | 시뮬 화면 | 343 | --thermal |
+| [E-1216thermal_cmp_a_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_cmp_a_sim.mp4) | 1216thermal | cmp_a | 시뮬 화면 | 223 | 고정 300점 불 + 열화상 |
+| [E-1216thermal_teammate_script_t1_fix_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_teammate_script_t1_fix_sim.mp4) | 1216thermal | teammate_script_t1_fix | 시뮬 화면 | 20 | 팀원 스크립트로 병원 불 확인 |
+| [E-1216thermal_teammate_script_t1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_teammate_script_t1_sim.mp4) | 1216thermal | teammate_script_t1 | 시뮬 화면 | 25 | 팀원 스크립트로 병원 불 확인 |
+| [E-1216thermal_wispy_empty_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_wispy_empty_sim.mp4) | 1216thermal | wispy_empty | 시뮬 화면 | 6 | 빈 바닥 WispyFire (불꽃 보임) |
+| [E-1216thermal_wispy_hosp2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_wispy_hosp2_sim.mp4) | 1216thermal | wispy_hosp2 | 시뮬 화면 | 20 | 병원 로비 불 자리 고정 시점 |
+| [E-1216thermal_wispy_hosp4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_wispy_hosp4_sim.mp4) | 1216thermal | wispy_hosp4 | 시뮬 화면 | 20 | 병원 로비 불 자리 고정 시점 |
+| [E-1216thermal_wispy_hosp5_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-thermal/E-1216thermal_wispy_hosp5_sim.mp4) | 1216thermal | wispy_hosp5 | 시뮬 화면 | 20 | 병원 로비 불 자리 고정 시점 |
+
+### 14.9 두 PC · 실행 · 전체 주행 — [`docs-videos-run`](https://github.com/qownsdud/ares/releases/tag/docs-videos-run)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1215version2_isaac_part2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E-1215version2_isaac_part2_sim.mp4) | 1215version2 | isaac_part2 | 시뮬 화면 | 585 | version2 전체 주행 |
+| [E-1215version2_isaac_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E-1215version2_isaac_sim_x4.mp4) | 1215version2 | isaac | 시뮬 화면 | 1206 | version2 전체 주행 · 4배속 사본 |
+| [E19_S8_split_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E19_S8_split_sim.mp4) | E19 | S8_split | 시뮬 화면 | 352 |  |
+| [E19_S8_two_sessions_full_run1_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E19_S8_two_sessions_full_run1_edit.mp4) | E19 | S8_two_sessions_full_run1 | 편집본 (Isaac + 웹, 4배속) | 88 | Release int4-night2-20261213 원본 |
+| [E23_S12_launch_two_sessions_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E23_S12_launch_two_sessions_edit.mp4) | E23 | S12_launch_two_sessions | 편집본 (Isaac + 웹, 4배속) | 74 | Release int4-night2-20261213 원본 |
+| [E23_S12_split_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-run/E23_S12_split_sim.mp4) | E23 | S12_split | 시뮬 화면 | 294 |  |
+
+### 14.10 번호 전 (12/11 ~ 12/12 첫 통합) — [`docs-videos-early`](https://github.com/qownsdud/ares/releases/tag/docs-videos-early)
+
+| 파일 | 실험 | 주행 | 종류 | 원본 길이 [s] | 비고 |
+|---|---|---|---|---|---|
+| [E-1212_nav2_robot1_try1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_nav2_robot1_try1_sim.mp4) | 1212 | nav2_robot1_try1 | 시뮬 화면 | 250 |  |
+| [E-1212_nav2_robot1_try2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_nav2_robot1_try2_sim.mp4) | 1212 | nav2_robot1_try2 | 시뮬 화면 | 197 |  |
+| [E-1212_nav2_robot1_try3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_nav2_robot1_try3_sim.mp4) | 1212 | nav2_robot1_try3 | 시뮬 화면 | 209 |  |
+| [E-1212_nav2_robot1_try4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_nav2_robot1_try4_sim.mp4) | 1212 | nav2_robot1_try4 | 시뮬 화면 | 167 |  |
+| [E-1212_scenes_01_sag_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_01_sag_sim.mp4) | 1212 | scenes_01_sag | 시뮬 화면 | 12 |  |
+| [E-1212_scenes_02_shake_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_02_shake_sim.mp4) | 1212 | scenes_02_shake | 시뮬 화면 | 20 |  |
+| [E-1212_scenes_03_stable_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_03_stable_sim.mp4) | 1212 | scenes_03_stable | 시뮬 화면 | 15 |  |
+| [E-1212_scenes_05_skiparc_stop_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_05_skiparc_stop_sim.mp4) | 1212 | scenes_05_skiparc_stop | 시뮬 화면 | 12 |  |
+| [E-1212_scenes_06_turn_freeze_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_06_turn_freeze_sim.mp4) | 1212 | scenes_06_turn_freeze | 시뮬 화면 | 15 |  |
+| [E-1212_scenes_07_walk_turn_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_07_walk_turn_sim.mp4) | 1212 | scenes_07_walk_turn | 시뮬 화면 | 15 |  |
+| [E-1212_scenes_cmp_stand_1vs3_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_cmp_stand_1vs3_compare.mp4) | 1212 | scenes_cmp_stand_1vs3 | 비교 영상 | 15 |  |
+| [E-1212_scenes_cmp_stand_2vs3_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_cmp_stand_2vs3_compare.mp4) | 1212 | scenes_cmp_stand_2vs3 | 비교 영상 | 15 |  |
+| [E-1212_scenes_cmp_turn_6vs7_compare.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_cmp_turn_6vs7_compare.mp4) | 1212 | scenes_cmp_turn_6vs7 | 비교 영상 | 15 |  |
+| [E-1212_scenes_nav2_avoid_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_nav2_avoid_sim.mp4) | 1212 | scenes_nav2_avoid | 시뮬 화면 | 24 |  |
+| [E-1212_scenes_raw_s1_sag_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s1_sag_sim.mp4) | 1212 | scenes_raw_s1_sag | 시뮬 화면 | 15 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s2_shake_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s2_shake_sim.mp4) | 1212 | scenes_raw_s2_shake | 시뮬 화면 | 20 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s3_stable_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s3_stable_sim.mp4) | 1212 | scenes_raw_s3_stable | 시뮬 화면 | 20 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s4_fall_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s4_fall_sim.mp4) | 1212 | scenes_raw_s4_fall | 시뮬 화면 | 66 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s5_skiparc_stop_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s5_skiparc_stop_sim.mp4) | 1212 | scenes_raw_s5_skiparc_stop | 시뮬 화면 | 12 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s6_turn_freeze_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s6_turn_freeze_sim.mp4) | 1212 | scenes_raw_s6_turn_freeze | 시뮬 화면 | 121 | 잘라 쓴 장면의 원본 |
+| [E-1212_scenes_raw_s7_walk_turn_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_scenes_raw_s7_walk_turn_sim.mp4) | 1212 | scenes_raw_s7_walk_turn | 시뮬 화면 | 15 | 잘라 쓴 장면의 원본 |
+| [E-1212_web_B_find_and_support_x3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_web_B_find_and_support_x3_sim.mp4) | 1212 | web_B_find_and_support_x3 | 시뮬 화면 | 30 |  |
+| [E-1212_web_B_full_patrol_x56_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212_web_B_full_patrol_x56_sim.mp4) | 1212 | web_B_full_patrol_x56 | 시뮬 화면 | 29 |  |
+| [E-1212int4_out_01_baseline_1robot_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_01_baseline_1robot_edit.mp4) | 1212int4 | out_01_baseline_1robot | 편집본 | 100 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_02_two_robots_walk_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_02_two_robots_walk_edit.mp4) | 1212int4 | out_02_two_robots_walk | 편집본 | 35 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_03_robot1_explore_map_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_03_robot1_explore_map_edit.mp4) | 1212int4 | out_03_robot1_explore_map | 편집본 | 241 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_04_robot2_nav2_on_map_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_04_robot2_nav2_on_map_edit.mp4) | 1212int4 | out_04_robot2_nav2_on_map | 편집본 | 120 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_05_full_scenario_run5d_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_05_full_scenario_run5d_edit.mp4) | 1212int4 | out_05_full_scenario_run5d | 편집본 | 395 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_05_full_scenario_run6_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_05_full_scenario_run6_edit.mp4) | 1212int4 | out_05_full_scenario_run6 | 편집본 | 451 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_05_full_scenario_run7_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_05_full_scenario_run7_edit.mp4) | 1212int4 | out_05_full_scenario_run7 | 편집본 | 300 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_05_full_scenario_run8_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_05_full_scenario_run8_edit.mp4) | 1212int4 | out_05_full_scenario_run8 | 편집본 | 335 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_06_problem_fall_on_stop_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_06_problem_fall_on_stop_edit.mp4) | 1212int4 | out_06_problem_fall_on_stop | 편집본 | 27 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_06_problem_goal_in_narrow_gap_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_06_problem_goal_in_narrow_gap_edit.mp4) | 1212int4 | out_06_problem_goal_in_narrow_gap | 편집본 | 35 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_06_problem_phantom_wall_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_06_problem_phantom_wall_edit.mp4) | 1212int4 | out_06_problem_phantom_wall | 편집본 | 43 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_out_06_problem_stuck_on_debris_edit.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_out_06_problem_stuck_on_debris_edit.mp4) | 1212int4 | out_06_problem_stuck_on_debris | 편집본 | 44 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_01_baseline_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_01_baseline_sim.mp4) | 1212int4 | raw_01_baseline | 시뮬 화면 | 100 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_02_walk_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_02_walk_sim.mp4) | 1212int4 | raw_02_walk | 시뮬 화면 | 35 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_03_explore_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_03_explore_sim.mp4) | 1212int4 | raw_03_explore | 시뮬 화면 | 241 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_04_nav2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_04_nav2_sim.mp4) | 1212int4 | raw_04_nav2 | 시뮬 화면 | 120 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run0_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run0_sim.mp4) | 1212int4 | raw_run0 | 시뮬 화면 | 306 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run1_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run1_sim.mp4) | 1212int4 | raw_run1 | 시뮬 화면 | 539 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run2_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run2_sim.mp4) | 1212int4 | raw_run2 | 시뮬 화면 | 365 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run3_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run3_sim.mp4) | 1212int4 | raw_run3 | 시뮬 화면 | 363 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run4_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run4_sim.mp4) | 1212int4 | raw_run4 | 시뮬 화면 | 305 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run5_sim_x4.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run5_sim_x4.mp4) | 1212int4 | raw_run5 | 시뮬 화면 | 622 | 12/12 int4 첫 통합 (2 로봇) · 4배속 사본 |
+| [E-1212int4_raw_run5b_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run5b_sim.mp4) | 1212int4 | raw_run5b | 시뮬 화면 | 508 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run5c_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run5c_sim.mp4) | 1212int4 | raw_run5c | 시뮬 화면 | 286 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run5d_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run5d_sim.mp4) | 1212int4 | raw_run5d | 시뮬 화면 | 395 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run6_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run6_sim.mp4) | 1212int4 | raw_run6 | 시뮬 화면 | 451 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run7_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run7_sim.mp4) | 1212int4 | raw_run7 | 시뮬 화면 | 300 | 12/12 int4 첫 통합 (2 로봇) |
+| [E-1212int4_raw_run8_sim.mp4](https://github.com/qownsdud/ares/releases/download/docs-videos-early/E-1212int4_raw_run8_sim.mp4) | 1212int4 | raw_run8 | 시뮬 화면 | 335 | 12/12 int4 첫 통합 (2 로봇) |
+
+### 14.11 올리지 않은 영상
+
+| 원본 | 이유 |
+|---|---|
+| `~/ares_logs/day_1216/thermal/wispy_hosp3/hosp.mp4` | 깨짐 아님, 처음부터 끝까지 검은 화면 (밝기 16 고정) |
+| `~/ares_logs/night_1215/rel/chair_C4_side_by_side.mp4` | 중복 (night_1215/dwa/batchV 와 같은 파일) |
+| `~/ares_logs/night_1215/rel/turn_C2_side_by_side.mp4` | 중복 (night_1215/dwa/batchV 와 같은 파일) |
+| `~/ares_media/20261212_140333_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_140333_web_B/web.mp4` | 중복 (같은 폴더 web.mkv 의 압축본) |
+| `~/ares_media/20261212_140916_web_A/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_140916_web_A/web.mp4` | 중복 (같은 폴더 web.mkv 의 압축본) |
+| `~/ares_media/20261212_141043_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_141043_web_B/web.mp4` | 중복 (같은 폴더 web.mkv 의 압축본) |
+| `~/ares_media/20261212_142602_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_142913_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_143056_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_143244_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_143509_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_144823_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_151209_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_151559_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/20261212_151929_web_B/isaac.mp4` | 중복 (같은 폴더 isaac.mkv 의 압축본, 전체 화면 녹화) |
+| `~/ares_media/int4/raw/01_test10s.mp4` | 시험 녹화 (10초) |
+| `~/ares_media/int4/raw/03c.mp4` | 중복 (out/03_robot1_explore_map 과 같은 파일) |
+| `~/ares_media/int4slam_release/E07_shadow3_isaac_slam_x4.mp4` | 중복 (ares_media/int4slam/E07_slam_lidar 와 같은 파일) |
+| `~/ares_media/report/site/img/cmp_stand_2vs3.mp4` | 중복 (ares_media/20261212_* 와 같은 파일) |
+| `~/ares_media/report/site/img/cmp_turn_6vs7.mp4` | 중복 (ares_media/20261212_* 와 같은 파일) |
+| `~/ares_media/report/site/img/find_and_support_x3.mp4` | 중복 (ares_media/20261212_* 와 같은 파일) |
+| `~/ares_media/report/site/img/full_patrol_x56.mp4` | 중복 (ares_media/20261212_* 와 같은 파일) |
+| `~/ares_media/report/site/img/nav2_avoid.mp4` | 중복 (ares_media/20261212_* 와 같은 파일) |
+| `~/ares_media/20261212_131001_stop_compare/raw/off/full.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (다른 창이 찍힘, 12/12 보고서에서도 뺌) |
+| `~/ares_media/20261212_131001_stop_compare/raw/skip_arc/full.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (다른 창이 찍힘, 12/12 보고서에서도 뺌) |
+| `~/ares_media/20261212_131001_stop_compare/raw/skip_arc_occluded/full.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (다른 창이 찍힘, 12/12 보고서에서도 뺌) |
+| `~/ares_media/20261212_135000_scenes/cmp_stop_4vs5.mp4` | [확인 필요, 다음에 따로] 전체 화면 녹화에서 만든 것 (12/12 보고서에서 뺌) |
+| `~/ares_media/20261212_140333_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_140333_web_B/web.mkv` | [확인 필요, 다음에 따로] 공개 전 확인 필요 (12/12 웹 이벤트 창에 개인 폴더 경로가 보인 적 있음) |
+| `~/ares_media/20261212_140916_web_A/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_140916_web_A/web.mkv` | [확인 필요, 다음에 따로] 공개 전 확인 필요 (12/12 웹 이벤트 창에 개인 폴더 경로가 보인 적 있음) |
+| `~/ares_media/20261212_141043_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_141043_web_B/web.mkv` | [확인 필요, 다음에 따로] 공개 전 확인 필요 (12/12 웹 이벤트 창에 개인 폴더 경로가 보인 적 있음) |
+| `~/ares_media/20261212_142602_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_142913_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_143056_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_143244_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_143509_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_144823_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_151209_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_151559_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+| `~/ares_media/20261212_151929_web_B/isaac.mkv` | [확인 필요, 다음에 따로] 전체 화면 녹화 (1440x900, 다른 창이 찍혔을 수 있음) |
+
+영상이 아예 없는 실험: E00~E06, E08~E11 (오프라인 분석 · 녹화 끔), E18, E21, E22, E28, E29, E37 (그림만), E30, E43 (E41 주행 영상을 씀), 12/16 두 PC, 12/16 Nav2 귀환. E34 의 Release `policy-20261214` 영상은 `ares_logs/policy/up/` 사본으로 올림.
