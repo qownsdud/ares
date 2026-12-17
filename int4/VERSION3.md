@@ -24,6 +24,7 @@
 | DWA 반폭 | 0.25 m | `--dwa-half-width 0.33` (version2 값) |
 | DWA 깊이 기억 | 8 s | **끄기: `--dwa-depth-memory 0`** (launch: `dwa_depth_memory:=0`) |
 | DWA 큰 회전 멈춤 | 켬 | **끄기: `--no-dwa-turn-stop`** |
+| YOLO + 열화상 사람 거르기 (`--thermal-gate`) | 켬 (팀 열화상 `go2_thermal_ros.py` · 화재 장면 · 카메라 6° · rqt 비교 창이 함께 뜬다. 열화상 자세 가중치 `isaacpjt/runs/person_thermal/yolo11n-pose.pt` 가 없으면 저절로 끔) | **끄기: `--no-thermal-gate`** |
 | 딛을 수 있는 칸 판단 (안 B) | 켬, 입력 깊이 | **끄기: `--no-step-layer`**, 입력 `--step-src ray\|both` |
 | 안 B 칸을 DWA 장애물로 | 켬 | **끄기: `--no-step-dwa`** |
 | 낮은 장애물 비용 | 끔 | `--dwa-low-cost <무게>` |
@@ -37,7 +38,7 @@
 | ROS_DOMAIN_ID | 102 | 환경변수 |
 | 기록 폴더 | `~/ares_logs/version2_<날짜_시각>` (이름은 version2 그대로) | `--log` |
 
-version2 와 똑같이 돌리려면: `python3 int4/run.py --dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop --no-step-layer --no-step-dwa` (테스트 `test_run_commands_unchanged_since_4dfd885` 가 이 명령이 version2 와 글자까지 같은지 본다).
+version2 와 똑같이 돌리려면: `python3 int4/run.py --dwa-half-width 0.33 --dwa-depth-memory 0 --no-dwa-turn-stop --no-step-layer --no-step-dwa --no-thermal-gate` (테스트 `test_run_commands_unchanged_since_4dfd885` 가 이 명령이 version2 와 글자까지 같은지 본다).
 `--dwa-config <JSON>` 을 주면 그 파일 값이 위 두 기본보다 앞선다.
 
 ## 3. 옵션 (기본 꺼짐)

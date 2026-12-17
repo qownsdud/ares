@@ -30,11 +30,16 @@ def test_nearest_frame_by_stamp():
     assert G.nearest([(1.0, "a"), (1.3, "b")], 1.25) == "b" and G.nearest([(1.0, "a")], 2.0) is None
 
 
-def test_thermal_gate_option_commands():
-    cmd = lambda *a: SC.build_commands(SC.argument_parser().parse_args(["--log", "/tmp/x", *a]), ROOT, {})
-    c = cmd("--thermal-gate", "--thermal-min", "29.5")
-    assert "go2_thermal_ros.py" in c["thermal"] and "--thermal-gate 29.5 36.0 0.1 --imgsz" in c["people"]
-    off = cmd()
+def test_thermal_gate_default_on_and_off(tmp_path):
+    def cmd(*a, root=ROOT):
+        args = SC.argument_parser().parse_args(["--log", "/tmp/x", *a]); return args, SC.build_commands(args, root, {})
+    off = cmd("--no-thermal-gate")[1]
     assert "--thermal-gate" not in off["people"] and "thermal" not in off
-    with pytest.raises(SystemExit):
-        cmd("--thermal-gate", "--thermal-camera", "--thermal-weights", "a", "--thermal-person-weights", "b")
+    fake = tmp_path / "repo"; (fake / "int4").mkdir(parents=True)
+    a, c = cmd(root=fake)                                        # 열화상 자세 가중치가 없는 PC: 저절로 끄고 YOLO 만
+    assert a.thermal_gate is False and "--thermal-gate" not in c["people"]
+    (fake / "isaacpjt/runs/person_thermal").mkdir(parents=True); (fake / "isaacpjt/runs/person_thermal/yolo11n-pose.pt").touch(); (fake / "isaacpjt/scripts").mkdir()
+    a, c = cmd("--thermal-min", "29.5", root=fake)               # 있으면 기본 켬: 팀 열화상 + people 거르기
+    assert a.thermal_gate and "go2_thermal_ros.py" in c["thermal"] and "--thermal-gate 29.5 36.0 0.1 --imgsz" in c["people"]
+    a, c = cmd("--thermal-camera", "--thermal-weights", "a", "--thermal-person-weights", "b", root=fake)   # 섭씨 배열 없는 열화상: 끈다
+    assert a.thermal_gate is False and "--thermal-gate" not in c["people"]
