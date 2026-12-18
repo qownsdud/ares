@@ -120,7 +120,7 @@
 
 ## 🧩 시스템 구조
 
-![시스템 아키텍처](docs/images/diagrams/system_architecture.png)
+![시스템 아키텍처](docs/images/diagrams/architecture.png)
 
 | 폴더 | 내용 | 실행 |
 |---|---|---|
