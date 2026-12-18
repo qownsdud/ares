@@ -1,4 +1,4 @@
-"""DWA 컨트롤러 (isaacsim/scripts/go2_local_controller.py) 의 판단 규칙 중 ROS 없이 시험할 것."""
+"""DWA 컨트롤러 (isaac_sim/scripts/go2_local_controller.py) 의 판단 규칙 중 ROS 없이 시험할 것."""
 import math
 
 import numpy as np

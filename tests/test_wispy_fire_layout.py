@@ -3,7 +3,7 @@ import unittest
 from math import dist
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "isaacsim" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "isaac_sim" / "scripts"))
 from wispy_fire_layout import (
     EXISTING_FIRE_SITES,
     FIRE_Z,

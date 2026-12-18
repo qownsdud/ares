@@ -223,7 +223,7 @@ def retry_rows(tmp_path):
 def test_robot1_pinned_to_wall_escalates_backup_spin_other_direction_then_retrace(bridge,monkeypatch,tmp_path):
     """벽에 붙어 끼임: 뒤도 막혀 BackUp 이 거부 · 실패한다. Spin 으로 돌린 뒤에만 BackUp 이 된다.
     복귀 3번 실패 뒤 4번째에 성공. 단계가 세지고 (BackUp 거리 · Spin 방향), 3번째에 되짚기, 시도마다 기록되는지 본다"""
-    monkeypatch.setenv('INT4_OUT',str(tmp_path))
+    monkeypatch.setenv('INTEGRATION_OUT',str(tmp_path))
     bridge.xy=(1.0,1.0);bridge.way[1].extend([(3.0,1.0),(2.4,1.0),(1.8,1.0),(1.2,1.0)])
     state=dict(spun=False,home=0,relayed=[])
     def decide(name,goal):
@@ -270,7 +270,7 @@ def test_robot1_pinned_to_wall_escalates_backup_spin_other_direction_then_retrac
 
 
 def test_robot2_has_no_spin_so_it_retraces_its_own_path(bridge,monkeypatch,tmp_path):
-    monkeypatch.setenv('INT4_OUT',str(tmp_path))
+    monkeypatch.setenv('INTEGRATION_OUT',str(tmp_path))
     bridge.trail2.append((time.time(),0.0,0.0));bridge.way[2].extend([(2.0,0.0),(1.0,0.0),(0.3,0.0)])
     calls=dict(home=0)
     def decide(name,goal):
@@ -294,7 +294,7 @@ def test_robot2_has_no_spin_so_it_retraces_its_own_path(bridge,monkeypatch,tmp_p
 
 
 def test_home_retry_stops_only_when_canceled(bridge,monkeypatch,tmp_path):
-    monkeypatch.setenv('INT4_OUT',str(tmp_path))
+    monkeypatch.setenv('INTEGRATION_OUT',str(tmp_path))
     bridge.xy=(1.0,1.0);n=dict(home=0)
     def decide(name,goal):
         if name=='nav1':n['home']+=1

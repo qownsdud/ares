@@ -11,7 +11,7 @@ GPU PC 는 관제 · rosbridge 를 끄고 실행한다:
     ros2 launch ares_mission control_station.launch.py
 
 실행되는 것
-    mission_fsm         config (기본 integration/config/mission_int4.yaml) + 지도 /map_web, 제한 시간 time_limit
+    mission_fsm         config (기본 integration/config/mission_integration.yaml) + 지도 /map_web, 제한 시간 time_limit
     robot_task_server   /robot_task → /robotN/navigate (GPU PC 의 mission_bridge 가 받는다)
     rosbridge + rosapi  ws://0.0.0.0:9090. 웹이 /map 을 구독하면 가벼운 /map_ui 를 받게 바꿔 준다 (integration 과 같음)
     mission_recorder    관제 · 임무 기록 → SQLite (기본 ~/ares_logs/ares.db)
@@ -40,7 +40,7 @@ def _default_config():
     """레포의 integration 설정. --symlink-install 이면 이 파일의 실제 위치에서 레포 루트를 찾는다."""
     d = os.path.dirname(os.path.realpath(__file__))
     while d != os.path.dirname(d):                      # 위로 올라가며 integration/ 가 있는 레포 루트를 찾는다
-        path = os.path.join(d, 'integration', 'config', 'mission_int4.yaml')
+        path = os.path.join(d, 'integration', 'config', 'mission_integration.yaml')
         if os.path.isfile(path):
             return path
         d = os.path.dirname(d)
@@ -82,7 +82,7 @@ def generate_launch_description():
         SetEnvironmentVariable('RCUTILS_CONSOLE_OUTPUT_FORMAT',
                                os.environ.get('RCUTILS_CONSOLE_OUTPUT_FORMAT', LOG_FORMAT)),
         DeclareLaunchArgument('config', default_value=_default_config(),
-                              description='mission_fsm 설정 (기본 integration/config/mission_int4.yaml)'),
+                              description='mission_fsm 설정 (기본 integration/config/mission_integration.yaml)'),
         DeclareLaunchArgument('use_sim_time', default_value='true', description='Isaac /clock 사용'),
         DeclareLaunchArgument('map_topic', default_value='/map_web', description='관제가 쓰는 지도 (integration 중계)'),
         DeclareLaunchArgument('time_limit', default_value='600.0', description='임무 제한 시간 [s]'),

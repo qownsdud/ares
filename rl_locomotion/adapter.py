@@ -10,7 +10,7 @@ Supports:
                      of flat + stable locomotion.
 
 Design constraints:
-  - Zero imports from ``integration/``, ``isaacsim/``, or ``src/``.
+  - Zero imports from ``integration/``, ``isaac_sim/``, or ``src/``.
   - Pure NumPy + PyTorch; PhysX ``scene_query`` is injected dynamically at runtime.
   - Matches Isaac Lab ``UnitreeGo2RoughEnvCfg`` / ``UnitreeGo2FlatEnvCfg`` conventions:
       * Observation scale = 1.0 (unscaled)

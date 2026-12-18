@@ -21,7 +21,7 @@ from sensor_msgs.msg import CameraInfo, Image, LaserScan, PointCloud2, PointFiel
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from int4_common import exploration_bounds, latched_qos
+from integration_common import exploration_bounds, latched_qos
 from nav2_geometry import decode_depth, info_origin, keepout_mask, obstacle_mask, project_depth, rotation_matrix
 
 

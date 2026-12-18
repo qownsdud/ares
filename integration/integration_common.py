@@ -1,4 +1,4 @@
-"""Small shared settings for the int4 adapters; no node is started on import.
+"""Small shared settings for the integration adapters; no node is started on import.
 
 Keep the version1 defaults and parsing semantics. Scene bounds are a test-scene
 constraint, not a generic navigation rule. Read them when the caller requests
@@ -15,13 +15,13 @@ DEFAULT_EXPLORATION_BOUNDS = "-11.5,9.0,-2.2,9.5"
 
 
 def exploration_bounds() -> list[float]:
-    """Return x_min, x_max, y_min, y_max using the existing INT4_BOUNDS format.
+    """Return x_min, x_max, y_min, y_max using the existing INTEGRATION_BOUNDS format.
 
     Intentionally retain version1 parsing/errors instead of silently clamping
     or replacing values. Each caller receives a fresh list.
     """
     return list(map(float, os.environ.get(
-        "INT4_BOUNDS", DEFAULT_EXPLORATION_BOUNDS
+        "INTEGRATION_BOUNDS", DEFAULT_EXPLORATION_BOUNDS
     ).split(",")))
 
 

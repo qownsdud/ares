@@ -38,7 +38,7 @@ def test_thermal_gate_default_on_and_off(tmp_path):
     fake = tmp_path / "repo"; (fake / "integration").mkdir(parents=True)
     a, c = cmd(root=fake)                                        # 열화상 자세 가중치가 없는 PC: 저절로 끄고 YOLO 만
     assert a.thermal_gate is False and "--thermal-gate" not in c["people"]
-    (fake / "isaacsim/runs/person_thermal").mkdir(parents=True); (fake / "isaacsim/runs/person_thermal/yolo11n-pose.pt").touch(); (fake / "rl_locomotion/thermal_bridge").mkdir(parents=True)
+    (fake / "isaac_sim/runs/person_thermal").mkdir(parents=True); (fake / "isaac_sim/runs/person_thermal/yolo11n-pose.pt").touch(); (fake / "rl_locomotion/thermal_bridge").mkdir(parents=True)
     a, c = cmd("--thermal-min", "29.5", root=fake)               # 있으면 기본 켬: 팀 열화상 + people 거르기
     assert a.thermal_gate and "go2_thermal_ros.py" in c["thermal"] and "--thermal-gate 29.5 36.0 0.1 --imgsz" in c["people"]
     a, c = cmd("--thermal-camera", "--thermal-weights", "a", "--thermal-person-weights", "b", root=fake)   # 섭씨 배열 없는 열화상: 끈다

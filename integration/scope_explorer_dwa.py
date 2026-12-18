@@ -6,12 +6,12 @@ SCOPE 방식 탐색기 노드 (run.py --explorer scope). 지금 탐색기 (t1_no
 냄:   /explorer_path, /planner/state, /planner/explore_done, /planner/retreat_point, /costmap, /frontier_markers
 비용 지도 · A* · 경로 다듬기 · 되돌아갈 자리는 원본 Go2GlobalPlanner 것을 그대로 쓴다 (이동은 바꾸지 않는다).
 도착 뒤 방향 맞추기는 컨트롤러가 이미 아는 상태로: DEAD_END_LEFT / RIGHT = 그쪽으로 돌기, DONE = 가만히 서기
-기록 (INT4_OUT): scope_ticks.csv (틱당 ms), scope_goals.csv (목표), scope/ (10초마다 지도 + 뼈대 그림)
+기록 (INTEGRATION_OUT): scope_ticks.csv (틱당 ms), scope_goals.csv (목표), scope/ (10초마다 지도 + 뼈대 그림)
 """
 import argparse, json, os, sys, threading
 from pathlib import Path
 
-H = Path(__file__).resolve().parent; sys.path[:0] = [str(H), str(H.parent / "isaacsim/scripts")]; sys.path.append(os.path.expanduser(os.environ.get("SCOPE_PYLIBS", "~/scope_pylibs")))
+H = Path(__file__).resolve().parent; sys.path[:0] = [str(H), str(H.parent / "isaac_sim/scripts")]; sys.path.append(os.path.expanduser(os.environ.get("SCOPE_PYLIBS", "~/scope_pylibs")))
 import cv2, numpy as np, rclpy, yaml  # noqa: E402
 import go2_global_planner as M, scope_core as S  # noqa: E402
 from clean_map import clean  # noqa: E402
@@ -21,13 +21,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from std_msgs.msg import Bool, ColorRGBA, String  # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray  # noqa: E402
 
-LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); STATE = dict(ACTIVE="ACTIVE", TURN_L="DEAD_END_LEFT", TURN_R="DEAD_END_RIGHT", HOLD="DONE", DONE="DONE", SCAN="SCAN")
+LATCH = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL); OUT = Path(os.path.expanduser(os.environ.get("INTEGRATION_OUT", "~/ares_logs/integration"))); STATE = dict(ACTIVE="ACTIVE", TURN_L="DEAD_END_LEFT", TURN_R="DEAD_END_RIGHT", HOLD="DONE", DONE="DONE", SCAN="SCAN")
 _astar = M.astar_2d; M.astar_2d = lambda b, c, s, g, max_expansions=400000: _astar(b, c, s, g, max_expansions)      # t1_nodes.py 와 같은 한도
 
 
 class Explorer(M.Go2GlobalPlanner):
     def __init__(self, cfg, base):
-        self.b = tuple(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); self.c = cfg; self.enabled = False; self.eye = None; self.cleaned = None; self.ppl = []; self.said = False; self.last = -9.0; self.shot = -99.0; self.state = ""; self.nev = 0
+        self.b = tuple(map(float, os.environ.get("INTEGRATION_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); self.c = cfg; self.enabled = False; self.eye = None; self.cleaned = None; self.ppl = []; self.said = False; self.last = -9.0; self.shot = -99.0; self.state = ""; self.nev = 0
         super().__init__(base_frame=base, explore_x_bounds=self.b[:2], explore_y_bounds=self.b[2:]); self.sc = S.ScopePlanner(cfg, lambda m: self.get_logger().info(m))
         self.create_subscription(Bool, "/robot1/explore_enable", self._on_enable, LATCH); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH); self.done_why = self.create_publisher(String, "/planner/explore_status", LATCH)
         self._timer.cancel(); self._timer = self.create_timer(0.1, self._fast, callback_group=self._plan_cb_group); (OUT / "scope").mkdir(parents=True, exist_ok=True)
@@ -42,7 +42,7 @@ class Explorer(M.Go2GlobalPlanner):
 
     def _build_cropped_cost_layers(self, m, rx, ry, now):
         """t1_nodes.py 와 같게: 외톨이 벽 점을 지우고, 남쪽 건물 밖 (먼 벽을 지운 장면) 으로 나가지 않게 막는다"""
-        if os.environ.get("INT4_MAP"): self._last_costmap_pub_sim = now      # 병원 전체: RViz 에만 쓰는 /costmap 은 칸이 많아 보내지 않는다
+        if os.environ.get("INTEGRATION_MAP"): self._last_costmap_pub_sim = now      # 병원 전체: RViz 에만 쓰는 /costmap 은 칸이 많아 보내지 않는다
         if m is not self.cleaned: self.cleaned = clean(m)
         L = super()._build_cropped_cost_layers(m, rx, ry, now)
         if L is not None and ry > self.b[2] - 0.2: L[1][:max(0, int((self.b[2] - 0.4 - L[5]) / L[6]))] = True

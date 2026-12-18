@@ -1,16 +1,16 @@
 # ARES · 시뮬레이션 PC / 관제 PC 2대로 나눠 실행하기
 
-> 명령은 모두 `integration/stack_cmds.py` 한곳에서 만든다. `./run_ares.sh`, `integration/run.py`, `ros2 launch ares_bringup`, `ros2 run` 이 모두 같은 명령을 띄운다.
+> 명령은 모두 `integration/stack_cmds.py` 한곳에서 만든다. `integration/run_ares.sh`, `integration/run.py`, `ros2 launch ares_bringup`, `ros2 run` 이 모두 같은 명령을 띄운다.
 
 ## 빠른 실행 (원클릭 스크립트)
 ```bash
 # 1) 관제 PC (PC B, CPU 전용 · GPU/YOLO 불필요)
-./run_ares.sh --pc pc_b
+integration/run_ares.sh --pc pc_b
 
 # 2) 시뮬레이션 PC (PC A, GPU · Isaac Sim + v3_highspec + 열화상 + 3카메라 창)
-./run_ares.sh --pc pc_a
+integration/run_ares.sh --pc pc_a
 ```
-*(두 PC는 같은 `ROS_DOMAIN_ID` (기본 `101`, `ROS_DOMAIN_ID=102 ./run_ares.sh --pc ...` 로 변경 가능) 와 `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` 를 사용한다.)*
+*(두 PC는 같은 `ROS_DOMAIN_ID` (기본 `101`, `ROS_DOMAIN_ID=103 integration/run_ares.sh --pc ...` 처럼 두 PC 에 같은 값으로 변경 가능) 와 `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` 를 사용한다.)*
 
 ## 노드 배치
 | PC | 노드 | 이유 |
@@ -23,11 +23,11 @@ PC 사이는 약 1.8 MB/s (14 Mbit/s, 한 PC 실측 `~/ares_logs/multipc_2026121
 ## 준비 (두 PC 모두, 같은 커밋)
 ```bash
 cd <저장소>
-git fetch origin && git checkout feature/multi-pc
+git checkout main && git pull origin main
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
 source install/setup.bash
-export ROS_DOMAIN_ID=102 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_DOMAIN_ID=101 RMW_IMPLEMENTATION=rmw_fastrtps_cpp   # integration/run_ares.sh 기본값과 같게
 unset ROS_LOCALHOST_ONLY
 ```
 - PC A 만: Isaac Sim (`~/isaacsim`, 다르면 `export ISAACSIM_DIR=...`), YOLO 파이썬 (`~/yolo_venv`), `python3 -m pip install --target ~/scope_pylibs --no-deps -r integration/requirements-scope.txt`
@@ -74,8 +74,8 @@ python3 integration/run.py --print-commands --pc pc_a     # 띄울 명령만 본
 
 ## 연결이 안 될 때
 1. 같은 대역인가: `ip -br addr`, 상대에게 `ping`
-2. 양쪽 `echo $ROS_DOMAIN_ID $RMW_IMPLEMENTATION $ROS_LOCALHOST_ONLY $ROS_AUTOMATIC_DISCOVERY_RANGE` 가 `102 rmw_fastrtps_cpp` 이고 나머지는 비어 있는가
+2. 양쪽 `echo $ROS_DOMAIN_ID $RMW_IMPLEMENTATION $ROS_LOCALHOST_ONLY $ROS_AUTOMATIC_DISCOVERY_RANGE` 가 `101 rmw_fastrtps_cpp` 이고 (두 PC 가 같은 값) 나머지는 비어 있는가
 3. `ros2 run demo_nodes_cpp talker` (A) / `ros2 run demo_nodes_cpp listener` (B) 로 서로 보이는가
 4. 멀티캐스트: A `ros2 multicast receive`, B `ros2 multicast send`
-5. 방화벽 (`sudo ufw status`): 도메인 102 는 UDP 7400 + 250×102 = 32900 ~ 33149 번대와 멀티캐스트 239.255.0.1. 바꾸기 전에 확인한다
+5. 방화벽 (`sudo ufw status`): 도메인 101 은 UDP 7400 + 250×101 = 32650 ~ 32899 번대와 멀티캐스트 239.255.0.1. 바꾸기 전에 확인한다
 6. B 에서 `ros2 topic hz /clock` 이 약 40 Hz, `ros2 topic echo /ares/heartbeat/pc_a --once`

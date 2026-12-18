@@ -17,7 +17,7 @@ venv/
 *.db3
 *.mcap
 *.csv
-isaacsim/data/nova_carter_mapping/
+isaac_sim/data/nova_carter_mapping/
 
 # Large ML weights & media (use Git LFS or external storage)
 *.pt
@@ -52,5 +52,5 @@ integration/out/
 node_modules
 
 # Synthetic fire hard-negative datasets and training runs
-/isaacsim/runs/fire_hardneg_*/
-/isaacsim/data/fire_vending_negatives/
+/isaac_sim/runs/fire_hardneg_*/
+/isaac_sim/data/fire_vending_negatives/

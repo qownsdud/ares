@@ -5,7 +5,7 @@
     ros2 launch ares_mission hospital_demo.launch.py speed:=1.0      # 이동 속도 원래대로 (기본 2.0 = 두 배)
 
 지도:   maps/carter_hospital_navigation.yaml (NVIDIA Isaac Sim carter_navigation, 1532 x 836 칸, 0.05 m/칸)
-        좌표는 Isaac 병원 씬과 같다 (int4 지도와 겹쳐 확인). 웹 관제의 /map 도 이 지도가 된다.
+        좌표는 Isaac 병원 씬과 같다 (통합 실행 지도와 겹쳐 확인). 웹 관제의 /map 도 이 지도가 된다.
 지도 토픽: /hospital/map = 공식 지도 (경로 계획 · 관제 · 웹 [공식 병원])
           /map = fake_mapper 가 LiDAR 로 채워 가는 지도 (웹 [매퍼 지도], 출동하면 비우고 다시 시작)
 설정:   config/mission_carter_hospital.yaml (탐색 방 8곳 · 기지 · 가짜 조난자 방)

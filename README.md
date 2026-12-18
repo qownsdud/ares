@@ -40,11 +40,12 @@
 
 | 포인트 | 내용 |
 |---|---|
+| 🛰 두 가지 실행 | **통합 실행** (`integration/run_ares.sh`, Isaac Sim): 정찰 탐색은 SCOPE 가 목표를 고르고 DWA 로 걷습니다 (slam_toolbox 지도·위치). 기지 복귀·비켜서기·보급로봇은 Nav2. **GPU 없는 데모** (`ares_mission` · `ares_planning` launch): A\* 경로 + Pure Pursuit, 가짜 Go2 |
 | 🧭 임무 상태 머신 | ROS 없이 테스트하는 순수 로직(`mission_logic`)과 ROS 노드(`mission_fsm`)를 나눴습니다. 대기 → 출동 준비 → 탐색 → 요구조자 발견 → 물자 전달 → 복귀 → 완료 |
-| 🗺 최단 탐색 동선 | 첫 방은 임무마다 랜덤, 나머지는 지도 위 **A\* 경로 거리**로 기지 복귀까지 가장 짧은 순서 (방 12곳까지 정확한 최적, Held-Karp) |
+| 🗺 최단 탐색 동선 | (GPU 없는 데모의 방 목록 탐색) 첫 방은 임무마다 랜덤, 나머지는 지도 위 **A\* 경로 거리**로 기지 복귀까지 가장 짧은 순서 (방 12곳까지 정확한 최적, Held-Karp) |
 | 🚦 두 로봇 교통 규칙 | 4 m 안에서 마주 오면 정찰로봇이 길 옆으로 비켜서고, 멈춘 로봇에 1.6 m 까지 다가가면 멈춰 기다립니다. 멀어지면 다시 갑니다 |
 | 🙋 관제 판단 | 후보마다 **지원 / 취소**. 2호기가 바쁘면 대기열에 넣고, 15초 동안 판단이 없으면 자동 지원 |
-| ⏱ 시간 제한·기록 | 제한 시간이 지나면 새 일은 받지 않고 두 로봇 모두 복귀 → 도착하면 종료하고 결과를 JSON으로 저장 |
+| ⏱ 시간 제한·기록 | 제한 시간이 지나면 새 일은 받지 않고 두 로봇 모두 복귀 → 도착하면 종료하고 결과를 JSON으로 저장. 통합 실행은 **기본 제한 없음**: 탐색이 끝나면 복귀 → 종료·저장 (`--time-limit 초` 로 켬) |
 | 🖥 관제 웹 | rosbridge로 지도·로봇·경로·후보·로그를 실시간으로 보고, 출동·정지·초기화·목표 지정을 보냅니다 |
 
 <br/>
@@ -54,7 +55,7 @@
 | 번호 | 기능 | 설명 |
 |---|---|---|
 | 1 | 임무 시작·초기화 | `/start_mission` → 로봇·매퍼 초기화 서비스 → 출동 조건(지도·odom·서버) 확인 → 탐색 시작 |
-| 2 | 자율 탐색·주행 이력 | 탐색 지점을 A\* 로 계획하고 Pure Pursuit 로 따라갑니다. 지나온 길을 기록합니다 |
+| 2 | 자율 탐색·주행 이력 | 통합 실행: SCOPE 탐색 + DWA 걷기 + SLAM, 복귀·보급로봇은 Nav2. GPU 없는 데모: 탐색 지점을 A\* 로 계획하고 Pure Pursuit 로 따라갑니다. 지나온 길을 기록합니다 |
 | 3 | 조난자 후보 탐지 | 열화상·RGB(YOLO)로 사람 후보를 찾아 `/victim/candidate` 로 보냅니다 |
 | 4 | 신규 조난자 판별 | 같은 사람이 여러 번 잡히면 하나로 묶습니다 (`victim_merge_radius`) |
 | 5 | 접근·정지 | 후보 0.8 m 앞까지 다가가 멈춥니다 |
@@ -63,27 +64,57 @@
 | 8 | 지원 로봇 출동·대기 | 2호기 출동, 바쁘면 대기열, 전달 후 다음 후보 또는 복귀 |
 | 9 | 발견·지원 결과 보고 | 후보별 판단·지원 결과를 `/report_victim` 으로 보고 |
 | 10 | 탐색 재개·중복 목록 갱신 | 후보 확인이 끝나면 멈췄던 탐색을 이어 갑니다 |
-| 11 | 시간 제한 종료·결과 저장 | 제한 시간 → 복귀 → `~/ares_logs/mission_<id>.json` 저장 |
+| 11 | 시간 제한 종료·결과 저장 | 제한 시간 → 복귀 → `~/ares_logs/mission_<id>.json` 저장 (통합 실행은 기본 제한 없음: 탐색 끝 → 복귀 → 저장) |
 
 <br/>
 
 ## 🚨 예외 처리
 
-| 상황 | 처리 |
+문제가 생겨도 **임무가 멈춰 버리지 않고 다음 단계로 넘어가게** 만들었습니다. 상황별로 로봇이 어떻게 움직이는지 정리했습니다.
+<sub>표시: 🟢 두 실행 공통 · 🔵 통합 실행 (`integration/run_ares.sh`) · ⚪ GPU 없는 데모</sub>
+
+**👤 관제 판단**
+
+| 이런 일이 생기면 | 이렇게 처리합니다 |
 |---|---|
-| 관제가 후보를 판단하지 않음 | **15초** 뒤 `confirm_timeout_action`(기본 SUPPORT) 으로 자동 처리 |
-| 2호기가 이미 다른 후보로 가는 중 | 대기열에 넣고 전달이 끝나면 차례로 출동 |
-| 경로가 없음 (벽·미지 칸·지도 밖) | 플래너가 `NO_PATH` 를 내고 로봇은 멈춥니다 |
-| 10초 동안 목표에 가까워지지 않음 | follower 가 `FAILED` 를 냅니다 |
-| 탐색 지점 이동 실패 (위 두 경우) | 같은 지점을 **1회** 다시 시도하고 (`max_retries`), 또 실패하면 그 지점은 건너뜁니다 |
-| 두 로봇이 마주침 | 정찰로봇이 상대 경로 반대쪽 빈자리로 비켜서서 대기 (자리가 없으면 제자리 정지) → 거리가 벌어지면 재개 |
-| 제한 시간 초과 | 새 일은 받지 않고 둘 다 복귀. `return_timeout_s` 안에 못 오면 그 상태로 종료·저장 |
-| 출동 준비 중 초기화 실패 | `출동 준비 실패` 로그 → 대기 상태로 돌아갑니다 |
-| 지도·odom 이 아직 안 옴 | 출동 조건이 안 맞아 **출동 버튼이 눌리지 않습니다** (웹에 빠진 조건 표시) |
+| 관제가 후보를 15초 동안 판단하지 않음 🟢 | 자동으로 **지원** 처리 (`confirm_timeout_action` 으로 취소로도 바꿀 수 있음) |
+| 2호기가 이미 다른 요구조자에게 가는 중 🟢 | 새 후보는 **대기열**에 넣고, 전달이 끝나면 차례로 출동 |
 
-### 임무 상태 흐름
+**🧭 이동 · 길 찾기**
 
-![두 로봇의 임무 상태 흐름](docs/images/diagrams/mission_state_flow.png)
+| 이런 일이 생기면 | 이렇게 처리합니다 |
+|---|---|
+| 정찰로봇이 탐색 중 10초 동안 못 움직임 (가구에 낌 등) 🔵 | 2.5초씩 뒤 · 왼뒤 · 오른뒤 · 앞으로 번갈아 **몸을 빼고** 탐색을 이어 감 |
+| 기지로 돌아오는 길이 막힘 🔵 | 복귀를 포기하지 않음. 뒤로 물러나기 · 제자리 회전 · 잠시 대기 후 **다시 복귀 시도** |
+| 목표까지 길이 없음 (벽 · 모르는 곳 · 지도 밖) ⚪ | 플래너가 `NO_PATH` 를 알리고 로봇은 멈춤 |
+| 10초 동안 목표에 가까워지지 않음 ⚪ | 추종 노드가 `FAILED` 를 알림 |
+| 탐색 지점에 못 감 (위 두 경우) ⚪ | 같은 지점을 **한 번 더** 시도하고, 또 실패하면 그 지점은 건너뜀 |
+
+**🤝 두 로봇이 만날 때**
+
+| 이런 일이 생기면 | 이렇게 처리합니다 |
+|---|---|
+| 좁은 길에서 마주 옴 🟢 | 정찰로봇이 **길 옆으로 비켜서서** 기다림 (자리가 없으면 제자리 정지) → 멀어지면 다시 출발 |
+| 멈춰 있는 로봇 쪽으로 다가감 🟢 | 1.6 m 앞에서 멈춰 기다림 |
+
+**⏱ 시작 · 종료**
+
+| 이런 일이 생기면 | 이렇게 처리합니다 |
+|---|---|
+| 지도나 로봇 위치가 아직 안 들어옴 🟢 | **출동 버튼이 눌리지 않음**. 웹에 빠진 조건을 보여 줌 |
+| 출동 준비 중 초기화 실패 🟢 | `출동 준비 실패` 로그를 남기고 대기 상태로 돌아감 |
+| 제한 시간이 지남 (제한 시간을 켰을 때) 🟢 | 새 일은 받지 않고 둘 다 복귀. 정해진 시간(`return_timeout_s`) 안에 못 오면 그 자리에서 종료하고 결과 저장 |
+
+**🔌 연결 끊김**
+
+| 이런 일이 생기면 | 이렇게 처리합니다 |
+|---|---|
+| 로봇에 속도 명령이 0.5초 동안 안 옴 🔵 | 시뮬레이터가 그 로봇을 **바로 세움** |
+| 2-PC 실행에서 관제 PC 신호가 1.5초 동안 끊김 🔵 | 정찰로봇 속도를 0 으로 막음 → 신호가 다시 오면 이어서 움직임 |
+
+### 🔀 플로우차트
+
+![플로우차트: 관제 웹 · mission_fsm · 정찰로봇 · 보급로봇 임무 흐름](docs/images/diagrams/flowchart.png)
 
 <br/>
 
@@ -99,21 +130,21 @@
 | `src/ares_control` | Pure Pursuit 경로 추종 (`path_follower`), 가짜 Go2 (`fake_go2`) | 위 launch 가 함께 띄움 |
 | `src/ares_interfaces` | 메시지·서비스·액션 정의 | `colcon build` |
 | `frontend` | 관제 웹 (Vite + React + TS) — [frontend/README.md](frontend/README.md) | `npm run build` / `npm run dev` |
-| `integration` | 멀티로봇 통합 시뮬레이션 · 탐색 · 브리지 (`sim_2robots.py` · `run.py` · `stack_cmds.py` · `mission_bridge.py` · SCOPE + DWA + SLAM) | `./run_ares.sh` 또는 `python3 integration/run.py` |
-| `rl_locomotion` | 최종 RL 보행 정책(`policy_v3_highspec.pt`, 96.02/100) · 어댑터(회전 안정화/계단 회전 방지) · 요구조자 5종 포즈 · 3카메라 통합 뷰어 · 무깜빡임 열화상 브리지 *(상세 학습 기록은 `rl` 브랜치)* | `./run_ares.sh` 자동 연동 |
-| `isaacsim` | Isaac Sim 병원 씬·화재·열화상 핵심 에셋/스크립트 (`COLCON_IGNORE`) | `sim_2robots.py` 내부 호출 |
+| `integration` | 멀티로봇 통합 시뮬레이션 · 탐색 · 브리지 (`sim_2robots.py` · `run.py` · `stack_cmds.py` · `mission_bridge.py` · SCOPE + DWA + SLAM) | `integration/run_ares.sh` 또는 `python3 integration/run.py` |
+| `rl_locomotion` | 최종 RL 보행 정책(`policy_v3_highspec.pt`, 96.02/100) · 어댑터(회전 안정화/계단 회전 방지) · 요구조자 5종 포즈 · 3카메라 통합 뷰어 · 무깜빡임 열화상 브리지 *(상세 학습 기록은 `rl` 브랜치)* | `integration/run_ares.sh` 자동 연동 |
+| `isaac_sim` | Isaac Sim 병원 씬·화재·열화상 핵심 에셋/스크립트 (`COLCON_IGNORE`) | `sim_2robots.py` 내부 호출 |
 
 ### 🚀 최종 원클릭 실행 (단일 PC & 시뮬레이션/관제 PC 분리)
 
 ```bash
 # 1) 단일 PC 전체 실행 (기본)
-./run_ares.sh
+integration/run_ares.sh
 
 # 2) 2-PC 분리 실행 (상세: docs/MULTI_PC.md)
 #    관제 PC (CPU 전용, GPU/YOLO 불필요): SLAM + Nav2 + mission_fsm + rosbridge + 관제 웹 + heartbeat
-./run_ares.sh --pc pc_b
+integration/run_ares.sh --pc pc_b
 #    시뮬레이션 PC (GPU): Isaac Sim(v3_highspec) + 열화상 + 3카메라 창(GO2 Tri-View) + heartbeat
-./run_ares.sh --pc pc_a
+integration/run_ares.sh --pc pc_a
 ```
 - **ROS 2 Launch 방식 2-PC 분리**: `ros2 launch ares_bringup pc_b.launch.py` (관제 PC) / `ros2 launch ares_bringup pc_a.launch.py` (시뮬레이션 PC), 또는 단독 관제 `ros2 launch ares_mission control_station.launch.py`.
 - **자동 기동 구성**: Headless Isaac Sim(`policy_v3_highspec.pt`, 화염 회피 콜라이더 7곳, 계단 벽체 밀봉 2곳, 현실 포즈 요구조자 5명) + 무깜빡임 열화상 + 3카메라 통합 창(`GO2 Tri-View`) + 관제 웹(`http://localhost:5175/`).
@@ -126,7 +157,6 @@
 ```text
 ares/
 ├── README.md                         # 최종 시스템 아키텍처 · 설치 · 원클릭 실행법
-├── run_ares.sh                       # 최종 원클릭 실행 스크립트 (단일 PC & --pc pc_a|pc_b)
 ├── .gitignore                        # 로그/캐시/임시파일 차단
 │
 ├── rl_locomotion/                    # [강화학습 보행 · 포즈 · 3카메라 확장 모듈] (COLCON_IGNORE)
@@ -139,6 +169,7 @@ ares/
 │       └── policy_v3_highspec.pt     #   최종 RL 보행 정책 (1.2 MB)
 │
 ├── integration/                      # [멀티로봇 통합 시뮬레이션 · 탐색 · 브리지]
+│   ├── run_ares.sh                   #   최종 원클릭 실행 스크립트 (단일 PC & --pc pc_a|pc_b)
 │   ├── run.py, stack_cmds.py         #   스택 통합 런처 (단일 PC & pc_a/pc_b 분리)
 │   ├── sim_2robots.py                #   Go2 2대 시뮬 + 화염 회피 + 계단 벽체 밀봉 + 요구조자 5명
 │   ├── mission_bridge.py             #   탐색 ↔ 관제 FSM 브리지 + multi-PC heartbeat 연동
@@ -155,14 +186,15 @@ ares/
 │
 ├── frontend/                         # [관제 웹 대시보드 (React/Vite, COLCON_IGNORE)]
 │
-├── isaacsim/                         # [Isaac Sim 씬 · 화재 · 열화상 핵심 자산] (COLCON_IGNORE)
+├── isaac_sim/                        # [Isaac Sim 씬 · 화재 · 열화상 핵심 자산] (COLCON_IGNORE)
 │   ├── assets/                       #   필수 Go2 3D 에셋 (68 MB)
 │   ├── config/                       #   화재 설정 JSON (hospital_fire_config.json)
+│   ├── models/yolo11n.pt             #   기본 YOLO11n 가중치 (--yolo base 예비용, 기본은 recall)
 │   ├── scenes/                       #   hospital_fire_disaster.usd + 텍스처
 │   ├── scripts/                      #   런타임 의존 스크립트 14개
 │   ├── policies/mixed_moe_cts_74k/   #   비교용 기본 보행 정책 1개
 │   └── runs/person_thermal/
-│       └── yolo11n-pose.pt           #   열화상 런타임 필수 가중치
+│       └── yolo11n-pose.pt           #   열화상 런타임 필수 가중치 (*.pt 는 커밋되지 않음: 따로 받아 둘 것)
 │
 ├── docs/                             # [문서 및 아카이브] (MULTI_PC.md, VERSION1~3.md, images/)
 └── tests/                            # [단위 · 통합 테스트]
@@ -212,8 +244,8 @@ ares/
 |---|---|
 | `ws://localhost:9090` | rosbridge (launch 인자 `port:=` 로 변경) |
 | `http://localhost:5173` | 관제 웹 개발 서버 (`?ws=ws://IP:9090` 으로 다른 PC 의 rosbridge 연결) |
-| `http://localhost:5175` | int4 통합 실행 때 웹 |
-| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (우리 조는 101 ~ 107. Isaac 브리지 기본 101, int4 기본 102) |
+| `http://localhost:5175` | 통합 실행(`integration/run_ares.sh`) 때 관제 웹 (`WEB_PORT` 로 변경) |
+| `ROS_DOMAIN_ID` | 팀원끼리 겹치지 않게 각자 다른 값 사용 (우리 조는 101 ~ 107). 기본값: `integration/run_ares.sh` 101, `python3 integration/run.py` 직접 실행 102. 환경변수로 덮어씀 |
 
 </details>
 
@@ -230,6 +262,7 @@ ares/
 | 로봇 상태 (오른쪽) | 두 로봇 위치 · 방향 · 속도 · 현재 일, 로봇별 출동 · 정지 |
 | 구조 후보 | 후보 영상 · 신뢰도 · 위치, **지원 / 취소** 버튼, 자동 지원까지 남은 시간 |
 | 이벤트 로그 | 시스템 · 정찰 · 보급 로그를 최신순으로, 유형 필터 · 페이지 |
+| RGB / 합성 열화상 | 정찰로봇 전방 RGB 와 합성 열화상을 나란히 표시, 접기 · 크게 보기. 3.5초 넘게 영상이 안 오면 "영상 수신 대기 중" |
 
 <br/>
 
@@ -239,7 +272,7 @@ ares/
 
 - Ubuntu 24.04 + ROS 2 Jazzy, Nav2 (`map_server`, `lifecycle_manager`, `costmap_2d`), `rosbridge_suite`
 - Node.js 20 이상 (관제 웹)
-- Isaac Sim 시험만: NVIDIA GPU + Isaac Sim 5.1, Go2 정책 파일 (커밋하지 않음)
+- Isaac Sim 시험만: NVIDIA GPU + Isaac Sim 5.1. 최종 보행 정책 `rl_locomotion/policies/policy_v3_highspec.pt` 는 레포에 들어 있고, YOLO 가중치 일부는 따로 받아야 합니다 (아래 "Isaac 통합 실행 준비")
 
 ```bash
 sudo apt install ros-jazzy-nav2-map-server ros-jazzy-nav2-lifecycle-manager \
@@ -261,16 +294,41 @@ cd frontend && npm install && cd ..              # 처음 한 번
 | 작은 테스트 지도로 임무 | `ros2 launch ares_mission mission_demo.launch.py rosbridge:=true` |
 | 지도 클릭 → 경로 계획 → 이동만 | `ros2 launch ares_planning web_nav_demo.launch.py` (아래 "웹 데모 실행") |
 | Isaac 실제 Go2 + 임무 | `ros2 launch ares_mission mission_real.launch.py map:=<지도.yaml>` |
-| Isaac 로봇 2대 통합 (int4) | [RUN_INT4.md](RUN_INT4.md) |
+| Isaac 로봇 2대 통합 | `integration/run_ares.sh` (2-PC 분리: [docs/MULTI_PC.md](docs/MULTI_PC.md)) |
 
-| 설정 (`mission_carter_hospital.yaml`) | 기본값 | 설명 |
-|---|---|---|
-| `time_limit_s` | 600 | 임무 제한 시간 [s] (Isaac 설정 `mission.yaml` 은 팀 합의 180) |
-| `explore_random` · `explore_optimize` | true · true | 첫 방 랜덤 + 나머지 최단 동선 |
-| `confirm_timeout_s` · `confirm_timeout_action` | 15 · SUPPORT | 관제 판단이 없을 때 자동 처리 |
-| `random_victims` · `random_decoys` | 2 · 1 | 가짜 요구조자 · 오탐 수 |
+| 설정 | 통합 실행 (`integration/config/mission_integration.yaml`) | GPU 없는 데모 (`mission_carter_hospital.yaml`) | 설명 |
+|---|---|---|---|
+| `time_limit_s` | 제한 없음 (`--time-limit 초` 로 켬) | 600 | 임무 제한 시간 [s] (`mission.yaml` 은 팀 합의 180) |
+| `explore_random` · `explore_optimize` | false · false (SCOPE 자율 탐색) | true · true | 첫 방 랜덤 + 나머지 최단 동선 |
+| `confirm_timeout_s` · `confirm_timeout_action` | 15 · SUPPORT | 15 · SUPPORT | 관제 판단이 없을 때 자동 처리 |
+| `yield_dist` · `resume_dist` | 2.5 · 3.0 m | 4.0 · 4.5 m | 마주 오면 비켜서는 거리 · 다시 가는 거리 |
+| `random_victims` · `random_decoys` | — (Isaac 장면의 요구조자 5명) | 2 · 1 | 가짜 요구조자 · 오탐 수 |
 
 터미널 로그 시각은 `[2026-12-14 17:09:11.615]` 처럼 나옵니다 (`RCUTILS_CONSOLE_OUTPUT_FORMAT` 으로 바꿀 수 있음).
+
+### Isaac 통합 실행 준비 (GPU PC, 처음 한 번)
+
+`integration/run_ares.sh` 는 사람 탐지(YOLO)용 Python 가상환경이 없으면 바로 멈춥니다. 관제 PC(`--pc pc_b`)는 필요 없습니다.
+
+```bash
+# 1) YOLO 가상환경 (run_ares.sh 가 ~/ares_yolo_venv → ~/yolo_venv 순서로 찾음, 또는 YOLO_PY=/경로/python)
+python3 -m venv ~/yolo_venv && ~/yolo_venv/bin/pip install -r integration/requirements-yolo.txt
+
+# 2) SCOPE 탐색기 라이브러리 (기본 ~/scope_pylibs, SCOPE_PYLIBS 로 변경)
+sudo apt install python3-numpy python3-scipy
+python3 -m pip install --target ~/scope_pylibs --no-deps -r integration/requirements-scope.txt
+
+# 3) 띄울 명령만 확인 (아무것도 켜지 않음)
+python3 integration/run.py --print-commands
+```
+
+새로 클론하면 없는 파일 (`*.pt` 는 `.gitignore` 로 커밋되지 않음):
+
+| 파일 | 놓을 곳 | 없으면 |
+|---|---|---|
+| 열화상 사람 자세 가중치 `yolo11n-pose.pt` | `isaac_sim/runs/person_thermal/` | 열화상 거르기(`--thermal-gate`)가 꺼지고 YOLO 만으로 사람을 판정 (`[thermal-gate] 끔` 한 줄만 나옴) |
+| 사람 탐지 가중치 `go2_person_yolo11n_recall.pt` | `~/ares_models/` | 처음 실행 때 `origin/test1` 브랜치에서 자동으로 꺼냄 (`git fetch origin` 필요). 안 되면 `--yolo base` |
+| 병원 지도 `hospital_fire_disaster.yaml` + `.png` | `~/ares_maps/` | GPU 없는 웹 데모만 해당. 다른 곳이면 `map:=` 로 지정 |
 
 ### 테스트
 
@@ -280,7 +338,29 @@ python3 -m pytest -q src/ares_mission/test src/ares_planning/test src/ares_contr
 cd frontend && npm test && npx tsc -b            # 웹 로직 · 타입 검사
 ```
 
-모두 Isaac Sim · GPU 없이 돕니다. `tests/nav2_migration/golden_commands_4dfd885.json` 은 `integration/run.py` 가 만드는 실행 명령의 기준값입니다.
+pytest **405개** (`src` 3개 패키지 181 + `tests/` 224), 웹 vitest **86개** (2026-12-18 확인).
+모두 Isaac Sim · GPU 없이 돕니다. `tests/integration/golden_commands_4dfd885.json` 은 `integration/run.py` 가 만드는 실행 명령의 기준값입니다.
+
+### 로그 · 결과
+
+| 무엇 | 위치 |
+|---|---|
+| 통합 실행 로그 (노드별 `*.log`, `sim.log`) | `~/ares_logs/ares_<모드>_<날짜_시간>/` (`run.py` 직접 실행은 `~/ares_logs/version2_<날짜_시간>/`) |
+| 탐색 · 주행 기록 (`scope_ticks.csv` · `scope_goals.csv` · `pose_est.csv` · `home_retry.csv` · `dwa_ticks.csv` 등) | 위 실행 로그와 같은 폴더 (`INTEGRATION_OUT`). 노드를 따로 띄우면 `~/ares_logs/integration/` |
+| 임무 결과 | `~/ares_logs/mission_<id>.json` |
+| 관제 · 임무 기록 (SQLite, `mission_recorder`) | `~/ares_logs/ares.db`. `control_station` · `mission_demo` · `mission_real` launch 에서만 기록 (`integration/run_ares.sh` 통합 실행은 띄우지 않음) |
+
+시작하자마자 꺼지면 먼저 `sim.log` 끝부분을 봅니다: `tail -n 50 ~/ares_logs/<폴더>/sim.log`
+
+### 자주 막히는 곳
+
+| 증상 | 확인 · 해결 |
+|---|---|
+| `YOLO_PY 가상환경을 찾을 수 없습니다` | 위 "Isaac 통합 실행 준비" 1) 진행, 또는 `YOLO_PY=/경로/python integration/run_ares.sh` |
+| 시작 때 `[thermal-gate] 끔: 열화상 사람 자세 가중치 없음` | 실행은 되지만 열화상 거르기가 꺼진 상태. `yolo11n-pose.pt` 를 `isaac_sim/runs/person_thermal/` 에 둠 |
+| 다른 팀원 로봇·지도가 섞여 보임 | `ROS_DOMAIN_ID` 가 겹침. 각자 다른 값으로 (`ROS_DOMAIN_ID=103 integration/run_ares.sh`) |
+| 웹이 안 뜨거나 rosbridge 연결 실패 | 5175 · 9090 포트를 이미 쓰는 중 (`ss -ltnp \| grep -E '5175\|9090'`). 이전 실행을 끄거나 `WEB_PORT` · `ROSBRIDGE_PORT` 변경 |
+| 폴더 이름이 바뀐 뒤 빌드·실행 오류 | `rm -rf build install log && colcon build --symlink-install` 후 새 터미널에서 `source install/setup.bash` |
 
 <br/>
 
@@ -371,7 +451,7 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
 - 이동 중에 NO_PATH가 되면 로봇이 멈춥니다 (속도 0.27 → 0.0 m/s 확인).
 - 주기: `/robot1/odom` 50.0 Hz, `/robot1/cmd_vel` 20.0 Hz. TF `map → base_link` 정상.
 - 웹 UI(headless Chrome으로 확인): 지도 방향이 맞음(로봇이 planner와 같은 복도 위), 커서 좌표 표시, 미지 칸 클릭은 경고만 뜨고 발행 안 됨, (-14, 4) 클릭 → 이동 중 → 도착 배지, NO_PATH 빨간 배지.
-- 테스트: `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
+- 테스트 (당시 기준, `ares_ui` 는 지금 `ares_mission` 에 합쳐졌고 `ui_web` 은 지금 `frontend`): `ares_planning` 43, `ares_control` 14, `ares_ui` 43 (pytest), `ui_web` 63 (vitest) 모두 통과.
 
 </details>
 
@@ -387,9 +467,10 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
       <ul>
         <li>Isaac Sim 병원 재난 씬에서 Go2 두 대를 함께 돌리는 통합 실행 환경 구축 </li>
         <li>Nav2 · slam_toolbox 비교 실험과 통합 시험 기록</li>
-        <li>레포 구조 · 빌드 · 개발 환경 정리</li>
+        <li>강화학습 보행 정책 <code>policy_v3_highspec</code> (96.02/100) 과 어댑터: 회전 안정화 · 계단 회전 방지</li>
+        <li>요구조자 5종 자세 (서 있음 · 손 흔듦 · 앉음 · 벽에 기대 앉음 · 웅크림)</li>
       </ul>
-      <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/slam__toolbox-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/Ubuntu_24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white"/> <img src="https://img.shields.io/badge/Bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white"/> <img src="https://img.shields.io/badge/tmux-1BB91F?style=flat-square&logo=tmux&logoColor=white"/> <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white"/>
+      <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/slam__toolbox-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/Ubuntu_24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white"/> <img src="https://img.shields.io/badge/Bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white"/> <img src="https://img.shields.io/badge/tmux-1BB91F?style=flat-square&logo=tmux&logoColor=white"/> <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Lab-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/OpenUSD-1F2937?style=flat-square"/>
     </td>
   </tr>
   <tr>
@@ -401,8 +482,11 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
         <li>관제 <b>지원 / 취소</b> 판단, 15초 무응답 자동 지원, 보급로봇 출동 · 대기열 · 복귀</li>
         <li>시간 제한 종료와 임무 결과 JSON 저장, 두 로봇 교통 규칙 (양보 · 비켜서기)</li>
         <li>첫 방 랜덤 + 최단 탐색 동선, GPU 없이 도는 병원 지도 데모</li>
+        <li>관제 웹 (React 대시보드, RGB / 열화상 패널)</li>
+        <li>임무 기록 SQLite (<code>mission_recorder</code>, <code>ares.db</code>)</li>
+        <li>레포 구조 · 빌드 · 개발 환경 정리</li>
       </ul>
-      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/> <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white"/> <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white"/> <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/> <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white"/> <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white"/> <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white"/>
     </td>
   </tr>
   <tr>
@@ -412,8 +496,13 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
         <li>Go2 전방 카메라 영상에서 YOLO11 로 사람 후보 탐지</li>
         <li>탐지 결과를 위치 · 신뢰도 · 영상과 함께 <code>/victim/candidate</code> 로 전달</li>
         <li>자율 탐색과 후보 앞 접근 · 정지</li>
+        <li>3카메라 통합 창 (1인칭 RGB · 열화상 · 3인칭)</li>
+        <li>합성 열화상과 무깜빡임 열화상 브리지</li>
+        <li>열화상으로 YOLO 사람 후보 거르기 (<code>--thermal-gate</code>)</li>
+        <li>화재 장면: 불 · 연기 배치, 화염 회피 콜라이더, 계단 벽 막기</li>
+        <li>사람 확정 기준: 로봇과 떨어진 곳에서 3번 이상 · (4번 이상 또는 신뢰도 0.6 이상으로 2.5초) 잡혀야 후보로 보냄, 보급로봇을 사람으로 본 오탐 제외</li>
       </ul>
-      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/YOLO11-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/Ultralytics-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/RViz2-22314E?style=flat-square&logo=ros&logoColor=white"/>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/YOLO11-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/Ultralytics-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/RViz2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/OpenUSD-1F2937?style=flat-square"/>
     </td>
   </tr>
   <tr>
@@ -423,6 +512,8 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
         <li>A* 경로 계획 <code>path_planner</code>: 벽 여유 부풀리기, 경로 없음 판정</li>
         <li>Pure Pursuit 경로 추종 <code>path_follower</code>: 속도 명령 · 도착 · 정체 판정</li>
         <li>Go2 보행 정책이 속도 명령을 받아 걷는 Isaac 브리지, 출발 지점 기준 이동 거리</li>
+        <li>ROS · Isaac 없이 경로 계획과 추종을 한 번에 확인하는 시뮬레이터 (<code>sim_plan_follow</code>)</li>
+        <li>Isaac Go2 가 실제로 지나간 길을 지도에 겹쳐 좌표 정렬 확인 (<code>plot_trace</code>)</li>
       </ul>
       <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Isaac_Sim-76B900?style=flat-square&logo=nvidia&logoColor=white"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/Matplotlib-11557C?style=flat-square"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/>
     </td>
@@ -434,8 +525,15 @@ ros2 run tf2_ros tf2_echo map base_link                            # TF 연결 �
         <li>여러 번 잡힌 같은 사람을 한 명으로 묶는 신규 조난자 판별</li>
         <li>후보별 판단 · 지원 결과 보고 (<code>/report_victim</code>)</li>
         <li>후보 확인 뒤 탐색 재개와 중복 목록 갱신</li>
+        <li>시뮬레이션 PC / 관제 PC 2-PC 분리 실행 (<code>ares_bringup</code> pc_a · pc_b launch, heartbeat 연결 감시)</li>
+        <li>SCOPE 자율 탐색 + DWA 걷기 (통합 실행의 탐색 방식)</li>
+        <li>YOLO 사람 탐지 recall 가중치 재학습</li>
+        <li>지도에 상대 로봇이 벽으로 찍히지 않게 걸러 내기 (<code>robot_filter</code>)</li>
+        <li>딛을 수 있는 칸 판단: 낮은 턱 · 계단 (<code>step_layer</code>)</li>
+        <li>SCOPE 탐색이 끝난 이유 판단 (다 돌았음 · 갈 곳 없음 등)</li>
+        <li>보급로봇 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾸기</li>
       </ul>
-      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/JSON-000000?style=flat-square&logo=json&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB"/>
+      <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white"/> <img src="https://img.shields.io/badge/ROS2_Jazzy-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/Nav2-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white"/> <img src="https://img.shields.io/badge/JSON-000000?style=flat-square&logo=json&logoColor=white"/> <img src="https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"/> <img src="https://img.shields.io/badge/rosbridge-22314E?style=flat-square&logo=ros&logoColor=white"/> <img src="https://img.shields.io/badge/YOLO11-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/Ultralytics-111F68?style=flat-square"/> <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white"/> <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white"/> <img src="https://img.shields.io/badge/SciPy-8CAAE6?style=flat-square&logo=scipy&logoColor=white"/> <img src="https://img.shields.io/badge/scikit--image-F7931E?style=flat-square"/> <img src="https://img.shields.io/badge/Fast_DDS-22314E?style=flat-square"/>
     </td>
   </tr>
 </table>

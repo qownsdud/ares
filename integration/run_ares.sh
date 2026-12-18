@@ -2,14 +2,14 @@
 # ARES 최종 원클릭 실행 스크립트 (단일 PC 및 시뮬레이션 PC / 관제 PC 분리 모두 지원)
 #
 # 사용법:
-#   ./run_ares.sh                # 단일 PC 전체 실행 (기본)
-#   ./run_ares.sh --pc pc_a      # 시뮬레이션 PC (GPU): Isaac Sim + RL v3_highspec + 열화상 + 3카메라 창 + heartbeat
-#   ./run_ares.sh --pc pc_b      # 관제 PC (CPU): SLAM + Nav2 + mission_fsm + rosbridge + 관제 웹 + heartbeat
+#   integration/run_ares.sh                # 단일 PC 전체 실행 (기본)
+#   integration/run_ares.sh --pc pc_a      # 시뮬레이션 PC (GPU): Isaac Sim + RL v3_highspec + 열화상 + 3카메라 창 + heartbeat
+#   integration/run_ares.sh --pc pc_b      # 관제 PC (CPU): SLAM + Nav2 + mission_fsm + rosbridge + 관제 웹 + heartbeat
 #
 # 종료: Ctrl+C (모든 노드 및 뷰어 자동 정리)
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # 이 파일은 integration/ 안: 한 단계 위가 레포 루트
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-101}"
 export DISPLAY="${DISPLAY:-:1}"
 

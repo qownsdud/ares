@@ -2,7 +2,7 @@
 
 Go2GlobalPlanner continues to select targets. This mixin replaces only its
 cost layers, _plan_to and _publish_path; no local A*, inflation or smoothing is
-executed by int4. Reachability requests and FollowPath use different servers,
+executed by the integration stack. Reachability requests and FollowPath use different servers,
 so repeated exploration planning never preempts a NavigateToPose BT request.
 The bridge's epoch barrier prevents both navigation modes running together.
 """
@@ -21,7 +21,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from std_msgs.msg import Bool, String
 
-from int4_common import exploration_bounds, latched_qos
+from integration_common import exploration_bounds, latched_qos
 from nav2_geometry import grid_centers, info_origin, keepout_mask, sample_costmap
 from nav2_runtime import ActionPool, Gate, worker_status
 

@@ -3,7 +3,7 @@ or RSS 2026 MoE-CTS RL policy (go2_moe_cts_176k_0.6984.pt) inside the lite Hospi
 publishing ROS 2 RGB+Depth camera, Odometry, TF, and /clock for RTAB-Map 2D mapping.
 
 Usage:
-  ~/isaacsim/python.sh isaacsim/scripts/run_go2_hospital_mapping.py [--policy run|moe_cts]
+  ~/isaacsim/python.sh isaac_sim/scripts/run_go2_hospital_mapping.py [--policy run|moe_cts]
 
 ROS 2 topics:
   /go2/camera/image_raw        (rgb8, 30 Hz)
