@@ -1,8 +1,8 @@
 """YOLO 사람 후보를 열화상 온도로 거른다 (ROS 없이 쓰는 계산만).
 
-열화상은 팀의 합성 열화상 (rl_locomotion/thermal_bridge/go2_thermal_ros.py → isaacsim/scripts/go2_thermal_ros.py, run.py --thermal-source) 의
+열화상은 팀의 합성 열화상 (rl_locomotion/thermal_bridge/go2_thermal_ros.py → isaac_sim/scripts/go2_thermal_ros.py, run.py --thermal-source) 의
 /robot1/camera/thermal/temperature (32FC1, 도, RGB 와 같은 시각 · 같은 화소) 를 쓴다.
-그 온도 순서: 사람 29.9 ~ 34 < 불꽃과 먼 배경 40 < 불꽃 주변 표면 40 ~ 140 < 불꽃 180 ~ 1000 (docs/열화상_통합실행.md)
+그 온도 순서: 사람 29.9 ~ 34 < 불꽃과 먼 배경 40 < 불꽃 주변 표면 40 ~ 140 < 불꽃 180 ~ 1000
 
 판정: YOLO 박스 안쪽 (가장자리 20 % 뺌) 화소 중 사람 온도 [t_min, t_max] 인 화소의 비율이 min_ratio 이상이면 사람.
 배경 (40 도) · 불꽃 주변 (40 도 넘음) 은 범위 밖이라, 화재 현장 배경이 뜨거워도 사람 몸만 센다.

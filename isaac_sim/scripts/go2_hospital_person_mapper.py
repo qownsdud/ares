@@ -402,7 +402,7 @@ class HospitalPersonMapper(Node):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weights", default=str(PROJECT_ROOT / "yolo11n.pt"))
+    parser.add_argument("--weights", default=str(PROJECT_ROOT / "isaac_sim" / "models" / "yolo11n.pt"))
     parser.add_argument("--confidence", type=float, default=0.35)
     parser.add_argument("--rgb-topic", default="/go2/camera/image_raw")
     parser.add_argument("--depth-topic", default="/go2/camera/depth/image_raw")

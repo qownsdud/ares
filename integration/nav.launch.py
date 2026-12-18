@@ -44,7 +44,7 @@ ACTION_ENDPOINTS = ("send_goal", "cancel_goal", "get_result", "feedback", "statu
 class NoAlias(yaml.SafeDumper):
     """Retain version1's alias-free parameter files for ROS consumers.
 
-    nav2_int4.yaml deliberately shares obstacle/inflation settings with YAML
+    nav2_integration.yaml deliberately shares obstacle/inflation settings with YAML
     anchors. RewrittenYaml can emit those aliases again; do not remove this
     final serialization step without checking the ROS parameter parser.
     """
@@ -56,12 +56,12 @@ class NoAlias(yaml.SafeDumper):
 def robot_parameters(context, namespace: str) -> str:
     """Resolve the existing placeholders and namespace through Nav2 utilities.
 
-    The base stays in nav2_int4.yaml/nav_bt.xml; nav2_robot1.yaml overrides only robot1.
+    The base stays in nav2_integration.yaml/nav_bt.xml; nav2_robot1.yaml overrides only robot1.
     Materialize once per robot, as in version1, then share the resulting path
     among the robot's servers. Robot2 remains on its original RPP configuration.
     """
     substituted = ReplaceString(
-        source_file=os.path.join(CONFIG_DIR, "nav2_int4.yaml"),
+        source_file=os.path.join(CONFIG_DIR, "nav2_integration.yaml"),
         replacements={
             "{bt_xml}": os.path.join(CONFIG_DIR, "nav_bt.xml"),
             "{ns}": namespace,
@@ -208,7 +208,7 @@ def generate_launch_description():
         DeclareLaunchArgument("time_limit", default_value="0", description="임무 제한 시간 [s]. 0 = 제한 없음"),
         DeclareLaunchArgument("max_vx", default_value="1.0"),
         DeclareLaunchArgument(
-            "config", default_value=os.path.join(CONFIG_DIR, "mission_int4.yaml")
+            "config", default_value=os.path.join(CONFIG_DIR, "mission_integration.yaml")
         ),
         OpaqueFunction(function=setup),
     ])

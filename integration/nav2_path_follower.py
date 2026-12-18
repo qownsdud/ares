@@ -18,7 +18,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
 
-from int4_common import latched_qos
+from integration_common import latched_qos
 from nav2_runtime import ActionPool, Gate, worker_status
 
 

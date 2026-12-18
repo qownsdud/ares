@@ -3,9 +3,9 @@
 
     t1_nodes.py mapper|planner|controller|people [인자...] --ros-args -r ...
 덧붙인 것
-  - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
+  - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INTEGRATION_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_gate 의 epoch/enable로 동작한다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
-  - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
+  - planner: 탐색 범위 INTEGRATION_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
   - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
 import json, os, sys
@@ -13,14 +13,14 @@ import cv2
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "isaacsim" / "scripts"))
+sys.path.insert(0, str(HERE.parent / "isaac_sim" / "scripts"))
 kind = sys.argv.pop(1)
 SLAM_ON = "--slam-on" in sys.argv          # 매퍼: SLAM 지도 · 위치로 (run.py --slam on)
 if SLAM_ON:
     sys.argv.remove("--slam-on")
-OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")))
+OUT = Path(os.path.expanduser(os.environ.get("INTEGRATION_OUT", "~/ares_logs/integration")))
 OUT.mkdir(parents=True, exist_ok=True)
-from int4_common import exploration_bounds, latched_qos  # noqa: E402
+from integration_common import exploration_bounds, latched_qos  # noqa: E402
 from std_msgs.msg import Bool, String  # noqa: E402
 sys.path.insert(0, str(HERE))
 from clean_map import clean  # noqa: E402
@@ -40,13 +40,13 @@ class Pausable:
 if kind == "mapper":
     import lightweight_depth_mapper as M
 
-    if os.environ.get("INT4_MAP") or SLAM_ON:          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
+    if os.environ.get("INTEGRATION_MAP") or SLAM_ON:          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
         import array
         import time
         import numpy as np
-        B = list(map(float, os.environ.get("INT4_MAP", "0").split(",")))
-        STEP = os.environ.get("INT4_STEP", "") not in ("", "0")          # --step-layer
-        STEP_SRC = os.environ.get("INT4_STEP_SRC", "depth")             # --step-src: 안 B 높이 지도 입력 depth | ray | both
+        B = list(map(float, os.environ.get("INTEGRATION_MAP", "0").split(",")))
+        STEP = os.environ.get("INTEGRATION_STEP", "") not in ("", "0")          # --step-layer
+        STEP_SRC = os.environ.get("INTEGRATION_STEP_SRC", "depth")             # --step-src: 안 B 높이 지도 입력 depth | ray | both
         import step_layer
 
         class Cells:
@@ -72,7 +72,7 @@ if kind == "mapper":
                 super().__init__(*a, **k)
                 self.step = np.zeros((self._h, self._w), np.float32) if STEP else None          # 딛을 수 있는 칸 판단 (--step-layer, 기본 끔)
                 self.step_n, self.step_ms, self.step_log = 0, 0.0, 0.0
-                LOW = STEP and os.environ.get("INT4_STEP_LOW", "") not in ("", "0")         # --dwa-low-cost: 주변보다 0.05~0.12 m 높은 낮은 칸도 쌓아 높이와 함께 낸다
+                LOW = STEP and os.environ.get("INTEGRATION_STEP_LOW", "") not in ("", "0")         # --dwa-low-cost: 주변보다 0.05~0.12 m 높은 낮은 칸도 쌓아 높이와 함께 낸다
                 self.low = np.zeros((self._h, self._w), np.float32) if LOW else None
                 self.low_h = np.zeros((self._h, self._w), np.float32) if LOW else None
                 if STEP:
@@ -82,8 +82,8 @@ if kind == "mapper":
                     from sensor_msgs.msg import PointCloud2
                     self.create_subscription(PointCloud2, "/robot1/step_rays", self._on_step_rays, 2, callback_group=self._pub_cb_group)
                     self.get_logger().info(f"[STEP] 입력: {STEP_SRC} (/robot1/step_rays)")
-                self.step_dump = [] if STEP and os.environ.get("INT4_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
-                if STEP and os.environ.get("INT4_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
+                self.step_dump = [] if STEP and os.environ.get("INTEGRATION_STEP_DUMP", "") not in ("", "0") else None     # 시험용: 장면마다 점 (칸 · 높이 · 거리) 을 모아 끝날 때 저장
+                if STEP and os.environ.get("INTEGRATION_STEP_PUB", "") not in ("", "0"):           # --step-dwa: 로봇 둘레 3 m 의 막힌 칸을 DWA 에 5 Hz
                     from std_msgs.msg import Float32MultiArray
                     self.step_msg = Float32MultiArray
                     self.step_pub = self.create_publisher(Float32MultiArray, "/robot1/step_cells", 1)
@@ -211,7 +211,7 @@ if kind == "mapper":
 
             def save_map_files(self, tag="latest"):
                 out = super().save_map_files(tag)
-                if tag == "latest" and (self.step is not None or os.environ.get("INT4_GRID_DUMP")) and self.full is not None:
+                if tag == "latest" and (self.step is not None or os.environ.get("INTEGRATION_GRID_DUMP")) and self.full is not None:
                     try:              # 65 · 100 을 가르는 격자 그대로 (pgm 은 둘 다 '막힘')
                         with self._lock:
                             np.savez_compressed(OUT / "ares_maps" / "grid_latest.npz", grid=self.full, x_min=self._x_min, y_min=self._y_min, res=self._res,

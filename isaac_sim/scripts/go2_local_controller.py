@@ -53,7 +53,7 @@ DWA_DEFAULTS = dict(
     depth_memory=0.0,     # 0 = 깊이 장애물은 그 순간 한 장만. >0 = 그 초 안에 본 깊이 장애물 칸 (5 cm) 도 채점에 넣는다
     depth_z_min=0.14,     # 깊이 장애물로 보는 가장 낮은 높이 [m]
     step_cells=False,     # True = 매퍼의 딛을 수 없는 칸 (E39 안 B, /robot1/step_cells) 도 장애물 점으로 채점 (run.py --step-dwa)
-    low_cost=0.0,         # >0 = 낮은 칸 (주변보다 0.05~0.12 m 높음, 매퍼 INT4_STEP_LOW) 위를 지나는 길이 [m] × 이 무게를 점수에서 뺀다 (run.py --dwa-low-cost)
+    low_cost=0.0,         # >0 = 낮은 칸 (주변보다 0.05~0.12 m 높음, 매퍼 INTEGRATION_STEP_LOW) 위를 지나는 길이 [m] × 이 무게를 점수에서 뺀다 (run.py --dwa-low-cost)
     low_half_width=0.25,  # 낮은 칸 비용의 발 닿는 띠 반폭 [m] (몸 중심에서)
     low_look=1.2,         # 낮은 칸 비용을 보는 앞 거리 [m]
     turn_stop=False,      # True = 고른 방향이 turn_stop_deg 넘게 틀어지고 몸 앞 turn_stop_front 안에 장애물 점이 있으면 전진 0, 회전만 (run.py --dwa-turn-stop, E44)
@@ -61,7 +61,7 @@ DWA_DEFAULTS = dict(
     turn_stop_front=0.45,
 )
 DWA = {**DWA_DEFAULTS, **json.loads(os.environ.get("ARES_DWA") or "{}")}
-if os.environ.get("INT4_STEP_DWA", "") not in ("", "0"):
+if os.environ.get("INTEGRATION_STEP_DWA", "") not in ("", "0"):
     DWA["step_cells"] = True
 unknown = set(DWA) - set(DWA_DEFAULTS)
 if unknown:
@@ -174,9 +174,9 @@ class Go2LocalController(Node):
         self._marker_pub = self.create_publisher(MarkerArray, "/frontier_markers", 10)
 
         # Dedicated 30 Hz real-time control loop in its own thread group (sim clock)
-        # 계산 시간 기록 (INT4_OUT 이 있으면 dwa_ticks.csv: 1 초 묶음의 평균 · 최대 ms)
+        # 계산 시간 기록 (INTEGRATION_OUT 이 있으면 dwa_ticks.csv: 1 초 묶음의 평균 · 최대 ms)
         self._tick_ms: list[float] = []
-        out = os.environ.get("INT4_OUT")
+        out = os.environ.get("INTEGRATION_OUT")
         self._tick_log = None
         if out:
             os.makedirs(out, exist_ok=True)

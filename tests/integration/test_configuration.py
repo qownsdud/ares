@@ -27,7 +27,7 @@ def original(path):
 
 
 def configs(namespace):
-    text=(ROOT/'integration/config/nav2_int4.yaml').read_text()
+    text=(ROOT/'integration/config/nav2_integration.yaml').read_text()
     base=yaml.safe_load(text.replace('{ns}',namespace).replace('{bt_xml}','/unchanged/nav_bt.xml'))
     override=yaml.safe_load((ROOT/'integration/config/nav2_robot1.yaml').read_text())
     return base,override
@@ -186,10 +186,10 @@ def test_full_area_sets_bounds_for_every_ros_process_and_ray_lidars():
     module=load_run()
     part=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','part']),ROOT,{})
     full=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full']),ROOT,{})
-    assert not any('INT4_BOUNDS' in c for c in part.values()) and '--area' not in part['sim']
+    assert not any('INTEGRATION_BOUNDS' in c for c in part.values()) and '--area' not in part['sim']
     for name,cmd in full.items():
         if name not in ('sim','web'):
-            assert 'INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40' in cmd,name
+            assert 'INTEGRATION_BOUNDS=-48.2,26.8,-4.2,36.8 INTEGRATION_MAP=-52,30,-8,40' in cmd,name
     assert '--lidar1 ray' in full['sim'] and '--lidar2 ray' in full['sim'] and '--area full' in full['sim']
     assert '--flat robot1 robot2' in full['filter']
     kept=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--area','full','--sim','--headless --lidar1 rtx']),ROOT,{})
@@ -210,7 +210,7 @@ def test_slam_on_remaps_explorer_and_bridge_to_fused_map():
 def test_yolo_choice_sets_weights_and_image_size(tmp_path):
     module=load_run()
     base=module.build_commands(module.argument_parser().parse_args(['--log','/tmp/x','--yolo','base','--imgsz','416','--no-thermal-gate']),ROOT,{})
-    assert f"--weights {ROOT/'yolo11n.pt'} --imgsz 416" in base['people']
+    assert f"--weights {ROOT/'isaac_sim/models/yolo11n.pt'} --imgsz 416" in base['people']
     args=module.argument_parser().parse_args(['--log','/tmp/x','--yolo','recall','--imgsz','640','--print-commands','--no-thermal-gate'])
     recall=module.build_commands(args,ROOT,{})
     assert 'ares_models/go2_person_yolo11n_recall.pt --imgsz 640' in recall['people']
@@ -322,7 +322,7 @@ def test_camera_follows_scout_by_default():
     assert '--view split' in sim and '--view robot1' not in sim
 
 
-GOLDEN=ROOT/'tests/nav2_migration/golden_commands_4dfd885.json'
+GOLDEN=ROOT/'tests/integration/golden_commands_4dfd885.json'
 
 
 def test_run_commands_unchanged_since_4dfd885():
@@ -348,13 +348,13 @@ def test_people_value_may_start_with_minus():
 
 
 def test_step_layer_option_sets_mapper_env_only():
-    """--step-layer: 매퍼에만 INT4_STEP=1. version3 기본 켬, --no-step-layer 면 꺼짐 (다른 명령은 그대로). --step-dwa 는 끄고 본다."""
+    """--step-layer: 매퍼에만 INTEGRATION_STEP=1. version3 기본 켬, --no-step-layer 면 꺼짐 (다른 명령은 그대로). --step-dwa 는 끄고 본다."""
     module=load_run()
     off=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-layer','--no-step-dwa']),ROOT,{})
     on=module.build_commands(module.argument_parser().parse_args(['--print-commands','--no-step-dwa']),ROOT,{})
     assert on==module.build_commands(module.argument_parser().parse_args(['--print-commands','--step-layer','--no-step-dwa']),ROOT,{})
-    assert 'INT4_STEP' not in off['mapper']
-    assert 'INT4_STEP=1 && exec ' in on['mapper']
+    assert 'INTEGRATION_STEP' not in off['mapper']
+    assert 'INTEGRATION_STEP=1 && exec ' in on['mapper']
     assert {k:v for k,v in on.items() if k!='mapper'}=={k:v for k,v in off.items() if k!='mapper'}
 
 
@@ -376,26 +376,26 @@ def test_step_layer_frame_rule():
 
 
 def test_step_dwa_option_needs_step_layer():
-    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INT4_STEP_PUB=1, 컨트롤러 INT4_STEP_DWA=1. version3 기본 둘 다 켬, --no-step-layer / --no-step-dwa 로 끔."""
+    """--step-dwa: --step-layer 와 함께일 때만 매퍼 INTEGRATION_STEP_PUB=1, 컨트롤러 INTEGRATION_STEP_DWA=1. version3 기본 둘 다 켬, --no-step-layer / --no-step-dwa 로 끔."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
     off,alone,both=cmd('--no-step-layer','--no-step-dwa'),cmd('--no-step-layer'),cmd()
     assert both==cmd('--step-layer','--step-dwa')
-    assert 'INT4_STEP_DWA' not in off['controller'] and 'INT4_STEP_PUB' not in off['mapper']
+    assert 'INTEGRATION_STEP_DWA' not in off['controller'] and 'INTEGRATION_STEP_PUB' not in off['mapper']
     assert alone==off
-    assert 'INT4_STEP=1 INT4_STEP_PUB=1 && exec ' in both['mapper']
-    assert ' INT4_STEP_DWA=1 ' in both['controller']
+    assert 'INTEGRATION_STEP=1 INTEGRATION_STEP_PUB=1 && exec ' in both['mapper']
+    assert ' INTEGRATION_STEP_DWA=1 ' in both['controller']
 
 
 def test_step_src_option_adds_floor_rays():
-    """--step-src ray|both: 매퍼 INT4_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
+    """--step-src ray|both: 매퍼 INTEGRATION_STEP_SRC, 시뮬 --step-rays. depth (기본) 는 이전과 같다. --step-layer 없이는 아무것도 바꾸지 않는다."""
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
     base,dep,ray,both,alone=cmd('--step-layer'),cmd('--step-layer','--step-src','depth'),cmd('--step-layer','--step-src','ray'),cmd('--step-layer','--step-src','both'),cmd('--no-step-layer','--step-src','ray')
     assert dep==base and alone==cmd('--no-step-layer')
-    assert 'INT4_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
-    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
-    assert 'INT4_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
+    assert 'INTEGRATION_STEP_SRC' not in base['mapper'] and '--step-rays' not in base['sim']
+    assert 'INTEGRATION_STEP=1 INTEGRATION_STEP_PUB=1 INTEGRATION_STEP_SRC=ray && exec ' in ray['mapper'] and '--step-rays' in ray['sim']
+    assert 'INTEGRATION_STEP_SRC=both' in both['mapper'] and '--step-rays' in both['sim']
 
 
 def test_floor_ray_rings_cover_thin_bar():
@@ -415,16 +415,16 @@ def test_width_options_default_unchanged():
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands','--drive','dwa',*a]),ROOT,{})
     base=cmd(); on=cmd('--astar-lethal','0.33','--astar-ceil','--dwa-half-width','0.28','--dwa-depth-memory','0')
-    assert all('INT4_ASTAR' not in v for v in base.values() if isinstance(v,str))
+    assert all('INTEGRATION_ASTAR' not in v for v in base.values() if isinstance(v,str))
     b=base['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(b)[0])=={'half_width':0.25,'depth_memory':8.0,'turn_stop':True}   # version3 기본
-    assert 'INT4_ASTAR_LETHAL=0.33 INT4_ASTAR_CEIL=1' in on['planner'] and 'INT4_ASTAR_LETHAL=0.33' in on['controller']
+    assert 'INTEGRATION_ASTAR_LETHAL=0.33 INTEGRATION_ASTAR_CEIL=1' in on['planner'] and 'INTEGRATION_ASTAR_LETHAL=0.33' in on['controller']
     v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.28,'turn_stop':True}
 
 
 def test_lethal_cells_floor_and_ceil():
     """원래는 버림 (0.28 → 5칸), 올림이면 6칸. 0.25 · 0.30 · 0.33 처럼 나누어떨어지는 값은 소수 오차로 한 칸 덜 되지 않는다."""
     import importlib, sys
-    sys.path.insert(0,str(ROOT/'isaacsim'/'scripts'))
+    sys.path.insert(0,str(ROOT/'isaac_sim'/'scripts'))
     try: M=importlib.import_module('go2_global_planner')
     except ImportError: import pytest; pytest.skip('rclpy 없음')
     f=M.lethal_cells
@@ -452,13 +452,13 @@ def test_dwa_low_cost_prefers_flat_ground():
     assert S.low_cost(np.cos(a),np.sin(a),np.zeros((0,3))).tolist()==[0,0,0]
     full=np.array([[x,y,0.12] for x in np.arange(0,1.3,0.05) for y in np.arange(-0.2,0.21,0.05)],np.float32)
     assert S.low_cost([1.0],[0.0],full)[0]<=1.2+1e-6 and 1.2*6<10
-    # 옵션: 기본 끔, --step-layer --step-dwa 와 함께일 때만 매퍼 INT4_STEP_LOW=1 · 컨트롤러 ARES_DWA low_cost
+    # 옵션: 기본 끔, --step-layer --step-dwa 와 함께일 때만 매퍼 INTEGRATION_STEP_LOW=1 · 컨트롤러 ARES_DWA low_cost
     module=load_run()
     cmd=lambda *a: module.build_commands(module.argument_parser().parse_args(['--print-commands',*a]),ROOT,{})
     sd=('--step-layer','--step-dwa')
     assert cmd(*sd)==cmd(*sd,'--dwa-low-cost','0') and cmd('--no-step-layer','--dwa-low-cost','3')==cmd('--no-step-layer') and cmd()==cmd(*sd)
     on=cmd(*sd,'--dwa-low-cost','3')
-    assert 'INT4_STEP=1 INT4_STEP_PUB=1 INT4_STEP_LOW=1 && exec ' in on['mapper']
+    assert 'INTEGRATION_STEP=1 INTEGRATION_STEP_PUB=1 INTEGRATION_STEP_LOW=1 && exec ' in on['mapper']
     v=on['controller'].split('ARES_DWA=')[1].split(' && exec ')[0]; assert json.loads(shlex.split(v)[0])=={'half_width':0.25,'depth_memory':8.0,'low_cost':3.0,'turn_stop':True}
 
 

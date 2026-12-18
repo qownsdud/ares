@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """run.py --drive dwa (기본) 용: Nav2 적용 전 main (135d138) 의 t1_nodes.py 를 그대로 옮겨 둔 것. planner · controller 만 쓴다
-(mapper · people 은 t1_nodes.py). 탐색 중 걷기는 예전 DWA 컨트롤러 (isaacsim/scripts/go2_local_controller.py) 가 /robot1/cmd_vel_explore 로 낸다.
+(mapper · people 은 t1_nodes.py). 탐색 중 걷기는 예전 DWA 컨트롤러 (isaac_sim/scripts/go2_local_controller.py) 가 /robot1/cmd_vel_explore 로 낸다.
 
 test1 노드를 원본 그대로 불러와 로봇 이름 · 일시정지만 덧붙여 실행한다 (원본 파일은 고치지 않는다).
 
     dwa_nodes.py planner|controller|controller|people [원본 인자...] --ros-args -r ...
 덧붙인 것
-  - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INT4_OUT/ares_maps (팀 지도 파일을 지키려고)
+  - 저장 위치: 원본은 저장소의 ares_maps/ 를 덮어쓴다 → INTEGRATION_OUT/ares_maps (팀 지도 파일을 지키려고)
   - planner, controller: /robot1/explore_enable (Bool) 이 false 면 쉰다. 쉬는 동안 '막힘' · '시간 초과' 시계도 멈춘다
-  - planner: 탐색 범위 INT4_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
+  - planner: 탐색 범위 INTEGRATION_BOUNDS (x최소,x최대,y최소,y최대). test1 장면은 먼 벽을 지워 건물 밖으로 나갈 수 있어 남쪽 -5.5 → -2.2, 서쪽 -17.5 → -11.5 (벽 안쪽) 로 좁혔다
   - planner: 지도가 다 차면 카메라가 아직 못 본 곳을 골라 순찰하고, 다 보면 /planner/explore_done 을 낸다
 """
 import json, os, sys, time
 import cv2
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaacsim" / "scripts"))
-kind = sys.argv.pop(1); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))); OUT.mkdir(parents=True, exist_ok=True)
+HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "isaac_sim" / "scripts"))
+kind = sys.argv.pop(1); SLAM_ON = "--slam-on" in sys.argv; SLAM_ON and sys.argv.remove("--slam-on"); OUT = Path(os.path.expanduser(os.environ.get("INTEGRATION_OUT", "~/ares_logs/integration"))); OUT.mkdir(parents=True, exist_ok=True)
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from std_msgs.msg import Bool, String  # noqa: E402
 sys.path.insert(0, str(HERE)); from clean_map import clean  # noqa: E402
@@ -37,9 +37,9 @@ class Pausable:
 if kind == "mapper":
     import lightweight_depth_mapper as M
 
-    if os.environ.get("INT4_MAP") or SLAM_ON:          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
+    if os.environ.get("INTEGRATION_MAP") or SLAM_ON:          # 병원 전체: 원본의 지도 범위 (32 x 20 m) 를 넓힌다. 칸이 6배라 list 대신 array 로 보낸다
         import array, numpy as np
-        B = list(map(float, os.environ.get("INT4_MAP", "0").split(",")))
+        B = list(map(float, os.environ.get("INTEGRATION_MAP", "0").split(",")))
 
         class Cells:
             def __init__(self, a): self.a = a
@@ -137,7 +137,7 @@ elif kind == "planner":
 
     class Planner(Pausable, M.Go2GlobalPlanner):
         def __init__(self, *a, **k):
-            b = list(map(float, os.environ.get("INT4_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
+            b = list(map(float, os.environ.get("INTEGRATION_BOUNDS", "-11.5,9.0,-2.2,9.5").split(","))); k.update(explore_x_bounds=tuple(b[:2]), explore_y_bounds=tuple(b[2:]))
             self.ticks = open(OUT / "legacy_ticks.csv", "a"); super().__init__(*a, **k); self._gate(); self.lap = 0; self.prev = None; self.eye = None; self.tried = []; self.said = False; self.again = False; self.big = 0.0; self.wait = 0; self.cleaned = None; self.ppl = []; self.again_seen = set(); self.create_subscription(String, "/detected_people", lambda m: setattr(self, "ppl", json.loads(m.data)), LATCH); self.done = self.create_publisher(Bool, "/planner/explore_done", LATCH)
 
         def on_gate(self, on):

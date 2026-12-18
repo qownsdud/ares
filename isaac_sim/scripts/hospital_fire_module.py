@@ -1,7 +1,7 @@
 """Modular Level 3 Volumetric Fire controller for ARES Hospital Disaster (Isaac Sim 5.1).
 
 Uses NVIDIA Omniverse Flow (omni.flowusd) official Fire preset parameters adapted to Z-up meters,
-driven by isaacsim/config/hospital_fire_config.json. Pure 3D volumetric fire & smoke (no 2D cards/MP4).
+driven by isaac_sim/config/hospital_fire_config.json. Pure 3D volumetric fire & smoke (no 2D cards/MP4).
 """
 
 from __future__ import annotations

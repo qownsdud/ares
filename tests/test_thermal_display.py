@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "isaacsim" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "isaac_sim" / "scripts"))
 from thermal_display import FireProjection, compose, pair, project_fire, project_people
 
 

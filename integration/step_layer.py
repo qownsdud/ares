@@ -1,4 +1,4 @@
-"""딛을 수 있는 칸 판단 (E39 안 B). 매퍼 옵션 --step-layer (환경변수 INT4_STEP=1) 에서 쓴다. ROS 없이 시험할 수 있게 따로 둔다.
+"""딛을 수 있는 칸 판단 (E39 안 B). 매퍼 옵션 --step-layer (환경변수 INTEGRATION_STEP=1) 에서 쓴다. ROS 없이 시험할 수 있게 따로 둔다.
 
 장면 (깊이 영상 한 장) 마다:
   1. 로봇에서 수평 rmax (2.0 m) 안의 점만, 5 cm 칸마다 최고 높이 (점 min_pts 개 이상인 칸만)
@@ -87,7 +87,7 @@ def low_cost(cos_a, sin_a, xyh, half=0.25, look=1.2, step=0.05, rise=0.12):
     return bins.sum(axis=1) * step
 
 
-# ---- 아래로 기울인 광선 라이다 (시뮬 --step-rays, 매퍼 INT4_STEP_SRC=ray|both) ----
+# ---- 아래로 기울인 광선 라이다 (시뮬 --step-rays, 매퍼 INTEGRATION_STEP_SRC=ray|both) ----
 RAY_H = 0.47              # 광선이 나가는 높이 [m] (바닥 기준, 몸 위. SLAM 평면 라이다와 같은 높이, 몸 기울기는 따르지 않음)
 RAY_AZ = 360              # 한 줄의 가로 광선 수 (1°): 2.0 m 에서 3.5 cm, 2.5 m 에서 4.4 cm 간격 → 6 cm 받침이 가로로 빠지지 않음
 BAR_W, BAR_T = 0.06, 0.03  # 막아야 할 가장 가는 것: 의자 받침 폭 6 cm, 두께 (보수적으로 3 cm)

@@ -9,7 +9,7 @@ TF    robotN/odom → robotN/base → robotN/lidar, robot1/FrontCamera   (map �
 import argparse, csv, math, os, sys, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaacsim" / "scripts"
+HERE = Path(__file__).resolve().parent; SCRIPTS = HERE.parent / "isaac_sim" / "scripts"
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--no-rgb", action="store_true"); ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--spawns", default="3.4,1.25,176;8.0,-1.6,180", help="robot1;robot2 의 x,y,yaw[도]")
@@ -26,7 +26,7 @@ ap.add_argument("--slam-scan", action="store_true", help="robot1 SLAM 용 광선
 ap.add_argument("--stand-mode", choices=("freeze", "policy"), default="policy", help="멈춰 있을 때: policy (기본) = 정책을 계속 돌리며 속도 0 (걸을 때 높이 그대로), freeze = 원래처럼 0.3 s 뒤 기본 자세 고정 (KP 25 로는 약 10 cm 주저앉고 출렁임). 두 로봇 모두")
 ap.add_argument("--no-fire", action="store_true", help="Level 3 Flow 화재 효과 비활성화")
 ap.add_argument("--fire-test", action="store_true", help="정찰로봇 시작 경로에 실제 바닥 Flow 화염 밀집 구역 추가")
-ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaacsim/config/hospital_fire_config.json)")
+ap.add_argument("--fire-config", default="", help="화재 설정 JSON 경로 (기본: isaac_sim/config/hospital_fire_config.json)")
 ap.add_argument("--bed-fires", type=int, default=5, help="매트리스 위 무작위 WispyFire 위치 수 (0 = 끔)")
 ap.add_argument("--bed-fire-seed", type=int, default=None, help="매트리스 선택 재현용 seed (생략하면 실행마다 무작위)")
 ap.add_argument("--fire-positions", default="", help="추가 WispyFire 월드 좌표 x,y,z 목록 (세미콜론으로 구분; z는 표면 높이)")
@@ -210,7 +210,7 @@ class FloorRays:
 
 
 def sim_t():
-    try: return float(og.Controller.get(og.Controller.attribute("/Int4/T.outputs:simulationTime")))
+    try: return float(og.Controller.get(og.Controller.attribute("/Integration/T.outputs:simulationTime")))
     except Exception: return 0.0
 
 
@@ -275,7 +275,7 @@ def graph(cam, lidars, rgb_render_product=None):
     if not A.no_rgb: add("Rgb", "ROS2CameraHelper", renderProductPath=rgb_render_product or rp, topicName=c + "image_raw", type="rgb", frameId=f, frameSkipCount=6)
     for ns, path in lidars.items():
         add("Scan_" + ns, "ROS2RtxLidarHelper", renderProductPath=path, topicName=f"/{ns}/scan", type="laser_scan", frameId=f"{ns}/lidar", resetSimulationTimeOnStop=True, useSystemTime=False)
-    og.Controller.edit({"graph_path": "/Int4", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
+    og.Controller.edit({"graph_path": "/Integration", "evaluator_name": "execution"}, {K.CREATE_NODES: nodes, K.SET_VALUES: vals, K.CONNECT: con})
 
 
 class CamGuard:
@@ -317,7 +317,7 @@ class Ros:
         from tf2_msgs.msg import TFMessage
         from rclpy.executors import SingleThreadedExecutor
         from rclpy.qos import QoSProfile, DurabilityPolicy
-        self.Time, self.TF, self.Odom, self.Scan, self.TFM = Time, TransformStamped, Odometry, LaserScan, TFMessage; rclpy.init(); n = self.n = rclpy.create_node("int4_sim")
+        self.Time, self.TF, self.Odom, self.Scan, self.TFM = Time, TransformStamped, Odometry, LaserScan, TFMessage; rclpy.init(); n = self.n = rclpy.create_node("integration_sim")
         self.ex = SingleThreadedExecutor(); self.ex.add_node(n); self.robots = robots
         self.tfp = n.create_publisher(TFMessage, "/tf", 10); self.tfs = n.create_publisher(TFMessage, "/tf_static", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.odom = {r.ns: n.create_publisher(Odometry, f"/{r.ns}/odom", 10) for r in robots}; self.scan = n.create_publisher(LaserScan, "/robot2/scan", 5) if A.lidar2 == "ray" else None; self.scan1 = n.create_publisher(LaserScan, "/robot1/scan" if A.lidar1 == "ray" else "/robot1/scan_ray", 5) if A.slam_scan or A.lidar1 == "ray" else None
@@ -597,7 +597,7 @@ def main():
     # 불 모드: 기본 화면은 앞 카메라 (불 RGB) 라서 robot1 · robot2 를 따라가는 창을 따로 하나씩 띄운다
     wins = [SecondWindow(stage, w, i) for i, w in enumerate(("robot1", "robot2") if A.fire_test else ("robot2",))] if A.view == "split" and not A.headless else []
     win2 = next((w for w in wins if w.who == "robot2"), None) if not A.fire_test else None
-    world.add_physics_callback("int4", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
+    world.add_physics_callback("integration", lambda _dt: [r.physics() for r in robots]); world.play(); world.step(render=True)
     for r in robots: r.read()
     ros = Ros(robots)
     if A.thermal_source:

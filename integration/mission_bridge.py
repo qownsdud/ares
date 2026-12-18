@@ -2,7 +2,7 @@
 """관제 ↔ test1 탐색을 잇는 어댑터 하나.
 
 1) /robot1/navigate (NavigateToPose) 액션 서버
-   - '탐색' 목표 (x < -40 그리고 y < -40, config/mission_int4.yaml 의 표시용 좌표) → 자율 탐색기를 켜고 그 cmd_vel 을 통과시킨다.
+   - '탐색' 목표 (x < -40 그리고 y < -40, config/mission_integration.yaml 의 표시용 좌표) → 자율 탐색기를 켜고 그 cmd_vel 을 통과시킨다.
      첫 번째 (-50) 는 1 m 움직이면 성공 (웹이 '탐색 중' 으로 바뀐다), 두 번째 (-51) 는 탐색기가 다 돌았다고 하면 성공.
    - 그 밖의 목표 (기지 복귀, 길 비켜서기) → robot1 의 Nav2 (/robot1/nav2_navigate) 로 넘긴다.
    - 취소 (관제가 멈춤) → 두 속도 명령을 모두 막고 정지. 다시 목표가 오면 이어서 탐색.
@@ -13,7 +13,7 @@
    기준: 로봇과 떨어져 3번 이상 봄 + (4번 이상, 또는 신뢰도 0.6 이상이고 2.5초 지남). 사진은 신뢰도가 가장 높을 때의 YOLO 화면.
    /robot2/navigate 도 여기서 받아 Nav2 (/robot2/nav2_navigate) 로 넘긴다: 목표가 가구 틈이면 몸이 들어가는 가장 가까운 자리로 바꾼다.
 5) 기지 복귀는 포기하지 않는다 (go_home): Nav2 복귀가 실패하면 Nav2 behavior (BackUp, Spin, Wait) 와 되짚기 NavigateToPose 로
-   단계적으로 세게 빼낸 뒤 다시 복귀를 묻는다. cmd_vel 은 직접 내지 않는다. 시도마다 INT4_OUT/home_retry.csv
+   단계적으로 세게 빼낸 뒤 다시 복귀를 묻는다. cmd_vel 은 직접 내지 않는다. 시도마다 INTEGRATION_OUT/home_retry.csv
 4) /map (--slam on 이면 /map_fused 로 바꿔 받음) → /map_web (1 Hz, Nav2 · 관제용), /map_ui (5초, 웹용). /explorer_path → /robot1/plan (웹 경로 표시)
 """
 import array, argparse, json, math, os, threading, time
@@ -32,7 +32,7 @@ from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data as Q
-from int4_common import exploration_bounds, latched_qos
+from integration_common import exploration_bounds, latched_qos
 from nav2_runtime import ActionPool, Gate, status_matches
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, String
@@ -97,7 +97,7 @@ class Bridge(Node):
         self.way = {1: deque(maxlen=600), 2: deque(maxlen=600)}          # 지나온 자리 (0.3 m 마다): 되짚기용
         self.retry_log = None
         self.T = (0.0, 0.0, 0.0)          # map → robot1/odom (--slam-on 일 때 slam_toolbox 가 낸다. 아니면 0)
-        self.est = open(os.path.join(os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4")), "pose_est.csv"), "a") if A.slam_on else None
+        self.est = open(os.path.join(os.path.expanduser(os.environ.get("INTEGRATION_OUT", "~/ares_logs/integration")), "pose_est.csv"), "a") if A.slam_on else None
         self.est_t = -1.0
         self.cmd = self.create_publisher(Twist, "/robot1/cmd_vel", 1)
         self.en = self.create_publisher(Bool, "/robot1/explore_enable", LATCH)
@@ -137,7 +137,7 @@ class Bridge(Node):
         self.set_mode("stop")
         self.nav2 = ActionClient(self, NavigateToPose, "/robot2/nav2_navigate", callback_group=cb)
         self.cur2 = None
-        # 복귀 재시도용 Nav2 behavior. robot2 의 behavior_server 에는 spin 이 없다 (config/nav2_int4.yaml, 팀원 설정 그대로)
+        # 복귀 재시도용 Nav2 behavior. robot2 의 behavior_server 에는 spin 이 없다 (config/nav2_integration.yaml, 팀원 설정 그대로)
         self.behaviors = {
             1: {"backup": ActionClient(self, BackUp, "/robot1/backup", callback_group=cb),
                 "spin": ActionClient(self, Spin, "/robot1/spin", callback_group=cb),
@@ -513,7 +513,7 @@ class Bridge(Node):
         value = f"{value:.2f}" if isinstance(value, float) else str(value)
         self.get_logger().warning(f"robot{k} 복귀 {n}번째: {kind} {value} → {result} (움직인 거리 {moved:.2f} m, 자리 {here[0]:.2f}, {here[1]:.2f})")
         if self.retry_log is None:
-            out = os.path.expanduser(os.environ.get("INT4_OUT", "~/ares_logs/int4"))
+            out = os.path.expanduser(os.environ.get("INTEGRATION_OUT", "~/ares_logs/integration"))
             os.makedirs(out, exist_ok=True)
             self.retry_log = open(os.path.join(out, "home_retry.csv"), "a")
             self.retry_log.write("wall_t,sim_t,robot,n,stage,value,result,x,y,moved_m\n")

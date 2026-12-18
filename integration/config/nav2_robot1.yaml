@@ -1,4 +1,4 @@
-# Applied ONLY to robot1, over version1's unchanged nav2_int4.yaml.
+# Applied ONLY to robot1, over version1's unchanged nav2_integration.yaml.
 # Starting values for simulation validation, not hardware-qualified tuning.
 controller_server:
   ros__parameters:

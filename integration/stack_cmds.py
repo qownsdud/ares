@@ -67,7 +67,7 @@ def argument_parser(description=None):
     p.add_argument("--dwa-config", default="", help="--drive dwa: 바꿀 DWA 값 JSON 파일 (예: integration/config/dwa_depth_memory.json). 비우면 지금 값 그대로")
     p.add_argument("--step-layer", action=argparse.BooleanOptionalAction, default=True, help="매퍼: 딛을 수 있는 칸 판단 (E39 안 B). 자기 칸이 0.15 m 안 낮은 곳보다 0.12 m 넘게 높으면 100. version3 기본 켬, 끄기 --no-step-layer")
     p.add_argument("--step-dwa", action=argparse.BooleanOptionalAction, default=True, help="--step-layer 와 함께: 매퍼가 로봇 둘레 3 m 의 딛을 수 없는 칸을 /robot1/step_cells (5 Hz) 로 내고 DWA 가 장애물 점으로 쓴다. version3 기본 켬, 끄기 --no-step-dwa")
-    p.add_argument("--astar-lethal", type=float, default=None, help="A* 막힘 부풀리기 [m] (기본: 원래 값 0.28, 버림이라 5칸 = 0.25 m 로 동작). 플래너 · 코스 노드 환경변수 INT4_ASTAR_LETHAL")
+    p.add_argument("--astar-lethal", type=float, default=None, help="A* 막힘 부풀리기 [m] (기본: 원래 값 0.28, 버림이라 5칸 = 0.25 m 로 동작). 플래너 · 코스 노드 환경변수 INTEGRATION_ASTAR_LETHAL")
     p.add_argument("--astar-ceil", action="store_true", help="A* 막힘 부풀리기 칸 수를 올림 (0.28 m → 6칸 = 0.30 m). 기본 버림 (원래 그대로)")
     p.add_argument("--dwa-half-width", type=float, default=0.25, help="DWA 몸 폭 띠 반폭 [m]. version3 기본 0.25 (E40: A* 막힘 부풀리기 0.25 m 와 맞춤, 컨트롤러 안 기본은 0.33)")
     p.add_argument("--dwa-depth-memory", type=float, default=8.0, help="DWA 깊이 기억 [s]: 그 초 안에 본 깊이 장애물 칸도 채점 (E36). version3 기본 8, 0 = 끔")
@@ -104,10 +104,10 @@ RECALL = "go2_person_yolo11n_recall.pt"
 
 
 def yolo_weights(kind, root: Path, home: Path = Path.home(), dry_run=False):
-    """가중치 파일 자리. base = 저장소의 yolo11n.pt. recall = 팀원이 12/14 에 다시 학습한 사람 찾기 가중치:
+    """가중치 파일 자리. base = 저장소의 isaac_sim/models/yolo11n.pt. recall = 팀원이 12/14 에 다시 학습한 사람 찾기 가중치:
     저장소에 또 넣지 않고 origin/test1 에서 꺼내 ~/ares_models 에 둔다 (--print-commands 일 때는 꺼내지 않는다)"""
     if kind == "base":
-        return root/"yolo11n.pt"
+        return root/"isaac_sim/models/yolo11n.pt"
     f = home/"ares_models"/RECALL
     if not f.exists() and not dry_run:
         b = subprocess.run(["git", "-C", str(root), "show", "origin/test1:isaacpjt/models/"+RECALL], capture_output=True)
@@ -136,7 +136,7 @@ def build_commands(args, root: Path, env=None):
     sim_args = shlex.split(args.sim)
     thermal_source = getattr(args, "thermal_source", None)
     if getattr(args, "thermal_gate", False):     # 기본 켬. 열화상을 못 띄우는 경우는 끄고 알린다 (YOLO 만으로 판정)
-        pose = root/"isaacsim/runs/person_thermal/yolo11n-pose.pt"   # go2_thermal_ros.py (isaacsim/scripts) 가 쓰는 사람 자세 가중치
+        pose = root/"isaac_sim/runs/person_thermal/yolo11n-pose.pt"   # go2_thermal_ros.py (isaac_sim/scripts) 가 쓰는 사람 자세 가중치
         why = ("--thermal-camera 는 섭씨 배열이 없다" if getattr(args, "thermal_camera", False) or getattr(args, "rqt_cameras", False)
                else f"열화상 사람 자세 가중치 없음 ({pose.resolve()})" if not pose.exists() else "")
         if why:
@@ -163,11 +163,11 @@ def build_commands(args, root: Path, env=None):
                 sim_args += [option, "ray"]
         sim_args += ["--area", "full"]
         # 탐색 범위, 지도 범위 (x최소,x최대,y최소,y최대). 탐색기 · Nav2 금지 구역 · 관제 다리가 같은 값을 읽는다
-        area = " INT4_BOUNDS=-48.2,26.8,-4.2,36.8 INT4_MAP=-52,30,-8,40"
-    astar = ((f" INT4_ASTAR_LETHAL={getattr(args, 'astar_lethal')}" if getattr(args, "astar_lethal", None) is not None else "")
-             + (" INT4_ASTAR_CEIL=1" if getattr(args, "astar_ceil", False) else ""))
+        area = " INTEGRATION_BOUNDS=-48.2,26.8,-4.2,36.8 INTEGRATION_MAP=-52,30,-8,40"
+    astar = ((f" INTEGRATION_ASTAR_LETHAL={getattr(args, 'astar_lethal')}" if getattr(args, "astar_lethal", None) is not None else "")
+             + (" INTEGRATION_ASTAR_CEIL=1" if getattr(args, "astar_ceil", False) else ""))
     ros = (f"source /opt/ros/jazzy/setup.bash && source {q(root/'install/setup.bash')} && "
-           f"export ROS_DOMAIN_ID={q(domain)} INT4_OUT={q(logs)} "
+           f"export ROS_DOMAIN_ID={q(domain)} INTEGRATION_OUT={q(logs)} "
            f"OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2{area}{astar} && exec ")
     sim_env = ("unset AMENT_PREFIX_PATH PYTHONPATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH LD_LIBRARY_PATH; "
                "export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp "
@@ -196,11 +196,11 @@ def build_commands(args, root: Path, env=None):
                 "--odom-frame", "robot1/odom", "--base-frame", "robot1/base", "--min-obstacle-z", "0.12",
                 "--max-obstacle-z", "1.65", "--depth-max-range", "2.8", "--lidar-max-range", "12.0",
                 "--autosave-interval", "20.0")
-        if getattr(args, "step_layer", False):          # E39: 매퍼 환경변수 INT4_STEP=1
+        if getattr(args, "step_layer", False):          # E39: 매퍼 환경변수 INTEGRATION_STEP=1
             src = getattr(args, "step_src", "depth")
-            commands["mapper"] = commands["mapper"].replace(" && exec ", " INT4_STEP=1" + (" INT4_STEP_PUB=1" if getattr(args, "step_dwa", False) else "")
-                                                            + (" INT4_STEP_LOW=1" if getattr(args, "step_dwa", False) and getattr(args, "dwa_low_cost", 0.0) > 0 else "")
-                                                            + (f" INT4_STEP_SRC={src}" if src != "depth" else "") + " && exec ", 1)
+            commands["mapper"] = commands["mapper"].replace(" && exec ", " INTEGRATION_STEP=1" + (" INTEGRATION_STEP_PUB=1" if getattr(args, "step_dwa", False) else "")
+                                                            + (" INTEGRATION_STEP_LOW=1" if getattr(args, "step_dwa", False) and getattr(args, "dwa_low_cost", 0.0) > 0 else "")
+                                                            + (f" INTEGRATION_STEP_SRC={src}" if src != "depth" else "") + " && exec ", 1)
         commands["inputs"] = py("nav2_inputs.py", configured_node=True)
         commands["nav"] = ros + join("ros2", "launch", home/"nav.launch.py",
                 f"mission:={'true' if args.stack == 'full' else 'false'}",
@@ -217,12 +217,12 @@ def build_commands(args, root: Path, env=None):
                     "--scan-topic", "/robot1/scan", "--max-vx", args.max_vx, "--wall-side", args.wall_side,
                     remap=("-r", "/cmd_vel:=/robot1/cmd_vel_explore"))
             if getattr(args, "step_dwa", False) and getattr(args, "step_layer", False):          # E39 ③: DWA 가 /robot1/step_cells 를 받는다
-                commands["controller"] = commands["controller"].replace(" && exec ", " INT4_STEP_DWA=1 && exec ", 1)
+                commands["controller"] = commands["controller"].replace(" && exec ", " INTEGRATION_STEP_DWA=1 && exec ", 1)
             dwa = {}                                    # 바꿀 DWA 값 → 컨트롤러 환경변수 ARES_DWA. version3 기본: 반폭 0.25, 깊이 기억 8 s
             if getattr(args, "dwa_half_width", None) not in (None, 0.33): dwa["half_width"] = args.dwa_half_width     # 0.33 = 컨트롤러 안 기본 (version2)
             if getattr(args, "dwa_depth_memory", 0.0): dwa["depth_memory"] = args.dwa_depth_memory
             if getattr(args, "dwa_low_cost", 0.0) > 0 and getattr(args, "step_dwa", False) and getattr(args, "step_layer", False):
-                dwa["low_cost"] = args.dwa_low_cost         # 매퍼 INT4_STEP_LOW=1 과 짝
+                dwa["low_cost"] = args.dwa_low_cost         # 매퍼 INTEGRATION_STEP_LOW=1 과 짝
             if getattr(args, "dwa_turn_stop", False): dwa["turn_stop"] = True
             if getattr(args, "dwa_config", ""):         # E36: JSON 파일 값이 위 기본보다 앞선다
                 dwa.update(json.loads(Path(args.dwa_config).expanduser().read_text()))
